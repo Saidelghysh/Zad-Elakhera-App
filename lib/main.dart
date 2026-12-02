@@ -7,8 +7,15 @@ import 'package:qcf_quran/qcf_quran.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:adhan_dart/adhan_dart.dart' as adhan;
 import 'package:geolocator/geolocator.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 
-void main() => runApp(const ZadElakheraApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await PrayerAlerts.init();
+  runApp(const ZadElakheraApp());
+}
 
 const navy = Color(0xFF081426);
 const navy2 = Color(0xFF173251);
@@ -664,6 +671,21 @@ class _PrayerScreenState extends State<PrayerScreen> {
           child: ListTile(leading: Icon(e.icon, color: gold), title: Text(e.name, style: const TextStyle(color: navy, fontWeight: FontWeight.bold)), trailing: Text(two(e.time.hour) + ':' + two(e.time.minute), style: const TextStyle(color: navy, fontSize: 18, fontWeight: FontWeight.bold))),
         ),
         const SizedBox(height: 5),
+        FilledButton.icon(
+          onPressed: () async {
+            final ok = await PrayerAlerts.requestPermission();
+            if (ok) {
+              final count = await PrayerAlerts.schedule(d.entries);
+              if (context.mounted) _toast(context, count > 0 ? 'تم تفعيل $count تنبيه صلاة لبقية اليوم' : 'لا توجد صلوات متبقية اليوم لجدولتها');
+            } else if (context.mounted) {
+              _toast(context, 'يرجى السماح بإشعارات التطبيق من إعدادات الهاتف');
+            }
+          },
+          icon: const Icon(Icons.notifications_active_outlined),
+          label: const Text('تفعيل تنبيهات الصلاة'),
+          style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: paleGold, minimumSize: const Size.fromHeight(48)),
+        ),
+        const SizedBox(height: 9),
         const Text('طريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10)),
       ]);
     })),
@@ -671,6 +693,55 @@ class _PrayerScreenState extends State<PrayerScreen> {
 }
 class _PrayerData { final List<_PrayerEntry> entries; final bool actual; _PrayerData(this.entries, this.actual); }
 class _PrayerEntry { final String name; final DateTime time; final IconData icon; _PrayerEntry(this.name, this.time, this.icon); }
+
+class PrayerAlerts {
+  static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static Future<void> init() async {
+    tz_data.initializeTimeZones();
+    final offset = DateTime.now().timeZoneOffset;
+    final hours = offset.inHours;
+    final sign = hours < 0 ? '+' : '-';
+    try { tz.setLocalLocation(tz.getLocation('Etc/GMT' + sign + hours.abs().toString())); } catch (_) {}
+    const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+    await _plugin.initialize(settings);
+  }
+  static Future<bool> requestPermission() async {
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    final enabled = await android?.areNotificationsEnabled();
+    if (enabled == true) return true;
+    final granted = await android?.requestNotificationsPermission();
+    if (granted != true) return false;
+    final exact = await android?.canScheduleExactNotifications();
+    if (exact != true) await android?.requestExactAlarmsPermission();
+    return true;
+  }
+  static Future<int> schedule(List<_PrayerEntry> entries) async {
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final item in pending.where((p) => p.id >= 100 && p.id < 200)) {
+      await _plugin.cancel(item.id);
+    }
+    var id = 100;
+    var count = 0;
+    for (final entry in entries.where((e) => e.name != 'الشروق' && e.time.isAfter(DateTime.now()))) {
+      final when = tz.TZDateTime.from(entry.time, tz.local);
+      await _plugin.zonedSchedule(
+        id++,
+        'حان وقت صلاة ' + entry.name,
+        'حيّ على الصلاة • زاد الآخرة',
+        when,
+        const NotificationDetails(android: AndroidNotificationDetails(
+          'zad_prayer_alerts', 'تنبيهات مواقيت الصلاة',
+          channelDescription: 'تنبيه عند دخول وقت الصلاة',
+          importance: Importance.max,
+          priority: Priority.high,
+        )),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      );
+      count++;
+    }
+    return count;
+  }
+}
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
