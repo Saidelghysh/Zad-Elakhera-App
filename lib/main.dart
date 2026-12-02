@@ -308,7 +308,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
     'رواد التلاوة والمدرسة المصرية': ['عبدالباسط عبدالصمد', 'محمد صديق المنشاوي', 'محمود خليل الحصري', 'مصطفى إسماعيل', 'محمود علي البنا'],
     'أصوات قرآنية معاصرة': ['مشاري راشد العفاسي', 'ماهر المعيقلي', 'ياسر الدوسري', 'محمد أيوب', 'سعد الغامدي', 'عبدالرحمن السديس'],
   };
-  @override void initState() { super.initState(); tabs = TabController(length: 3, vsync: this); }
+  @override void initState() { super.initState(); tabs = TabController(length: 4, vsync: this); }
   @override void dispose() { tabs.dispose(); super.dispose(); }
   Future<List<dynamic>> _loadReciters() async => (await _getJson('https://www.mp3quran.net/api/v3/reciters?language=ar'))['reciters'] as List<dynamic>;
   Future<List<dynamic>> _loadRadios() async => (await _getJson('https://www.mp3quran.net/api/v3/radios?language=ar'))['radios'] as List<dynamic>;
@@ -340,7 +340,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
   }
   @override Widget build(BuildContext context) => Column(children: [
     _sectionHeader('المكتبة الصوتية', 'تلاوات مختارة • إذاعات • أصوات خالدة'),
-    Container(color: navy, child: TabBar(controller: tabs, indicatorColor: gold, labelColor: paleGold, unselectedLabelColor: Colors.white70, tabs: const [Tab(text: 'القراء'), Tab(text: 'الإذاعات'), Tab(text: 'المشغّل')])),
+    Container(color: navy, child: TabBar(controller: tabs, indicatorColor: gold, labelColor: paleGold, unselectedLabelColor: Colors.white70, tabs: const [Tab(text: 'القراء'), Tab(text: 'الإذاعات'), Tab(text: 'التراث'), Tab(text: 'المشغّل')])),
     Expanded(child: TabBarView(controller: tabs, children: [
       FutureBuilder<List<dynamic>>(future: reciters, builder: (c, s) {
         if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
@@ -380,6 +380,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
             }),
         ]);
       }),
+      HeritageTab(player: widget.player),
       _NowPlaying(player: widget.player, name: selectedName ?? 'لم يتم اختيار تلاوة بعد', loading: loading),
     ])),
     if (selectedName != null) _MiniAudioBar(player: widget.player, name: selectedName!, onTap: () => tabs.animateTo(2)),
@@ -436,6 +437,111 @@ class _ReciterSurahsScreenState extends State<ReciterSurahsScreen> {
         StreamBuilder<PlayerState>(stream:widget.player.playerStateStream,builder:(c,s){final p=s.data?.playing??false;return IconButton(onPressed:()=>p?widget.player.pause():widget.player.play(),icon:Icon(p?Icons.pause:Icons.play_arrow,color:gold));})
       ]))
     ]),
+  );
+}
+
+class _ArchiveCollection {
+  final String name;
+  final String description;
+  final String identifier;
+  const _ArchiveCollection(this.name, this.description, this.identifier);
+}
+const _archiveCollections = <_ArchiveCollection>[
+  _ArchiveCollection('محمد صديق المنشاوي', 'حفلات مجودة وتسجيلات خارجية نادرة', 'Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),
+  _ArchiveCollection('عبدالباسط عبدالصمد', 'تسجيلات خارجية نادرة', 'Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),
+  _ArchiveCollection('محمد الليثي', 'حفلات وتسجيلات خارجية مجودة', 'Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),
+  _ArchiveCollection('محمود علي البنا', 'حفلات مجودة وتسجيلات خارجية', 'Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),
+  _ArchiveCollection('شعبان الصياد', 'حفلات وتسجيلات خارجية نادرة', 'Tasjilat-Mojawada_Kharijia_Chaaben_Sayad_uP_bY_mUSLEm'),
+  _ArchiveCollection('سيد متولي', 'حفلات خارجية مجودة', 'Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm'),
+  _ArchiveCollection('أحمد نعينع', 'حفلات مجودة وتسجيلات خارجية', 'Tasjilat-Mojawada_Kharijia_Ahmad_Nuina_uP_bY_mUSLEm'),
+  _ArchiveCollection('الشحات محمد أنور', 'حفلات وتسجيلات خارجية نادرة', 'Tasjilat-Mojawada_Kharijia_Al-Chahhat-Mohamed-Anouar_uP_bY_mUSLEm'),
+  _ArchiveCollection('راغب مصطفى غلوش', 'حفلات خارجية وتلاوات مجودة', 'Tasjilat-Mojawada_Kharijia_Ragheb-Mostafa-Ghalwash_uP_bY_mUSLEm'),
+  _ArchiveCollection('مصطفى إسماعيل', 'حفلات خارجية وتسجيلات نادرة', 'Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),
+  _ArchiveCollection('محمد رفعت', 'حفلات وتسجيلات خارجية نادرة', 'Tasjilat-Mojawada_Kharijia_Mohammed_Refat_uP_bY_mUSLEm'),
+  _ArchiveCollection('كامل يوسف البهتيمي', 'حفلات خارجية وتلاوات نادرة', 'Tasjilat-Mojawada_Kharijia_Kamel_Yusuf_Albahtemy_uP_bY_mUSLEm'),
+  _ArchiveCollection('نصر الدين طوبار', 'ابتهالات ودعاء الفجر', '20230916_20230916_0316'),
+  _ArchiveCollection('ابتهالات وتواشيح', 'مختارات من تراث الابتهالات والتواشيح', '20240220_20240220_0219'),
+];
+
+class HeritageTab extends StatelessWidget {
+  final AudioPlayer player;
+  const HeritageTab({super.key, required this.player});
+  @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(14), children: [
+    Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy2, navy]), borderRadius: BorderRadius.circular(18), border: Border.all(color: gold.withValues(alpha: .55))),
+      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.library_music_rounded, color: gold, size: 30),
+        SizedBox(height: 9),
+        Text('كنوز التلاوة والتراث', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+        Text('حفلات خارجية • ابتهالات • تواشيح • تسجيلات أرشيفية', style: TextStyle(color: paleGold, fontSize: 11)),
+      ])),
+    const Padding(padding: EdgeInsets.fromLTRB(4, 17, 4, 8), child: Text('مكتبة التراث الصوتي', style: TextStyle(color: navy, fontSize: 16, fontWeight: FontWeight.w800))),
+    const Padding(padding: EdgeInsets.fromLTRB(4, 0, 4, 10), child: Text('يتم جلب الملفات من أرشيفها الأصلي عند فتح المجموعة؛ قد تختلف إتاحة بعض التسجيلات بحسب المصدر.', style: TextStyle(color: Colors.black54, fontSize: 10))),
+    for (final item in _archiveCollections)
+      Container(margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFEAE2D4))),
+        child: ListTile(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArchiveTracksScreen(collection: item, player: player))),
+          leading: Container(width: 42, height: 42, decoration: BoxDecoration(color: gold.withValues(alpha: .15), borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.library_music, color: Color(0xFF9A783E))),
+          title: Text(item.name, style: const TextStyle(color: navy, fontWeight: FontWeight.w800)),
+          subtitle: Text(item.description, style: const TextStyle(color: Colors.black45, fontSize: 10)),
+          trailing: const Icon(Icons.chevron_left, color: gold),
+        )),
+  ]);
+}
+
+class ArchiveTracksScreen extends StatefulWidget {
+  final _ArchiveCollection collection;
+  final AudioPlayer player;
+  const ArchiveTracksScreen({super.key, required this.collection, required this.player});
+  @override State<ArchiveTracksScreen> createState() => _ArchiveTracksScreenState();
+}
+class _ArchiveTracksScreenState extends State<ArchiveTracksScreen> {
+  late Future<List<Map<String, String>>> future = _load();
+  String? current;
+  Future<List<Map<String, String>>> _load() async {
+    final data = await _getJson('https://archive.org/metadata/' + widget.collection.identifier);
+    final files = data['files'] as List<dynamic>? ?? [];
+    final tracks = <Map<String, String>>[];
+    for (final entry in files) {
+      if (entry is! Map<String, dynamic>) continue;
+      final name = (entry['name'] ?? '').toString();
+      final format = (entry['format'] ?? '').toString().toLowerCase();
+      if (name.toLowerCase().endsWith('.mp3') || format.contains('mp3')) {
+        final encoded = name.split('/').map(Uri.encodeComponent).join('/');
+        tracks.add({'title': name.split('/').last, 'url': 'https://archive.org/download/' + widget.collection.identifier + '/' + encoded});
+      }
+    }
+    tracks.sort((a, b) => a['title']!.compareTo(b['title']!));
+    return tracks;
+  }
+  Future<void> _play(Map<String, String> track) async {
+    try {
+      await widget.player.setUrl(track['url']!);
+      widget.player.play();
+      if (mounted) setState(() => current = track['title']);
+    } catch (_) { if (mounted) _toast(context, 'تعذر تشغيل هذا الملف من الأرشيف.'); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.collection.name)),
+    body: FutureBuilder<List<Map<String, String>>>(future: future, builder: (c, s) {
+      if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+      if (s.hasError) return _retryState('تعذر تحميل التسجيلات الأرشيفية', () => setState(() => future = _load()));
+      if (s.data!.isEmpty) return const Center(child: Text('لا توجد ملفات صوتية متاحة في هذه المجموعة'));
+      return ListView.separated(
+        itemCount: s.data!.length,
+        padding: const EdgeInsets.all(12),
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (c, i) {
+          final track = s.data![i];
+          final active = current == track['title'];
+          return ListTile(
+            leading: Icon(active ? Icons.graphic_eq : Icons.play_circle_outline, color: gold),
+            title: Text(track['title']!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: navy, fontSize: 13, fontWeight: FontWeight.w600)),
+            trailing: active ? const Icon(Icons.volume_up, color: gold) : const Icon(Icons.chevron_left, color: gold),
+            onTap: () => _play(track),
+          );
+        },
+      );
+    }),
   );
 }
 
