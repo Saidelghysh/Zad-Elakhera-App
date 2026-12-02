@@ -353,8 +353,6 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
                 final r = _findReciter(s.data!, name);
                 final m = r == null ? null : _chooseMoshaf(r);
                 final server = (m?['server'] ?? '').toString();
-                final first = (m?['surah_list'] ?? '1').toString().split(',').first;
-                final url = server.isEmpty ? '' : server + first.padLeft(3, '0') + '.mp3';
                 return _audioTile(name, m?['name']?.toString() ?? 'تلاوة قرآنية', Icons.person_rounded, selectedName == name, server.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReciterSurahsScreen(player: widget.player, reciterName: name, server: server))));
               }),
           ],
