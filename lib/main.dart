@@ -408,7 +408,7 @@ class _ReciterSurahsScreenState extends State<ReciterSurahsScreen> {
     finally { if (mounted) setState(() => loading = false); }
   }
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.reciterName), subtitle: null),
+    appBar: AppBar(title: Text(widget.reciterName)),
     body: Column(children: [
       Container(width: double.infinity, padding: const EdgeInsets.all(17), decoration: const BoxDecoration(gradient: LinearGradient(colors:[navy2,navy])),
         child: Row(children:[const Icon(Icons.headphones_rounded,color:gold,size:32),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(widget.reciterName,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:17)),const Text('اختر أي سورة من سور القرآن الكريم',style:TextStyle(color:paleGold,fontSize:11))]))])),
