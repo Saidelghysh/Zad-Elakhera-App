@@ -8,8 +8,8 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('home panel renders the branded Quran entry point', (tester) async {
-    await tester.view.setPhysicalSize(const Size(1080, 2400));
-    await tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1;
     await tester.pumpWidget(MaterialApp(home: HomePanel(onOpen: (_) {})));
     await tester.pumpAndSettle();
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
