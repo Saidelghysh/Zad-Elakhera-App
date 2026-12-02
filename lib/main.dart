@@ -384,6 +384,10 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
             Text('بث مباشر من مصدر الإذاعة المتاح', style: TextStyle(color: paleGold, fontSize: 11)),
           ])),
           const SizedBox(height: 12),
+          _audioTile('إذاعة القرآن الكريم من القاهرة', 'بث مباشر • يعمل عبر الإنترنت', Icons.radio_rounded, selectedName == 'إذاعة القرآن الكريم من القاهرة', () => _play('إذاعة القرآن الكريم من القاهرة', 'https://stream.zeno.fm/tv0x28xvyc9uv')),
+          const SizedBox(height: 8),
+          const Text('إذا تعذر الاتصال بالمصدر، جرّب إعادة التشغيل أو شبكة إنترنت أخرى.', style: TextStyle(color: Colors.black45, fontSize: 10)),
+          const SizedBox(height: 12),
           for (final item in [...cairo, ...others].take(35))
             Builder(builder: (ctx) {
               final m = item as Map<String, dynamic>;
@@ -697,7 +701,9 @@ class _PrayerScreenState extends State<PrayerScreen> {
           style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: paleGold, minimumSize: const Size.fromHeight(48)),
         ),
         const SizedBox(height: 9),
-        const Text('سيعمل صوت الأذان عند دخول الوقت لمدة ٣٠ يومًا، حتى دون اتصال بالإنترنت.\nطريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10, height: 1.7)),
+        OutlinedButton.icon(onPressed: () async { try { await PrayerAlerts.testAdhan(); if (context.mounted) _toast(context, 'تم إرسال تجربة الأذان. تأكد من صوت الهاتف وإعدادات الإشعارات.'); } catch (_) { if (context.mounted) _toast(context, 'تعذر تشغيل تجربة الأذان. راجع إعدادات الهاتف.'); } }, icon: const Icon(Icons.volume_up_rounded), label: const Text('تجربة صوت الأذان الآن')),
+        const SizedBox(height: 9),
+        const Text('بعد التفعيل، اسمح بالإشعارات والمنبهات الدقيقة، وأوقف تقييد البطارية للتطبيق إن كان هاتفك يمنع التنبيهات بالخلفية.\nطريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10, height: 1.7)),
         const SizedBox(height: 8),
         const Text('تسجيل الأذان: Aishatu98 • Wikimedia Commons • CC0 1.0', textAlign: TextAlign.center, style: TextStyle(color: Colors.black38, fontSize: 9)),
       ]);
@@ -714,20 +720,48 @@ class PrayerAlerts {
     final offset = DateTime.now().timeZoneOffset;
     final hours = offset.inHours;
     final sign = hours < 0 ? '+' : '-';
-    try { tz.setLocalLocation(tz.getLocation('Etc/GMT' + sign + hours.abs().toString())); } catch (_) {}
+    try { tz.setLocalLocation(tz.getLocation('Etc/GMT' + sign + hours.abs().toString())); } catch (_) { tz.setLocalLocation(tz.UTC); }
     const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
     await _plugin.initialize(settings);
   }
   static Future<bool> requestPermission() async {
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    final enabled = await android?.areNotificationsEnabled();
-    if (enabled == true) return true;
-    final granted = await android?.requestNotificationsPermission();
-    if (granted != true) return false;
-    final exact = await android?.canScheduleExactNotifications();
-    if (exact != true) await android?.requestExactAlarmsPermission();
-    return true;
+    if (android == null) return false;
+    var enabled = await android.areNotificationsEnabled();
+    if (enabled != true) {
+      final granted = await android.requestNotificationsPermission();
+      if (granted != true) return false;
+      enabled = await android.areNotificationsEnabled();
+    }
+    var exact = await android.canScheduleExactNotifications();
+    if (exact != true) {
+      await android.requestExactAlarmsPermission();
+      exact = await android.canScheduleExactNotifications();
+    }
+    return enabled == true && exact == true;
   }
+
+  static Future<void> testAdhan() async {
+    const details = NotificationDetails(android: AndroidNotificationDetails(
+      'zad_prayer_adhan_v3', 'الأذان ومواقيت الصلاة',
+      channelDescription: 'صوت الأذان عند دخول وقت الصلاة',
+      importance: Importance.max,
+      priority: Priority.max,
+      playSound: true,
+      sound: RawResourceAndroidNotificationSound('adhan'),
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      category: AndroidNotificationCategory.alarm,
+      visibility: NotificationVisibility.public,
+    ));
+    await _plugin.show(990, 'تجربة أذان زاد الآخرة', 'هذا اختبار لصوت الأذان', details);
+  }
+  static Future<void> cancelScheduled() async {
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final item in pending.where((p) => p.id >= 100 && p.id < 400)) {
+      await _plugin.cancel(item.id);
+    }
+  }
+
   static Future<int> schedule(double latitude, double longitude) async {
     final pending = await _plugin.pendingNotificationRequests();
     for (final item in pending.where((p) => p.id >= 100 && p.id < 400)) {
@@ -760,7 +794,7 @@ class PrayerAlerts {
           'حيّ على الصلاة • زاد الآخرة',
           when,
           const NotificationDetails(android: AndroidNotificationDetails(
-            'zad_prayer_adhan_v2', 'الأذان ومواقيت الصلاة',
+            'zad_prayer_adhan_v3', 'الأذان ومواقيت الصلاة',
             channelDescription: 'تشغيل تسجيل الأذان عند دخول وقت الصلاة',
             importance: Importance.max,
             priority: Priority.max,
@@ -778,6 +812,80 @@ class PrayerAlerts {
   }
 }
 
+class AppSettingsScreen extends StatefulWidget {
+  const AppSettingsScreen({super.key});
+  @override State<AppSettingsScreen> createState() => _AppSettingsScreenState();
+}
+class _AppSettingsScreenState extends State<AppSettingsScreen> {
+  bool adhanEnabled = false;
+  bool autoCheckUpdates = true;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    if (mounted) setState(() {
+      adhanEnabled = p.getBool('adhan_enabled') ?? false;
+      autoCheckUpdates = p.getBool('auto_check_updates') ?? true;
+    });
+  }
+  Future<void> _save(String key, bool value) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(key, value);
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إعدادات التطبيق')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('الصلاة والأذان', style: TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 18)),
+      const SizedBox(height: 8),
+      SwitchListTile(
+        value: adhanEnabled, activeColor: gold,
+        title: const Text('تفعيل الأذان عند دخول الوقت', style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+        subtitle: const Text('جدولة الصلوات للأيام الثلاثين القادمة'),
+        onChanged: (v) async {
+          if (v) {
+            final ok = await PrayerAlerts.requestPermission();
+            if (!ok) { if (context.mounted) _toast(context, 'اسمح بالإشعارات والمنبهات الدقيقة من إعدادات الهاتف'); return; }
+            try {
+              final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
+              await PrayerAlerts.schedule(pos.latitude, pos.longitude);
+            } catch (_) {
+              await PrayerAlerts.schedule(25.2854, 51.5310);
+            }
+          } else {
+            await PrayerAlerts.cancelScheduled();
+          }
+          await _save('adhan_enabled', v);
+          if (mounted) setState(() => adhanEnabled = v);
+        },
+      ),
+      ListTile(
+        leading: const Icon(Icons.volume_up, color: gold),
+        title: const Text('اختبار صوت الأذان'),
+        subtitle: const Text('يرسل تجربة فورية للتأكد من الصوت'),
+        onTap: () async { await PrayerAlerts.testAdhan(); if (context.mounted) _toast(context, 'تم إرسال تجربة الأذان'); },
+      ),
+      const Divider(height: 28),
+      const Text('التحديثات', style: TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 18)),
+      SwitchListTile(
+        value: autoCheckUpdates, activeColor: gold,
+        title: const Text('التنبيه عند توفر تحديث'),
+        subtitle: const Text('يفحص وجود إصدار أحدث عند فتح التطبيق'),
+        onChanged: (v) async { await _save('auto_check_updates', v); if (mounted) setState(() => autoCheckUpdates = v); },
+      ),
+      const ListTile(
+        leading: Icon(Icons.system_update_alt, color: gold),
+        title: Text('طريقة تحديث التطبيق'),
+        subtitle: Text('سيتم عرض التحديث الجديد للتثبيت فوق النسخة الحالية دون حذف بياناتك، بعد إعداد توقيع إصدار ثابت للتطبيق.'),
+      ),
+      const Divider(height: 28),
+      const ListTile(
+        leading: Icon(Icons.info_outline, color: gold),
+        title: Text('زاد الآخرة'),
+        subtitle: Text('الإصدار 2.1 • صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله'),
+      ),
+    ]),
+  );
+}
+
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
   @override Widget build(BuildContext context) => Column(children: [
@@ -786,6 +894,7 @@ class MoreScreen extends StatelessWidget {
       _moreTile(context, 'الأذكار اليومية', 'أذكار الصباح والمساء والاستغفار', Icons.auto_awesome, const AzkarScreen()),
       _moreTile(context, 'السبحة الإلكترونية', 'سبّح واستغفر واحتسب الأجر', Icons.spa_rounded, const TasbeehScreen()),
       _moreTile(context, 'دعاء للوالدين', 'اللهم اغفر لهما وارحمهما', Icons.volunteer_activism, const ParentsDuaScreen()),
+      _moreTile(context, 'إعدادات التطبيق', 'الأذان والتنبيهات والتحديثات', Icons.settings_rounded, const AppSettingsScreen()),
     ])),
   ]);
 }
