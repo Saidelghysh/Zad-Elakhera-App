@@ -42,7 +42,7 @@ jobs:
           marker = '<application'
           for item in permissions:
             if item not in s:
-              s = s.replace(marker, item + '\\n    ' + marker, 1)
+              s = s.replace(marker, item + chr(10) + '    ' + marker, 1)
           p.write_text(s)
           PY
       - run: flutter pub get
