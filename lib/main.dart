@@ -3,20 +3,33 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:qcf_quran/qcf_quran.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:adhan_dart/adhan_dart.dart' as adhan;
+import 'package:geolocator/geolocator.dart';
 
 void main() => runApp(const ZadElakheraApp());
 
-const navy = Color(0xFF101D35), navyLight = Color(0xFF1A2B49);
-const gold = Color(0xFFC7A45B), ivory = Color(0xFFF7F3E9);
-const api = 'https://api.alquran.cloud/v1';
+const navy = Color(0xFF081426);
+const navy2 = Color(0xFF173251);
+const gold = Color(0xFFD2B06B);
+const paleGold = Color(0xFFF0DDAE);
+const ivory = Color(0xFFF8F4EA);
+const ink = Color(0xFF17243A);
+const quranApi = 'https://api.alquran.cloud/v1';
 
 class ZadElakheraApp extends StatelessWidget {
   const ZadElakheraApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'زاد الآخرة',
-    theme: ThemeData(useMaterial3: true, scaffoldBackgroundColor: ivory,
-      colorScheme: ColorScheme.fromSeed(seedColor: gold, primary: navy, secondary: gold)),
+    debugShowCheckedModeBanner: false,
+    title: 'زاد الآخرة',
+    theme: ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: ivory,
+      colorScheme: ColorScheme.fromSeed(seedColor: gold, primary: navy, secondary: gold, surface: ivory),
+      appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white, elevation: 0),
+    ),
     builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child ?? const SizedBox()),
     home: const HomeScreen(),
   );
@@ -28,206 +41,562 @@ class HomeScreen extends StatefulWidget {
 }
 class _HomeScreenState extends State<HomeScreen> {
   int tab = 0;
-  final player = AudioPlayer();
+  final AudioPlayer player = AudioPlayer();
   @override void dispose() { player.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
     final pages = [
-      HomePanel(onOpen: (i) => setState(() => tab = i), player: player),
-      QuranPanel(player: player),
-      AudioPanel(player: player),
-      const AzkarPanel(),
-      const TasbeehPanel(),
-      const PrayerPanel(),
+      HomePanel(onOpen: (v) => setState(() => tab = v)),
+      QuranIndexScreen(),
+      AudioLibraryScreen(player: player),
+      PrayerScreen(),
+      MoreScreen(),
     ];
     return Scaffold(
-      body: SafeArea(child: IndexedStack(index: tab, children: pages)),
+      body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white, indicatorColor: gold.withValues(alpha: .18),
-        selectedIndex: tab > 2 ? 0 : tab,
+        backgroundColor: Colors.white,
+        indicatorColor: gold.withValues(alpha: .2),
+        selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'المصحف'),
-          NavigationDestination(icon: Icon(Icons.headphones_outlined), label: 'الصوتيات'),
-        ]),
+          NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book), label: 'المصحف'),
+          NavigationDestination(icon: Icon(Icons.headphones_outlined), selectedIcon: Icon(Icons.headphones), label: 'الصوتيات'),
+          NavigationDestination(icon: Icon(Icons.mosque_outlined), selectedIcon: Icon(Icons.mosque), label: 'الصلاة'),
+          NavigationDestination(icon: Icon(Icons.grid_view_rounded), label: 'المزيد'),
+        ],
+      ),
     );
   }
 }
 
-class HomePanel extends StatelessWidget {
-  final ValueChanged<int> onOpen; final AudioPlayer player;
-  const HomePanel({super.key, required this.onOpen, required this.player});
+class HomePanel extends StatefulWidget {
+  final ValueChanged<int> onOpen;
+  const HomePanel({super.key, required this.onOpen});
+  @override State<HomePanel> createState() => _HomePanelState();
+}
+class _HomePanelState extends State<HomePanel> {
+  int lastPage = 1;
+  @override void initState() { super.initState(); _loadLast(); }
+  Future<void> _loadLast() async {
+    final p = await SharedPreferences.getInstance();
+    if (mounted) setState(() => lastPage = p.getInt('last_mushaf_page') ?? 1);
+  }
   @override Widget build(BuildContext context) => CustomScrollView(slivers: [
     SliverToBoxAdapter(child: Container(
-      padding: const EdgeInsets.fromLTRB(22, 24, 22, 32),
-      decoration: const BoxDecoration(gradient: LinearGradient(colors: [navyLight, navy], begin: Alignment.topRight, end: Alignment.bottomLeft), borderRadius: BorderRadius.vertical(bottom: Radius.circular(30))),
-      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(Icons.mosque_rounded, color: gold, size: 34), SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('زَادُ الآخِرَة', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)), Text('رفيقك إلى الخير', style: TextStyle(color: Color(0xFFD9C99F)))] )]),
-        SizedBox(height: 28), Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', style: TextStyle(color: Color(0xFFE8D7AE), fontSize: 20, height: 1.8)),
-        Text('واجعل لنا من كل خيرٍ نصيبًا', style: TextStyle(color: Colors.white70, fontSize: 15)),
-      ]))),
-    SliverToBoxAdapter(child: Container(margin: const EdgeInsets.all(18), padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: gold.withValues(alpha: .5))),
-      child: const Row(children: [Icon(Icons.favorite, color: gold, size: 25), SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('صدقة جارية على روح', style: TextStyle(color: Colors.black54, fontSize: 12)),
-        Text('الحاج عبدالحميد إبراهيم الغايش', style: TextStyle(color: navy, fontSize: 15, fontWeight: FontWeight.bold)),
-        Text('رحمه الله وأسكنه فسيح جناته', style: TextStyle(color: Colors.black54, fontSize: 11)),
-      ]))]))),
-    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 14), child: Text('أبواب الخير', style: TextStyle(color: navy, fontSize: 20, fontWeight: FontWeight.bold)))),
-    SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 18), sliver: SliverGrid.count(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.35, children: [
-      _tile(context, 'القرآن الكريم', Icons.menu_book, () => onOpen(1)),
-      _tile(context, 'المكتبة الصوتية والإذاعة', Icons.radio, () => onOpen(2)),
-      _tile(context, 'الأذكار والدعاء', Icons.auto_awesome, () => onOpen(3)),
-      _tile(context, 'السبحة الإلكترونية', Icons.circle_outlined, () => onOpen(4)),
-      _tile(context, 'مواقيت الصلاة', Icons.access_time, () => onOpen(5)),
-    ])),
-    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(22), child: Center(child: Text('اللهم تقبّل هذا العمل واجعله خالصًا لوجهك الكريم', style: TextStyle(color: Colors.brown, fontSize: 12))))),
+      padding: const EdgeInsets.fromLTRB(22, 27, 22, 29),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(colors: [Color(0xFF274766), navy, Color(0xFF050C17)], begin: Alignment.topRight, end: Alignment.bottomLeft),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(34)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 53, height: 53, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: gold), color: Colors.white.withValues(alpha: .06)), child: const Icon(Icons.mosque_rounded, color: gold, size: 30)),
+          const SizedBox(width: 13),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('زَادُ الآخِرَة', style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800)),
+            Text('نورٌ لقلبك… وأثرٌ يبقى', style: TextStyle(color: paleGold, fontSize: 12)),
+          ])),
+          const Icon(Icons.wb_twilight_rounded, color: paleGold, size: 27),
+        ]),
+        const SizedBox(height: 27),
+        const Center(child: Text('﴿ وَمَا تُقَدِّمُوا لِأَنْفُسِكُم مِّنْ خَيْرٍ تَجِدُوهُ عِندَ اللَّهِ ﴾', textAlign: TextAlign.center, style: TextStyle(color: paleGold, fontSize: 17, height: 2, fontWeight: FontWeight.w600))),
+        const Center(child: Text('البقرة • ١١٠', style: TextStyle(color: Colors.white60, fontSize: 11))),
+        const SizedBox(height: 22),
+        InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MushafReaderScreen(initialPage: lastPage))),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .09), borderRadius: BorderRadius.circular(20), border: Border.all(color: gold.withValues(alpha: .6))),
+            child: Row(children: [
+              const Icon(Icons.auto_stories_rounded, color: gold, size: 34),
+              const SizedBox(width: 12),
+              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('أكمل وِردك', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                Text('مصحف المدينة • ٦٠٤ صفحات', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              ])),
+              Text('صفحة $lastPage', style: const TextStyle(color: paleGold, fontWeight: FontWeight.bold)),
+              const Icon(Icons.chevron_left, color: paleGold),
+            ]),
+          ),
+        ),
+      ]),
+    )),
+    SliverToBoxAdapter(child: Container(
+      margin: const EdgeInsets.fromLTRB(18, 17, 18, 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: gold.withValues(alpha: .55)), boxShadow: [BoxShadow(color: navy.withValues(alpha: .04), blurRadius: 14, offset: const Offset(0, 5))]),
+      child: Row(children: [
+        const Icon(Icons.favorite_rounded, color: gold, size: 28),
+        const SizedBox(width: 12),
+        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('صدقة جارية على روح', style: TextStyle(color: Colors.black54, fontSize: 11)),
+          Text('الحاج عبدالحميد إبراهيم الغايش', style: TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 15)),
+          Text('رحمه الله رحمةً واسعة وأسكنه فسيح جناته', style: TextStyle(color: Colors.black45, fontSize: 10)),
+        ])),
+      ]),
+    )),
+    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(20, 12, 20, 13), child: Text('تصفّح أبواب الخير', style: TextStyle(color: navy, fontSize: 19, fontWeight: FontWeight.w800)))),
+    SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 17), sliver: SliverGrid.count(
+      crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.48,
+      children: [
+        _HomeTile(icon: Icons.menu_book_rounded, title: 'المصحف الشريف', subtitle: '٦٠٤ صفحة • ١١٤ سورة', onTap: () => widget.onOpen(1)),
+        _HomeTile(icon: Icons.graphic_eq_rounded, title: 'روائع التلاوات', subtitle: 'أصوات كبار القراء', onTap: () => widget.onOpen(2)),
+        _HomeTile(icon: Icons.radio_rounded, title: 'إذاعة القرآن', subtitle: 'بث مباشر من القاهرة', onTap: () => widget.onOpen(2)),
+        _HomeTile(icon: Icons.access_time_filled_rounded, title: 'مواقيت الصلاة', subtitle: 'حسب موقعك الحالي', onTap: () => widget.onOpen(3)),
+        _HomeTile(icon: Icons.auto_awesome_rounded, title: 'الأذكار والدعاء', subtitle: 'زاد يومك من الذكر', onTap: () => widget.onOpen(4)),
+        _HomeTile(icon: Icons.spa_rounded, title: 'السبحة الإلكترونية', subtitle: 'رفيق الذكر اليومي', onTap: () => widget.onOpen(4)),
+      ],
+    )),
+    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(22), child: Center(child: Text('اللهم اجعل هذا العمل نورًا وأجرًا لا ينقطع', style: TextStyle(color: Color(0xFF8B754B), fontSize: 12))))),
   ]);
-  static Widget _tile(BuildContext c, String title, IconData icon, VoidCallback action) => Card(
-    color: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFFEAE2D1))),
-    child: InkWell(borderRadius: BorderRadius.circular(18), onTap: action, child: Padding(padding: const EdgeInsets.all(15), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      Icon(icon, color: gold, size: 30), Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 14))
-    ]))));
 }
 
-Future<List<dynamic>> getJsonList(String url, String key) async {
-  final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
-  if (response.statusCode != 200) throw Exception('تعذر الاتصال بمصدر المحتوى');
-  final body = jsonDecode(response.body) as Map<String, dynamic>;
-  final data = body['data'] ?? body[key];
-  if (data is List) return data;
-  if (data is Map<String, dynamic> && data['ayahs'] is List) return data['ayahs'] as List<dynamic>;
-  throw Exception('صيغة البيانات غير متوقعة');
+class _HomeTile extends StatelessWidget {
+  final IconData icon; final String title, subtitle; final VoidCallback onTap;
+  const _HomeTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  @override Widget build(BuildContext context) => Material(
+    color: Colors.white, borderRadius: BorderRadius.circular(19),
+    child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(19), child: Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(19), border: Border.all(color: const Color(0xFFE9E0CF))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Container(width: 40, height: 40, decoration: BoxDecoration(color: gold.withValues(alpha: .15), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: const Color(0xFF98763D), size: 23)),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(color: navy, fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2), Text(subtitle, style: const TextStyle(color: Colors.black45, fontSize: 10)),
+        ]),
+      ]),
+    )),
+  );
 }
 
-class QuranPanel extends StatefulWidget {
+Future<Map<String, dynamic>> _getJson(String url) async {
+  final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+  if (r.statusCode != 200) throw Exception('تعذر الاتصال بمصدر البيانات');
+  return jsonDecode(r.body) as Map<String, dynamic>;
+}
+
+class QuranIndexScreen extends StatefulWidget {
+  const QuranIndexScreen({super.key});
+  @override State<QuranIndexScreen> createState() => _QuranIndexScreenState();
+}
+class _QuranIndexScreenState extends State<QuranIndexScreen> {
+  late Future<List<dynamic>> future = _load();
+  String query = '';
+  Future<List<dynamic>> _load() async => (await _getJson('$quranApi/surah'))['data'] as List<dynamic>;
+  @override Widget build(BuildContext context) => Column(children: [
+    _sectionHeader('المصحف الشريف', 'فهرس السور • صفحات المصحف • متابعة القراءة'),
+    Padding(padding: const EdgeInsets.fromLTRB(16, 13, 16, 8), child: TextField(
+      onChanged: (v) => setState(() => query = v.trim()),
+      decoration: InputDecoration(
+        hintText: 'ابحث باسم السورة أو رقمها',
+        prefixIcon: const Icon(Icons.search_rounded, color: gold),
+        filled: true, fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: gold.withValues(alpha: .35))),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: gold.withValues(alpha: .35))),
+      ),
+    )),
+    Expanded(child: FutureBuilder<List<dynamic>>(future: future, builder: (c, s) {
+      if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+      if (s.hasError) return _retryState('تعذر تحميل فهرس السور', () => setState(() => future = _load()));
+      final filtered = s.data!.where((e) {
+        final m = e as Map<String, dynamic>;
+        return query.isEmpty || m['name'].toString().contains(query) || m['number'].toString() == query || m['englishName'].toString().toLowerCase().contains(query.toLowerCase());
+      }).toList();
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(15, 5, 15, 18),
+        itemCount: filtered.length,
+        separatorBuilder: (_, __) => const Divider(height: 1, indent: 65, color: Color(0xFFEAE2D3)),
+        itemBuilder: (c, i) {
+          final m = filtered[i] as Map<String, dynamic>;
+          final number = m['number'] as int;
+          return ListTile(
+            leading: _surahMedallion(number),
+            title: Text(m['name'].toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 17)),
+            subtitle: Text(m['englishName'].toString() + ' • ' + m['numberOfAyahs'].toString() + ' آية • ' + (m['revelationType'] == 'Meccan' ? 'مكية' : 'مدنية'), style: const TextStyle(color: Colors.black45, fontSize: 10)),
+            trailing: const Icon(Icons.chevron_left, color: gold),
+            onTap: () async {
+              try {
+                final data = (await _getJson('$quranApi/surah/$number/quran-uthmani'))['data'] as Map<String, dynamic>;
+                final ayahs = data['ayahs'] as List<dynamic>;
+                final first = ayahs.first as Map<String, dynamic>;
+                final page = first['page'] as int? ?? 1;
+                if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => MushafReaderScreen(initialPage: page)));
+              } catch (_) { if (context.mounted) _toast(context, 'تعذر فتح السورة. تحقق من الإنترنت.'); }
+            },
+          );
+        },
+      );
+    })),
+  ]);
+}
+
+Widget _surahMedallion(int n) => Container(
+  width: 43, height: 43, alignment: Alignment.center,
+  decoration: BoxDecoration(shape: BoxShape.circle, color: navy, border: Border.all(color: gold, width: 1.2), boxShadow: [BoxShadow(color: gold.withValues(alpha: .12), blurRadius: 8)]),
+  child: Text(n.toString().padLeft(3, '0'), style: const TextStyle(color: paleGold, fontSize: 11, fontWeight: FontWeight.bold)),
+);
+
+class MushafReaderScreen extends StatefulWidget {
+  final int initialPage;
+  const MushafReaderScreen({super.key, this.initialPage = 1});
+  @override State<MushafReaderScreen> createState() => _MushafReaderScreenState();
+}
+class _MushafReaderScreenState extends State<MushafReaderScreen> {
+  late int page;
+  @override void initState() { super.initState(); page = widget.initialPage.clamp(1, 604); }
+  Future<void> _save(int p) async { final prefs = await SharedPreferences.getInstance(); await prefs.setInt('last_mushaf_page', p); }
+  void _jump() {
+    final ctl = TextEditingController(text: page.toString());
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: ivory,
+      title: const Text('الانتقال إلى صفحة', style: TextStyle(color: navy)),
+      content: TextField(controller: ctl, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'من ١ إلى ٦٠٤')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        FilledButton(onPressed: () { final n = int.tryParse(ctl.text); if (n != null && n >= 1 && n <= 604) { setState(() => page = n); _save(n); } Navigator.pop(ctx); }, child: const Text('انتقال')),
+      ],
+    ));
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    backgroundColor: ivory,
+    appBar: AppBar(
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('المصحف الشريف', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        Text('الصفحة $page من ٦٠٤', style: const TextStyle(fontSize: 10, color: paleGold)),
+      ]),
+      actions: [
+        IconButton(tooltip: 'علامة مرجعية', onPressed: () async { final p = await SharedPreferences.getInstance(); await p.setInt('bookmarked_page', page); if (context.mounted) _toast(context, 'تم حفظ الصفحة $page'); }, icon: const Icon(Icons.bookmark_add_outlined, color: gold)),
+        IconButton(tooltip: 'اذهب إلى صفحة', onPressed: _jump, icon: const Icon(Icons.pin_outlined, color: gold)),
+      ],
+    ),
+    body: Container(
+      margin: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+      decoration: BoxDecoration(color: ivory, border: Border.all(color: gold.withValues(alpha: .75), width: 1.3), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: navy.withValues(alpha: .08), blurRadius: 15)]),
+      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: PageviewQuran(
+        initialPageNumber: page,
+        onPageChanged: (p) { setState(() => page = p); _save(p); },
+        theme: const QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
+      )),
+    ),
+    bottomNavigationBar: Container(
+      color: navy, padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        IconButton(onPressed: page > 1 ? () { setState(() => page--); } : null, icon: const Icon(Icons.chevron_right, color: gold)),
+        Text('صفحة $page  •  المصحف الشريف', style: const TextStyle(color: paleGold, fontWeight: FontWeight.w600)),
+        IconButton(onPressed: page < 604 ? () { setState(() => page++); } : null, icon: const Icon(Icons.chevron_left, color: gold)),
+      ]),
+    ),
+  );
+}
+
+class AudioLibraryScreen extends StatefulWidget {
   final AudioPlayer player;
-  const QuranPanel({super.key, required this.player});
-  @override State<QuranPanel> createState() => _QuranPanelState();
+  const AudioLibraryScreen({super.key, required this.player});
+  @override State<AudioLibraryScreen> createState() => _AudioLibraryScreenState();
 }
-class _QuranPanelState extends State<QuranPanel> {
-  Future<List<dynamic>>? surahs; Map<String,dynamic>? selected; Future<List<dynamic>>? ayahs; bool playing=false;
-  @override void initState(){super.initState(); surahs=getJsonList('$api/surah','data');}
-  Future<void> openSurah(Map<String,dynamic> s) async {
-    setState(() {selected=s; ayahs=getJsonList('$api/surah/${s['number']}/quran-uthmani','data');});
+class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTickerProviderStateMixin {
+  late TabController tabs;
+  late Future<List<dynamic>> reciters = _loadReciters();
+  late Future<List<dynamic>> radios = _loadRadios();
+  String? selectedName;
+  bool loading = false;
+  static const curated = <String, List<String>>{
+    'رواد التلاوة والمدرسة المصرية': ['عبدالباسط عبدالصمد', 'محمد صديق المنشاوي', 'محمود خليل الحصري', 'مصطفى إسماعيل', 'محمود علي البنا'],
+    'أصوات قرآنية معاصرة': ['مشاري راشد العفاسي', 'ماهر المعيقلي', 'ياسر الدوسري', 'محمد أيوب', 'سعد الغامدي', 'عبدالرحمن السديس'],
+  };
+  @override void initState() { super.initState(); tabs = TabController(length: 3, vsync: this); }
+  @override void dispose() { tabs.dispose(); super.dispose(); }
+  Future<List<dynamic>> _loadReciters() async => (await _getJson('https://www.mp3quran.net/api/v3/reciters?language=ar'))['reciters'] as List<dynamic>;
+  Future<List<dynamic>> _loadRadios() async => (await _getJson('https://www.mp3quran.net/api/v3/radios?language=ar'))['radios'] as List<dynamic>;
+  Map<String, dynamic>? _findReciter(List<dynamic> list, String wanted) {
+    for (final item in list) {
+      final m = item as Map<String, dynamic>;
+      final n = (m['name'] ?? '').toString();
+      if (n == wanted || n.contains(wanted) || wanted.contains(n)) return m;
+    }
+    return null;
   }
-  @override Widget build(BuildContext context) {
-    if(selected!=null) return Column(children: [
-      AppBar(backgroundColor: ivory, title: Text(selected!['name'], style: const TextStyle(color: navy)), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: ()=>setState(()=>selected=null))),
-      Expanded(child: FutureBuilder<List<dynamic>>(future: ayahs, builder:(c,s){
-        if(s.connectionState!=ConnectionState.done) return const Center(child:CircularProgressIndicator(color:gold));
-        if(s.hasError) return _error(s.error.toString(), ()=>openSurah(selected!));
-        final list=s.data!;
-        return ListView.builder(itemCount:list.length, itemBuilder:(c,i){
-          final a=list[i] as Map<String,dynamic>;
-          return Container(margin: const EdgeInsets.symmetric(horizontal:14,vertical:5), padding: const EdgeInsets.all(15), decoration: BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),
-            child: Column(children:[Text(a['text'], textAlign:TextAlign.center, style: const TextStyle(fontSize:23,height:2.0,color:navy)),
-              Row(mainAxisAlignment:MainAxisAlignment.spaceBetween, children:[Text('﴿ ${a['numberInSurah']} ﴾',style:const TextStyle(color:gold)), IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),onPressed:()=>playAyah(a['number'] as int))])]));
-        });
-      }))
-    ]);
-    return Column(children:[
-      _bar('القرآن الكريم','نص قرآني بالرسم العثماني'),
-      Expanded(child:FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){
-        if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
-        if(s.hasError)return _error(s.error.toString(),()=>setState(()=>surahs=getJsonList('$api/surah','data')));
-        return ListView.separated(itemCount:s.data!.length,separatorBuilder:(_,__)=>const Divider(height:1,indent:18,endIndent:18),itemBuilder:(c,i){
-          final x=s.data![i] as Map<String,dynamic>;
-          return ListTile(leading:CircleAvatar(backgroundColor:navy,foregroundColor:gold,child:Text('${x['number']}')),title:Text(x['name'],style:const TextStyle(fontWeight:FontWeight.bold,color:navy)),subtitle:Text('${x['englishName']} • ${x['numberOfAyahs']} آية'),trailing:const Icon(Icons.chevron_left,color:gold),onTap:()=>openSurah(x));
-        });
-      }))
-    ]);
+  Map<String, dynamic>? _chooseMoshaf(Map<String, dynamic> r) {
+    final list = (r['moshaf'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    if (list.isEmpty) return null;
+    final preferred = list.where((m) {
+      final n = (m['name'] ?? '').toString().toLowerCase();
+      return n.contains('مرتل') || n.contains('mujawwad') || n.contains('مجود');
+    }).toList();
+    return preferred.isNotEmpty ? preferred.first : list.first;
   }
-  Future<void> playAyah(int n) async {try{await widget.player.setUrl('https://cdn.islamic.network/quran/audio/128/ar.alafasy/$n.mp3');await widget.player.play();}catch(e){if(mounted) _message(context,'تعذر تشغيل التلاوة حاليًا');}}
+  Future<void> _play(String name, String url) async {
+    setState(() => loading = true);
+    try {
+      await widget.player.setUrl(url);
+      widget.player.play();
+      if (mounted) setState(() => selectedName = name);
+    } catch (_) { if (mounted) _toast(context, 'تعذر تشغيل التسجيل الآن. جرّب مرة أخرى بعد قليل.'); }
+    finally { if (mounted) setState(() => loading = false); }
+  }
+  @override Widget build(BuildContext context) => Column(children: [
+    _sectionHeader('المكتبة الصوتية', 'تلاوات مختارة • إذاعات • أصوات خالدة'),
+    Container(color: navy, child: TabBar(controller: tabs, indicatorColor: gold, labelColor: paleGold, unselectedLabelColor: Colors.white70, tabs: const [Tab(text: 'القراء'), Tab(text: 'الإذاعات'), Tab(text: 'المشغّل')])),
+    Expanded(child: TabBarView(controller: tabs, children: [
+      FutureBuilder<List<dynamic>>(future: reciters, builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+        if (s.hasError) return _retryState('تعذر تحميل قائمة القراء', () => setState(() => reciters = _loadReciters()));
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          for (final group in curated.entries) ...[
+            Padding(padding: const EdgeInsets.fromLTRB(4, 10, 4, 9), child: Row(children: [const Icon(Icons.auto_awesome, color: gold, size: 18), const SizedBox(width: 8), Text(group.key, style: const TextStyle(color: navy, fontSize: 16, fontWeight: FontWeight.w800))])),
+            for (final name in group.value)
+              Builder(builder: (ctx) {
+                final r = _findReciter(s.data!, name);
+                final m = r == null ? null : _chooseMoshaf(r);
+                final server = (m?['server'] ?? '').toString();
+                final first = (m?['surah_list'] ?? '1').toString().split(',').first;
+                final url = server.isEmpty ? '' : server + first.padLeft(3, '0') + '.mp3';
+                return _audioTile(name, m?['name']?.toString() ?? 'تلاوة قرآنية', Icons.person_rounded, selectedName == name, url.isEmpty ? null : () => _play(name, url));
+              }),
+          ],
+        ]);
+      }),
+      FutureBuilder<List<dynamic>>(future: radios, builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+        if (s.hasError) return _retryState('تعذر تحميل الإذاعات', () => setState(() => radios = _loadRadios()));
+        final all = s.data!;
+        final cairo = all.where((e) => (e as Map<String, dynamic>)['name'].toString().contains('القاهرة')).toList();
+        final others = all.where((e) => !(e as Map<String, dynamic>)['name'].toString().contains('القاهرة')).toList();
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy2, navy]), borderRadius: BorderRadius.circular(18), border: Border.all(color: gold.withValues(alpha: .6))), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.radio, color: gold, size: 30), SizedBox(height: 10),
+            Text('إذاعة القرآن الكريم من القاهرة', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+            Text('بث مباشر من مصدر الإذاعة المتاح', style: TextStyle(color: paleGold, fontSize: 11)),
+          ])),
+          const SizedBox(height: 12),
+          for (final item in [...cairo, ...others].take(35))
+            Builder(builder: (ctx) {
+              final m = item as Map<String, dynamic>;
+              final n = (m['name'] ?? 'إذاعة').toString();
+              final u = (m['url'] ?? '').toString();
+              return _audioTile(n, 'بث مباشر', Icons.radio_rounded, selectedName == n, u.isEmpty ? null : () => _play(n, u));
+            }),
+        ]);
+      }),
+      _NowPlaying(player: widget.player, name: selectedName ?? 'لم يتم اختيار تلاوة بعد', loading: loading),
+    ])),
+    if (selectedName != null) _MiniAudioBar(player: widget.player, name: selectedName!, onTap: () => tabs.animateTo(2)),
+  ]);
 }
 
-class AudioPanel extends StatefulWidget {
- final AudioPlayer player; const AudioPanel({super.key,required this.player});
- @override State<AudioPanel> createState()=>_AudioPanelState();
-}
-class _AudioPanelState extends State<AudioPanel>{
- Future<List<dynamic>>? radios, reciters; String? playing;
- @override void initState(){super.initState();radios=getJsonList('https://www.mp3quran.net/api/v3/radios?language=ar','radios');reciters=getJsonList('https://www.mp3quran.net/api/v3/reciters?language=ar','reciters');}
- Future<void> start(String url,String name)async{try{await widget.player.setUrl(url);await widget.player.play();setState(()=>playing=name);}catch(e){if(mounted)_message(context,'تعذر تشغيل هذا البث أو التسجيل. جرّب مصدرًا آخر.');}}
- @override Widget build(BuildContext context)=>Column(children:[
-  _bar('المكتبة الصوتية','إذاعات وتلاوات من مصادرها الأصلية'),
-  Expanded(child:ListView(padding:const EdgeInsets.all(14),children:[
-   const Text('إذاعات القرآن الكريم',style:TextStyle(fontWeight:FontWeight.bold,color:navy,fontSize:18)),
-   FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator(color:gold);
-    if(s.hasError)return _error('تعذر تحميل الإذاعات',()=>setState(()=>radios=getJsonList('https://www.mp3quran.net/api/v3/radios?language=ar','radios')));
-    return Column(children:s.data!.map((e){final r=e as Map<String,dynamic>;final name=(r['name']??r['radio_name']??'إذاعة القرآن الكريم').toString();final url=(r['url']??r['radio_url']??'').toString();return ListTile(leading:const Icon(Icons.radio,color:gold),title:Text(name),trailing:Icon(playing==name?Icons.graphic_eq:Icons.play_circle,color:gold),onTap:url.isEmpty?null:()=>start(url,name));}).toList());
-   }),
-   const Divider(height:30),
-   const Text('قراء وتلاوات',style:TextStyle(fontWeight:FontWeight.bold,color:navy,fontSize:18)),
-   FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator(color:gold);
-    if(s.hasError)return _error('تعذر تحميل قائمة القراء',()=>setState(()=>reciters=getJsonList('https://www.mp3quran.net/api/v3/reciters?language=ar','reciters')));
-    return Column(children:s.data!.map((e){final r=e as Map<String,dynamic>;final m=(r['moshaf'] as List?)?.firstOrNull as Map<String,dynamic>?;final name=(r['name']??'قارئ').toString();final server=(m?['server']??'').toString();final list=(m?['surah_list']??'1').toString().split(',');return ListTile(leading:const Icon(Icons.headphones,color:gold),title:Text(name),subtitle:Text((m?['name']??'تلاوة').toString()),trailing:const Icon(Icons.play_arrow,color:gold),onTap:server.isEmpty?null:()=>start('${server}${(list.first).padLeft(3,'0')}.mp3',name));}).toList());
-   })
-  ]))
- ]);
-}
+Widget _audioTile(String name, String subtitle, IconData icon, bool active, VoidCallback? onTap) => Container(
+  margin: const EdgeInsets.only(bottom: 8),
+  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: active ? gold : const Color(0xFFEAE2D4), width: active ? 1.3 : .8)),
+  child: ListTile(
+    onTap: onTap,
+    leading: Container(width: 42, height: 42, decoration: BoxDecoration(color: gold.withValues(alpha: .15), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: const Color(0xFF9A783E))),
+    title: Text(name, style: const TextStyle(color: navy, fontWeight: FontWeight.w800)),
+    subtitle: Text(subtitle, style: const TextStyle(color: Colors.black45, fontSize: 10)),
+    trailing: Icon(active ? Icons.graphic_eq_rounded : Icons.play_circle_outline_rounded, color: gold, size: 27),
+  ),
+);
 
-class AzkarPanel extends StatelessWidget {
- const AzkarPanel({super.key});
- static const azkar=[
- ('أذكار الصباح','أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
- ('أذكار المساء','أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
- ('سيد الاستغفار','اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت.'),
- ('التسبيح','سبحان الله وبحمده، سبحان الله العظيم.'),
- ('الصلاة على النبي ﷺ','اللهم صل وسلم وبارك على سيدنا محمد.')
- ];
- @override
- Widget build(BuildContext context) => Column(children: [
-   _bar('الأذكار والدعاء', 'ذكرٌ يطمئن به القلب'),
-   Expanded(
-     child: ListView.builder(
-       padding: const EdgeInsets.all(14),
-       itemCount: azkar.length,
-       itemBuilder: (c, i) => Card(
-         color: Colors.white,
-         elevation: 0,
-         child: Padding(
-           padding: const EdgeInsets.all(18),
-           child: Column(
-             crossAxisAlignment: CrossAxisAlignment.start,
-             children: [
-               Text(azkar[i].$1, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 17)),
-               const SizedBox(height: 10),
-               Text(azkar[i].$2, style: const TextStyle(fontSize: 18, height: 1.9)),
-               Align(
-                 alignment: Alignment.centerLeft,
-                 child: IconButton(
-                   onPressed: () => _message(context, 'بارك الله في ذكرك'),
-                   icon: const Icon(Icons.check_circle_outline, color: gold),
-                 ),
-               ),
-             ],
-           ),
-         ),
-       ),
-     ),
-   ),
- ]);
+class _NowPlaying extends StatelessWidget {
+  final AudioPlayer player; final String name; final bool loading;
+  const _NowPlaying({required this.player, required this.name, required this.loading});
+  @override Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Container(
+    width: double.infinity, padding: const EdgeInsets.all(25),
+    decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy2, navy]), borderRadius: BorderRadius.circular(24), border: Border.all(color: gold.withValues(alpha: .5))),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.graphic_eq_rounded, color: gold, size: 60), const SizedBox(height: 18),
+      Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 19), textAlign: TextAlign.center),
+      const SizedBox(height: 18),
+      StreamBuilder<PlayerState>(stream: player.playerStateStream, builder: (c, s) {
+        final playing = s.data?.playing ?? false;
+        return IconButton(onPressed: loading ? null : () => playing ? player.pause() : player.play(), icon: Icon(loading ? Icons.hourglass_top : playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: gold, size: 58));
+      }),
+      const Text('استمع بخشوع', style: TextStyle(color: paleGold)),
+    ]),
+  )));
+}
+class _MiniAudioBar extends StatelessWidget {
+  final AudioPlayer player; final String name; final VoidCallback onTap;
+  const _MiniAudioBar({required this.player, required this.name, required this.onTap});
+  @override Widget build(BuildContext context) => Material(color: navy, child: InkWell(onTap: onTap, child: Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Row(children: [
+      const Icon(Icons.graphic_eq, color: gold), const SizedBox(width: 10),
+      Expanded(child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      StreamBuilder<PlayerState>(stream: player.playerStateStream, builder: (c, s) {
+        final playing = s.data?.playing ?? false;
+        return IconButton(onPressed: () => playing ? player.pause() : player.play(), icon: Icon(playing ? Icons.pause : Icons.play_arrow, color: gold));
+      }),
+    ]),
+  )));
 }
 
-class TasbeehPanel extends StatefulWidget {const TasbeehPanel({super.key});@override State<TasbeehPanel> createState()=>_TasbeehPanelState();}
-class _TasbeehPanelState extends State<TasbeehPanel>{int count=0,target=33;String phrase='سبحان الله';@override Widget build(BuildContext context)=>Column(children:[
- _bar('السبحة الإلكترونية','اجعل لسانك رطبًا بذكر الله'),
- const SizedBox(height:25),DropdownButton<String>(value:phrase,items:const ['سبحان الله','الحمد لله','الله أكبر','أستغفر الله','لا إله إلا الله'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(x)=>setState(()=>phrase=x!)),
- const Spacer(),Text('$count',style:const TextStyle(fontSize:76,color:navy,fontWeight:FontWeight.bold)),Text('من $target',style:const TextStyle(color:Colors.black54)),
- const SizedBox(height:24),InkWell(onTap:()=>setState(()=>count++),borderRadius:BorderRadius.circular(100),child:Container(width:190,height:190,decoration:BoxDecoration(shape:BoxShape.circle,color:navy,border:Border.all(color:gold,width:5),boxShadow:[BoxShadow(color:navy.withValues(alpha:.2),blurRadius:20)]),child:const Center(child:Text('تسبيح',style:TextStyle(color:gold,fontSize:28,fontWeight:FontWeight.bold))))),
- const SizedBox(height:20),Row(mainAxisAlignment:MainAxisAlignment.center,children:[TextButton.icon(onPressed:()=>setState(()=>count=0),icon:const Icon(Icons.refresh),label:const Text('تصفير')),const SizedBox(width:24),DropdownButton<int>(value:target,items:const [33,100,500,1000].map((x)=>DropdownMenuItem(value:x,child:Text('الهدف $x'))).toList(),onChanged:(x)=>setState(()=>target=x!))]),
- const Spacer()]);
+class PrayerScreen extends StatefulWidget {
+  const PrayerScreen({super.key});
+  @override State<PrayerScreen> createState() => _PrayerScreenState();
+}
+class _PrayerScreenState extends State<PrayerScreen> {
+  late Future<_PrayerData> future = _load();
+  Timer? ticker;
+  DateTime now = DateTime.now();
+  @override void initState() { super.initState(); ticker = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() => now = DateTime.now()); }); }
+  @override void dispose() { ticker?.cancel(); super.dispose(); }
+  Future<_PrayerData> _load() async {
+    double lat = 25.2854, lng = 51.5310;
+    bool actual = false;
+    try {
+      if (await Geolocator.isLocationServiceEnabled()) {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.always || permission == LocationPermission.whileInUse) {
+          final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
+          lat = pos.latitude; lng = pos.longitude; actual = true;
+        }
+      }
+    } catch (_) {}
+    final params = adhan.CalculationMethodParameters.muslimWorldLeague();
+    params.madhab = adhan.Madhab.shafi;
+    final date = DateTime.now();
+    final p = adhan.PrayerTimes(coordinates: adhan.Coordinates(lat, lng), date: DateTime(date.year, date.month, date.day), calculationParameters: params);
+    return _PrayerData([
+      _PrayerEntry('الفجر', p.fajr.toLocal(), Icons.nightlight_round),
+      _PrayerEntry('الشروق', p.sunrise.toLocal(), Icons.wb_twilight_rounded),
+      _PrayerEntry('الظهر', p.dhuhr.toLocal(), Icons.wb_sunny_outlined),
+      _PrayerEntry('العصر', p.asr.toLocal(), Icons.light_mode_rounded),
+      _PrayerEntry('المغرب', p.maghrib.toLocal(), Icons.wb_twilight_rounded),
+      _PrayerEntry('العشاء', p.isha.toLocal(), Icons.nights_stay_rounded),
+    ], actual);
+  }
+  @override Widget build(BuildContext context) => Column(children: [
+    _sectionHeader('مواقيت الصلاة', 'حساب فلكي حسب إحداثيات موقعك'),
+    Expanded(child: FutureBuilder<_PrayerData>(future: future, builder: (c, s) {
+      if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+      if (s.hasError) return _retryState('تعذر حساب مواقيت الصلاة', () => setState(() => future = _load()));
+      final d = s.data!;
+      final upcoming = d.entries.where((e) => e.name != 'الشروق' && e.time.isAfter(now)).toList();
+      final next = upcoming.isNotEmpty ? upcoming.first : d.entries.first;
+      final nextTime = upcoming.isNotEmpty ? next.time : d.entries.first.time.add(const Duration(days: 1));
+      final remain = nextTime.difference(now);
+      String two(int x) => x.toString().padLeft(2, '0');
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        if (!d.actual) Container(
+          padding: const EdgeInsets.all(11), margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(color: gold.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
+          child: const Text('نعرض مواقيت الدوحة كإعداد افتراضي. فعّل إذن الموقع لحساب المواقيت بدقة لمكانك.', style: TextStyle(color: navy, fontSize: 11)),
+        ),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy2, navy]), borderRadius: BorderRadius.circular(22), border: Border.all(color: gold.withValues(alpha: .65))),
+          child: Column(children: [
+            const Text('الصلاة القادمة', style: TextStyle(color: paleGold, fontSize: 13)),
+            const SizedBox(height: 5),
+            Text(next.name, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(two(remain.inHours) + ':' + two(remain.inMinutes % 60) + ':' + two(remain.inSeconds % 60), style: const TextStyle(color: gold, fontSize: 32, fontWeight: FontWeight.w300, letterSpacing: 2)),
+            const SizedBox(height: 7),
+            Text(d.actual ? 'تم تحديد موقعك' : 'الدوحة • قطر', style: const TextStyle(color: Colors.white60, fontSize: 11)),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        for (final e in d.entries) Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: e.name == next.name ? gold : const Color(0xFFE9E1D3), width: e.name == next.name ? 1.4 : .7)),
+          child: ListTile(leading: Icon(e.icon, color: gold), title: Text(e.name, style: const TextStyle(color: navy, fontWeight: FontWeight.bold)), trailing: Text(two(e.time.hour) + ':' + two(e.time.minute), style: const TextStyle(color: navy, fontSize: 18, fontWeight: FontWeight.bold))),
+        ),
+        const SizedBox(height: 5),
+        const Text('طريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10)),
+      ]);
+    })),
+  ]);
+}
+class _PrayerData { final List<_PrayerEntry> entries; final bool actual; _PrayerData(this.entries, this.actual); }
+class _PrayerEntry { final String name; final DateTime time; final IconData icon; _PrayerEntry(this.name, this.time, this.icon); }
+
+class MoreScreen extends StatelessWidget {
+  const MoreScreen({super.key});
+  @override Widget build(BuildContext context) => Column(children: [
+    _sectionHeader('أبواب الخير', 'ذكر • دعاء • تسبيح'),
+    Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
+      _moreTile(context, 'الأذكار اليومية', 'أذكار الصباح والمساء والاستغفار', Icons.auto_awesome, const AzkarScreen()),
+      _moreTile(context, 'السبحة الإلكترونية', 'سبّح واستغفر واحتسب الأجر', Icons.spa_rounded, const TasbeehScreen()),
+      _moreTile(context, 'دعاء للوالدين', 'اللهم اغفر لهما وارحمهما', Icons.volunteer_activism, const ParentsDuaScreen()),
+    ])),
+  ]);
+}
+Widget _moreTile(BuildContext context, String title, String sub, IconData icon, Widget page) => Container(
+  margin: const EdgeInsets.only(bottom: 10),
+  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFEAE2D4))),
+  child: ListTile(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)), leading: Icon(icon, color: gold, size: 27), title: Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.bold)), subtitle: Text(sub, style: const TextStyle(color: Colors.black45, fontSize: 10)), trailing: const Icon(Icons.chevron_left, color: gold)),
+);
+
+class AzkarScreen extends StatelessWidget {
+  const AzkarScreen({super.key});
+  static const data = [
+    ('أذكار الصباح', 'أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
+    ('أذكار المساء', 'أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
+    ('سيد الاستغفار', 'اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت.'),
+    ('التسبيح', 'سبحان الله وبحمده، سبحان الله العظيم.'),
+    ('الصلاة على النبي ﷺ', 'اللهم صل وسلم وبارك على سيدنا محمد.'),
+  ];
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الأذكار اليومية')),
+    body: ListView(padding: const EdgeInsets.all(14), children: [
+      for (final x in data) Container(
+        margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17), border: Border.all(color: gold.withValues(alpha: .4))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(x.$1, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 17)),
+          const SizedBox(height: 9),
+          Text(x.$2, style: const TextStyle(color: ink, fontSize: 18, height: 1.9)),
+        ]),
+      ),
+    ]),
+  );
+}
+class TasbeehScreen extends StatefulWidget {
+  const TasbeehScreen({super.key});
+  @override State<TasbeehScreen> createState() => _TasbeehScreenState();
+}
+class _TasbeehScreenState extends State<TasbeehScreen> {
+  int count = 0;
+  String phrase = 'سبحان الله';
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('السبحة الإلكترونية')),
+    body: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      DropdownButton<String>(value: phrase, items: const ['سبحان الله', 'الحمد لله', 'الله أكبر', 'أستغفر الله', 'لا إله إلا الله'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => setState(() => phrase = v!)),
+      Text('$count', style: const TextStyle(color: navy, fontSize: 76, fontWeight: FontWeight.bold)),
+      Text(phrase, style: const TextStyle(color: ink, fontSize: 20)),
+      const SizedBox(height: 20),
+      InkWell(onTap: () => setState(() => count++), borderRadius: BorderRadius.circular(100), child: Container(width: 190, height: 190, decoration: BoxDecoration(shape: BoxShape.circle, color: navy, border: Border.all(color: gold, width: 5), boxShadow: [BoxShadow(color: navy.withValues(alpha: .2), blurRadius: 22)]), child: const Center(child: Text('تسبيح', style: TextStyle(color: paleGold, fontSize: 28, fontWeight: FontWeight.bold))))),
+      TextButton.icon(onPressed: () => setState(() => count = 0), icon: const Icon(Icons.refresh), label: const Text('تصفير العداد')),
+    ])),
+  );
+}
+class ParentsDuaScreen extends StatelessWidget {
+  const ParentsDuaScreen({super.key});
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('دعاء للوالدين')),
+    body: const Center(child: Padding(padding: EdgeInsets.all(25), child: Text('رَّبِّ ارْحَمْهُمَا كَمَا رَبَّيَانِي صَغِيرًا\n\nاللهم اغفر لوالدينا وارحمهما، وعافهما واعفُ عنهما، وأكرم نزلهما، ووسّع مدخلهما، واجعل قبريهما روضةً من رياض الجنة.', textAlign: TextAlign.center, style: TextStyle(color: navy, fontSize: 23, height: 2)))),
+  );
 }
 
-class PrayerPanel extends StatefulWidget {const PrayerPanel({super.key});@override State<PrayerPanel> createState()=>_PrayerPanelState();}
-class _PrayerPanelState extends State<PrayerPanel>{Future<Map<String,dynamic>>? times;@override void initState(){super.initState();times=loadTimes();}
- Future<Map<String,dynamic>> loadTimes()async{final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Doha&country=Qatar&method=10')).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('تعذر جلب المواقيت');return (jsonDecode(r.body)['data']['timings'] as Map).cast<String,dynamic>();}
- @override Widget build(BuildContext context)=>Column(children:[_bar('مواقيت الصلاة','الدوحة – قطر'),Expanded(child:FutureBuilder<Map<String,dynamic>>(future:times,builder:(c,s){if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));if(s.hasError)return _error('تعذر تحميل مواقيت الصلاة',()=>setState(()=>times=loadTimes()));final keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];final names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];return ListView(padding:const EdgeInsets.all(18),children:[for(var i=0;i<keys.length;i++)Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.access_time,color:gold),title:Text(names[i],style:const TextStyle(fontWeight:FontWeight.bold)),trailing:Text(s.data![keys[i]].toString(),style:const TextStyle(color:navy,fontSize:18,fontWeight:FontWeight.bold))))]);}))]);}
-
-Widget _bar(String title,String sub)=>Container(color:navy,padding:const EdgeInsets.fromLTRB(18,18,18,20),child:Row(children:[const Icon(Icons.auto_awesome,color:gold,size:28),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),Text(sub,style:const TextStyle(color:Color(0xFFD9C99F),fontSize:12))]))]));
-Widget _error(String msg,VoidCallback retry)=>Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off,color:gold,size:38),const SizedBox(height:10),Text(msg,textAlign:TextAlign.center),TextButton(onPressed:retry,child:const Text('إعادة المحاولة'))])));
-void _message(BuildContext context,String msg)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(msg)));
+Widget _sectionHeader(String title, String subtitle) => Container(
+  width: double.infinity, padding: const EdgeInsets.fromLTRB(19, 20, 19, 17),
+  decoration: const BoxDecoration(gradient: LinearGradient(colors: [navy2, navy], begin: Alignment.topRight, end: Alignment.bottomLeft), borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
+  child: Row(children: [
+    Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: gold.withValues(alpha: .7)), color: Colors.white.withValues(alpha: .06)), child: const Icon(Icons.auto_awesome, color: gold)),
+    const SizedBox(width: 12),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+      Text(subtitle, style: const TextStyle(color: paleGold, fontSize: 10)),
+    ])),
+  ]),
+);
+Widget _retryState(String message, VoidCallback retry) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+  const Icon(Icons.cloud_off, color: gold, size: 38), const SizedBox(height: 10),
+  Text(message, style: const TextStyle(color: navy)),
+  TextButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
+])));
+void _toast(BuildContext c, String message) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
