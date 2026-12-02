@@ -58,6 +58,32 @@ jobs:
               s = s.replace('</application>', receivers + chr(10) + '</application>')
           p.write_text(s)
           PY
+      - name: Enable core library desugaring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+          p = kts if kts.exists() else groovy
+          s = p.read_text()
+          if p.suffix == ".kts":
+              s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+              dep = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+              if dep not in s:
+                  if "dependencies {" in s:
+                      s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+                  else:
+                      s += "\\ndependencies { " + dep + " }\\n"
+          else:
+              s = s.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
+              dep = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+              if dep not in s:
+                  if "dependencies {" in s:
+                      s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+                  else:
+                      s += "\\ndependencies { " + dep + " }\\n"
+          p.write_text(s)
+          PY
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
