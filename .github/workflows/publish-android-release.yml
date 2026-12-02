@@ -1,0 +1,162 @@
+name: Build and publish Android update
+
+on:
+  push:
+    branches: [app-foundation]
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zad-elakhera-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android platform
+        run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Configure Android permissions and notification receivers
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permissions = [
+            '<uses-permission android:name="android.permission.INTERNET"/>',
+            '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+            '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+            '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+            '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+            '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+            '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+          ]
+          for item in permissions:
+            if item not in s: s = s.replace('<application', item + chr(10) + '    <application', 1)
+          receivers = '''
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                      <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                      <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                      <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                  </intent-filter>
+              </receiver>
+          '''
+          if 'ScheduledNotificationReceiver' not in s: s = s.replace('</application>', receivers + chr(10) + '</application>')
+          p.write_text(s)
+          PY
+      - name: Enable core library desugaring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          kts, groovy = Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")
+          p = kts if kts.exists() else groovy
+          s = p.read_text()
+          if p.suffix == ".kts":
+            if "isCoreLibraryDesugaringEnabled" not in s: s=s.replace("compileOptions {","compileOptions {\n        isCoreLibraryDesugaringEnabled = true",1)
+            dep='coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+            if dep not in s: s=s.replace("dependencies {","dependencies {\n    "+dep,1)
+          else:
+            if "coreLibraryDesugaringEnabled true" not in s: s=s.replace("compileOptions {","compileOptions {\n        coreLibraryDesugaringEnabled true",1)
+            dep="coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+            if dep not in s: s=s.replace("dependencies {","dependencies {\n    "+dep,1)
+          p.write_text(s)
+          PY
+      - name: Configure stable APK signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing KEYSTORE_BASE64 repository secret"; exit 1)
+          mkdir -p android/app
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          kts, groovy = Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")
+          p = kts if kts.exists() else groovy
+          s = p.read_text()
+          if p.suffix == ".kts":
+            block = '''
+          import java.util.Properties
+          import java.io.FileInputStream
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("android/key.properties")
+          if (keystorePropertiesFile.exists()) keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          '''
+            if "val keystoreProperties = Properties()" not in s: s = block + s
+            if "create("release")" not in s:
+              s=s.replace("buildTypes {", """signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }
+              buildTypes {""",1)
+            s=s.replace('signingConfig = signingConfigs.getByName("debug")','signingConfig = signingConfigs.getByName("release")')
+          else:
+            block = """
+          def keystoreProperties = new Properties()
+          def keystorePropertiesFile = rootProject.file('android/key.properties')
+          if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }
+          """
+            if "def keystoreProperties = new Properties()" not in s: s=block+s
+            if "signingConfigs {" not in s:
+              s=s.replace("buildTypes {", """signingConfigs {
+                  release {
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                      storeFile file(keystoreProperties['storeFile'])
+                      storePassword keystoreProperties['storePassword']
+                  }
+              }
+              buildTypes {""",1)
+            s=s.replace('signingConfig signingConfigs.debug','signingConfig signingConfigs.release')
+          p.write_text(s)
+          PY
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build apk --release
+      - name: Publish APK and update manifest
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || (echo "Missing RELEASES_TOKEN repository secret"; exit 1)
+          VERSION=$(python3 -c "import re; print(re.search(r'^version:\\s*(.+)$',open('pubspec.yaml').read(),re.M).group(1).split('+')[0])")
+          BUILD=$(python3 -c "import re; print(re.search(r'^version:\\s*.+\\+(\\d+)',open('pubspec.yaml').read(),re.M).group(1))")
+          TAG="v$VERSION"
+          cp build/app/outputs/flutter-apk/app-release.apk zad-elakhera.apk
+          gh release create "$TAG" zad-elakhera.apk --repo Saidelghysh/Zad-Elakhera-Releases --title "Zad Elakhera $TAG" --notes "Automated Android release. Build: $BUILD"
+          python3 - <<PY
+          import json
+          with open("latest.json","w") as f:
+            json.dump({"version":"$VERSION","build":int("$BUILD"),"apk_url":"https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/download/$TAG/zad-elakhera.apk","release_notes":"تحديث جديد لتطبيق زاد الآخرة."},f,ensure_ascii=False,indent=2)
+            f.write("\\n")
+          PY
+          SHA=$(gh api repos/Saidelghysh/Zad-Elakhera-Releases/contents/latest.json --jq .sha)
+          gh api --method PUT repos/Saidelghysh/Zad-Elakhera-Releases/contents/latest.json -f message="Update latest Android release metadata" -f content="$(base64 -w0 latest.json)" -f sha="$SHA"
