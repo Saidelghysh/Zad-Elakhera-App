@@ -14,43 +14,43 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
-      - name: Enable network access
+      - name: Configure Android permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
-          if permission not in s:
-              s = s.replace('<manifest', '<manifest')
-              s = s.replace('>', '>\\n    ' + permission, 1)
+          permissions = [
+            '<uses-permission android:name="android.permission.INTERNET"/>',
+            '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+            '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+            '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+            '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+            '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+          ]
+          marker = '<application'
+          for item in permissions:
+            if item not in s:
+              s = s.replace(marker, item + '\\n    ' + marker, 1)
           p.write_text(s)
           PY
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-      - name: Run tests
-        run: flutter test
-      - name: Build release APK
-        run: flutter build apk --release
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
         with:
-          name: zad-elakhera-release-apk
+          name: zad-elakhera-final-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
