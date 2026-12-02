@@ -286,6 +286,11 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: PageviewQuran(
         initialPageNumber: page,
         onPageChanged: (p) { setState(() => page = p); _save(p); },
+        // QCF pages use page-specific glyph fonts. Slightly reduce the glyph scale
+        // on narrow phones so the printed line geometry is not clipped.
+        sp: MediaQuery.sizeOf(context).width < 380 ? 1.14 : MediaQuery.sizeOf(context).width < 430 ? 1.07 : 1.0,
+        h: 1.0,
+        physics: const PageScrollPhysics(),
         theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
       )),
     ),
@@ -312,7 +317,8 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
   String? selectedName;
   bool loading = false;
   static const curated = <String, List<String>>{
-    'رواد التلاوة والمدرسة المصرية': ['عبدالباسط عبدالصمد', 'محمد صديق المنشاوي', 'محمود خليل الحصري', 'مصطفى إسماعيل', 'محمود علي البنا'],
+    'رواد التلاوة والمدرسة المصرية': ['عبدالباسط عبدالصمد', 'محمد صديق المنشاوي', 'محمود خليل الحصري', 'مصطفى إسماعيل', 'محمود علي البنا', 'محمد الليثي'],
+    'عمالقة التلاوة والحفلات': ['محمد رفعت', 'كامل يوسف البهتيمي', 'راغب مصطفى غلوش', 'الشحات محمد أنور', 'شعبان الصياد', 'سيد متولي'],
     'أصوات قرآنية معاصرة': ['مشاري راشد العفاسي', 'ماهر المعيقلي', 'ياسر الدوسري', 'محمد أيوب', 'سعد الغامدي', 'عبدالرحمن السديس'],
   };
   @override void initState() { super.initState(); tabs = TabController(length: 4, vsync: this); }
@@ -632,7 +638,7 @@ class _PrayerScreenState extends State<PrayerScreen> {
       _PrayerEntry('العصر', p.asr.toLocal(), Icons.light_mode_rounded),
       _PrayerEntry('المغرب', p.maghrib.toLocal(), Icons.wb_twilight_rounded),
       _PrayerEntry('العشاء', p.isha.toLocal(), Icons.nights_stay_rounded),
-    ], actual);
+    ], actual, lat, lng);
   }
   @override Widget build(BuildContext context) => Column(children: [
     _sectionHeader('مواقيت الصلاة', 'حساب فلكي حسب إحداثيات موقعك'),
@@ -675,8 +681,8 @@ class _PrayerScreenState extends State<PrayerScreen> {
           onPressed: () async {
             final ok = await PrayerAlerts.requestPermission();
             if (ok) {
-              final count = await PrayerAlerts.schedule(d.entries);
-              if (context.mounted) _toast(context, count > 0 ? 'تم تفعيل $count تنبيه صلاة لبقية اليوم' : 'لا توجد صلوات متبقية اليوم لجدولتها');
+              final count = await PrayerAlerts.schedule(d.latitude, d.longitude);
+              if (context.mounted) _toast(context, count > 0 ? 'تم تفعيل الأذان للصلوات القادمة خلال ٧ أيام' : 'تعذر جدولة مواقيت الصلاة القادمة');
             } else if (context.mounted) {
               _toast(context, 'يرجى السماح بإشعارات التطبيق من إعدادات الهاتف');
             }
@@ -686,12 +692,14 @@ class _PrayerScreenState extends State<PrayerScreen> {
           style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: paleGold, minimumSize: const Size.fromHeight(48)),
         ),
         const SizedBox(height: 9),
-        const Text('طريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10)),
+        const Text('سيعمل صوت الأذان عند دخول الوقت لمدة الأيام السبعة القادمة، حتى دون اتصال بالإنترنت.\nطريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10, height: 1.7)),
+        const SizedBox(height: 8),
+        const Text('تسجيل الأذان: Aishatu98 • Wikimedia Commons • CC0 1.0', textAlign: TextAlign.center, style: TextStyle(color: Colors.black38, fontSize: 9)),
       ]);
     })),
   ]);
 }
-class _PrayerData { final List<_PrayerEntry> entries; final bool actual; _PrayerData(this.entries, this.actual); }
+class _PrayerData { final List<_PrayerEntry> entries; final bool actual; final double latitude; final double longitude; _PrayerData(this.entries, this.actual, this.latitude, this.longitude); }
 class _PrayerEntry { final String name; final DateTime time; final IconData icon; _PrayerEntry(this.name, this.time, this.icon); }
 
 class PrayerAlerts {
@@ -715,30 +723,51 @@ class PrayerAlerts {
     if (exact != true) await android?.requestExactAlarmsPermission();
     return true;
   }
-  static Future<int> schedule(List<_PrayerEntry> entries) async {
+  static Future<int> schedule(double latitude, double longitude) async {
     final pending = await _plugin.pendingNotificationRequests();
     for (final item in pending.where((p) => p.id >= 100 && p.id < 200)) {
       await _plugin.cancel(item.id);
     }
+    final params = adhan.CalculationMethodParameters.muslimWorldLeague();
+    params.madhab = adhan.Madhab.shafi;
     var id = 100;
     var count = 0;
-    for (final entry in entries.where((e) => e.name != 'الشروق' && e.time.isAfter(DateTime.now()))) {
-      final when = tz.TZDateTime.from(entry.time, tz.local);
-      await _plugin.zonedSchedule(
-        id++,
-        'حان وقت صلاة ' + entry.name,
-        'حيّ على الصلاة • زاد الآخرة',
-        when,
-        const NotificationDetails(android: AndroidNotificationDetails(
-          'zad_prayer_alerts', 'تنبيهات مواقيت الصلاة',
-          channelDescription: 'تنبيه عند دخول وقت الصلاة',
-          importance: Importance.max,
-          priority: Priority.high,
-        )),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+    final now = DateTime.now();
+    for (var offset = 0; offset < 7; offset++) {
+      final date = DateTime(now.year, now.month, now.day + offset);
+      final times = adhan.PrayerTimes(
+        coordinates: adhan.Coordinates(latitude, longitude),
+        date: date,
+        calculationParameters: params,
       );
-      count++;
+      final prayers = <_PrayerEntry>[
+        _PrayerEntry('الفجر', times.fajr.toLocal(), Icons.nightlight_round),
+        _PrayerEntry('الظهر', times.dhuhr.toLocal(), Icons.wb_sunny_outlined),
+        _PrayerEntry('العصر', times.asr.toLocal(), Icons.light_mode_rounded),
+        _PrayerEntry('المغرب', times.maghrib.toLocal(), Icons.wb_twilight_rounded),
+        _PrayerEntry('العشاء', times.isha.toLocal(), Icons.nights_stay_rounded),
+      ];
+      for (final entry in prayers.where((e) => e.time.isAfter(now))) {
+        final when = tz.TZDateTime.from(entry.time, tz.local);
+        await _plugin.zonedSchedule(
+          id++,
+          'حان الآن وقت صلاة ${entry.name}',
+          'حيّ على الصلاة • زاد الآخرة',
+          when,
+          const NotificationDetails(android: AndroidNotificationDetails(
+            'zad_prayer_adhan_v2', 'الأذان ومواقيت الصلاة',
+            channelDescription: 'تشغيل تسجيل الأذان عند دخول وقت الصلاة',
+            importance: Importance.max,
+            priority: Priority.max,
+            playSound: true,
+            sound: RawResourceAndroidNotificationSound('adhan'),
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+          )),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        );
+        count++;
+      }
     }
     return count;
   }
