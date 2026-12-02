@@ -43,7 +43,7 @@ jobs:
           for item in permissions:
             tag = f'<uses-permission android:name="{item}"/>'
             if tag not in s:
-              s = s.replace("<application", tag + "\\n    <application", 1)
+              s = s.replace("<application", tag + "\n    <application", 1)
           components = """
               <service android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
@@ -60,7 +60,7 @@ jobs:
               </receiver>
           """
           if "com.ryanheise.audioservice.AudioService" not in s:
-            s = s.replace("</application>", components + "\\n</application>")
+            s = s.replace("</application>", components + "\n</application>")
           p.write_text(s)
           PY
       - name: Install dependencies
