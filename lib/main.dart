@@ -278,7 +278,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: PageviewQuran(
         initialPageNumber: page,
         onPageChanged: (p) { setState(() => page = p); _save(p); },
-        theme: const QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
+        theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
       )),
     ),
     bottomNavigationBar: Container(
@@ -354,7 +354,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
                 final server = (m?['server'] ?? '').toString();
                 final first = (m?['surah_list'] ?? '1').toString().split(',').first;
                 final url = server.isEmpty ? '' : server + first.padLeft(3, '0') + '.mp3';
-                return _audioTile(name, m?['name']?.toString() ?? 'تلاوة قرآنية', Icons.person_rounded, selectedName == name, url.isEmpty ? null : () => _play(name, url));
+                return _audioTile(name, m?['name']?.toString() ?? 'تلاوة قرآنية', Icons.person_rounded, selectedName == name, server.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReciterSurahsScreen(player: widget.player, reciterName: name, server: server))));
               }),
           ],
         ]);
@@ -385,6 +385,59 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
     ])),
     if (selectedName != null) _MiniAudioBar(player: widget.player, name: selectedName!, onTap: () => tabs.animateTo(2)),
   ]);
+}
+
+class ReciterSurahsScreen extends StatefulWidget {
+  final AudioPlayer player;
+  final String reciterName;
+  final String server;
+  const ReciterSurahsScreen({super.key, required this.player, required this.reciterName, required this.server});
+  @override State<ReciterSurahsScreen> createState() => _ReciterSurahsScreenState();
+}
+class _ReciterSurahsScreenState extends State<ReciterSurahsScreen> {
+  late Future<List<dynamic>> surahs = _load();
+  String? current;
+  bool loading = false;
+  Future<List<dynamic>> _load() async => (await _getJson('$quranApi/surah'))['data'] as List<dynamic>;
+  Future<void> _play(Map<String,dynamic> surah) async {
+    final n = surah['number'] as int;
+    final url = widget.server + n.toString().padLeft(3,'0') + '.mp3';
+    setState(() { current = surah['name'].toString(); loading = true; });
+    try { await widget.player.setUrl(url); widget.player.play(); }
+    catch (_) { if (mounted) _toast(context,'تعذر تشغيل هذه السورة من المصدر الحالي.'); }
+    finally { if (mounted) setState(() => loading = false); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.reciterName), subtitle: null),
+    body: Column(children: [
+      Container(width: double.infinity, padding: const EdgeInsets.all(17), decoration: const BoxDecoration(gradient: LinearGradient(colors:[navy2,navy])),
+        child: Row(children:[const Icon(Icons.headphones_rounded,color:gold,size:32),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(widget.reciterName,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:17)),const Text('اختر أي سورة من سور القرآن الكريم',style:TextStyle(color:paleGold,fontSize:11))]))])),
+      Expanded(child:FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){
+        if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+        if(s.hasError)return _retryState('تعذر تحميل السور',()=>setState(()=>surahs=_load()));
+        return ListView.separated(
+          itemCount:s.data!.length,
+          padding:const EdgeInsets.symmetric(vertical:8,horizontal:12),
+          separatorBuilder:(_,__)=>const Divider(height:1,indent:60),
+          itemBuilder:(c,i){
+            final m=s.data![i] as Map<String,dynamic>;
+            final active=current==m['name'];
+            return ListTile(
+              leading:_surahMedallion(m['number'] as int),
+              title:Text(m['name'].toString(),style:TextStyle(color:active?const Color(0xFF98763D):navy,fontWeight:FontWeight.bold)),
+              subtitle:Text(m['numberOfAyahs'].toString()+' آية'),
+              trailing:loading&&active?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2,color:gold)):Icon(active?Icons.graphic_eq:Icons.play_circle_outline,color:gold,size:27),
+              onTap:()=>_play(m),
+            );
+          },
+        );
+      })),
+      if(current!=null)Container(color:navy,padding:const EdgeInsets.symmetric(horizontal:15,vertical:7),child:Row(children:[
+        const Icon(Icons.equalizer,color:gold),const SizedBox(width:8),Expanded(child:Text(widget.reciterName+' • '+current!,style:const TextStyle(color:Colors.white),maxLines:1,overflow:TextOverflow.ellipsis)),
+        StreamBuilder<PlayerState>(stream:widget.player.playerStateStream,builder:(c,s){final p=s.data?.playing??false;return IconButton(onPressed:()=>p?widget.player.pause():widget.player.play(),icon:Icon(p?Icons.pause:Icons.play_arrow,color:gold));})
+      ]))
+    ]),
+  );
 }
 
 Widget _audioTile(String name, String subtitle, IconData icon, bool active, VoidCallback? onTap) => Container(
