@@ -1,233 +1,187 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qcf_quran/qcf_quran.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter_compass/flutter_compass.dart';
 
-void main() => runApp(const ZadElakheraApp());
+const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
+const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
+const api='https://www.mp3quran.net/api/v3';
 
-const navy = Color(0xFF101D35), navyLight = Color(0xFF1A2B49);
-const gold = Color(0xFFC7A45B), ivory = Color(0xFFF7F3E9);
-const api = 'https://api.alquran.cloud/v1';
-
-class ZadElakheraApp extends StatelessWidget {
-  const ZadElakheraApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'زاد الآخرة',
-    theme: ThemeData(useMaterial3: true, scaffoldBackgroundColor: ivory,
-      colorScheme: ColorScheme.fromSeed(seedColor: gold, primary: navy, secondary: gold)),
-    builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child ?? const SizedBox()),
-    home: const HomeScreen(),
-  );
+Future<void> main() async {
+ WidgetsFlutterBinding.ensureInitialized();
+ await JustAudioBackground.init(androidNotificationChannelId:'com.saidelghysh.zad.audio',androidNotificationChannelName:'زاد الآخرة – المشغل الصوتي',androidNotificationOngoing:true);
+ await PrayerAlerts.init();
+ runApp(const ZadApp());
 }
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-  @override State<HomeScreen> createState() => _HomeScreenState();
-}
-class _HomeScreenState extends State<HomeScreen> {
-  int tab = 0;
-  final player = AudioPlayer();
-  @override void dispose() { player.dispose(); super.dispose(); }
-  @override Widget build(BuildContext context) {
-    final pages = [
-      HomePanel(onOpen: (i) => setState(() => tab = i), player: player),
-      QuranPanel(player: player),
-      AudioPanel(player: player),
-      const AzkarPanel(),
-      const TasbeehPanel(),
-      const PrayerPanel(),
-    ];
-    return Scaffold(
-      body: SafeArea(child: IndexedStack(index: tab, children: pages)),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white, indicatorColor: gold.withValues(alpha: .18),
-        selectedIndex: tab > 2 ? 0 : tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'المصحف'),
-          NavigationDestination(icon: Icon(Icons.headphones_outlined), label: 'الصوتيات'),
-        ]),
-    );
-  }
+class ZadApp extends StatefulWidget {const ZadApp({super.key});@override State<ZadApp> createState()=>_ZadAppState();}
+class _ZadAppState extends State<ZadApp>{
+ final player=AudioPlayer();int tab=0;String title='';bool radio=false;
+ @override void dispose(){player.dispose();super.dispose();}
+ Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
+  try{radio=isRadio;title=name;setState((){});await player.setAudioSource(AudioSource.uri(Uri.parse(url),tag:MediaItem(id:url,title:name,album:album,artist:'زاد الآخرة')));await player.play();}
+  catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تشغيل المصدر الآن، حاول مرة أخرى.')));}
+ }
+ @override Widget build(BuildContext context){
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i)),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
+  return MaterialApp(debugShowCheckedModeBanner:false,title:'زاد الآخرة',theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,scaffoldBackgroundColor:ink,colorScheme:ColorScheme.fromSeed(seedColor:gold,brightness:Brightness.dark,primary:gold,surface:ink2),appBarTheme:const AppBarTheme(backgroundColor:ink,foregroundColor:pale,centerTitle:true),snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating)),builder:(c,w)=>Directionality(textDirection:TextDirection.rtl,child:w??const SizedBox()),home:Scaffold(body:SafeArea(child:Column(children:[Expanded(child:IndexedStack(index:tab,children:pages)),MiniPlayer(player:player,title:title,isRadio:radio)])),bottomNavigationBar:NavigationBar(height:66,backgroundColor:const Color(0xFF091827),indicatorColor:gold.withValues(alpha:.18),selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const[NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),NavigationDestination(icon:Icon(Icons.menu_book_outlined),selectedIcon:Icon(Icons.menu_book),label:'المصحف'),NavigationDestination(icon:Icon(Icons.library_music_outlined),selectedIcon:Icon(Icons.library_music),label:'المكتبة'),NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار')]))));
+ }
 }
 
-class HomePanel extends StatelessWidget {
-  final ValueChanged<int> onOpen; final AudioPlayer player;
-  const HomePanel({super.key, required this.onOpen, required this.player});
-  @override Widget build(BuildContext context) => CustomScrollView(slivers: [
-    SliverToBoxAdapter(child: Container(
-      padding: const EdgeInsets.fromLTRB(22, 24, 22, 32),
-      decoration: const BoxDecoration(gradient: LinearGradient(colors: [navyLight, navy], begin: Alignment.topRight, end: Alignment.bottomLeft), borderRadius: BorderRadius.vertical(bottom: Radius.circular(30))),
-      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(Icons.mosque_rounded, color: gold, size: 34), SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('زَادُ الآخِرَة', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)), Text('رفيقك إلى الخير', style: TextStyle(color: Color(0xFFD9C99F)))] )]),
-        SizedBox(height: 28), Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', style: TextStyle(color: Color(0xFFE8D7AE), fontSize: 20, height: 1.8)),
-        Text('واجعل لنا من كل خيرٍ نصيبًا', style: TextStyle(color: Colors.white70, fontSize: 15)),
-      ]))),
-    SliverToBoxAdapter(child: Container(margin: const EdgeInsets.all(18), padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: gold.withValues(alpha: .5))),
-      child: const Row(children: [Icon(Icons.favorite, color: gold, size: 25), SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('صدقة جارية على روح', style: TextStyle(color: Colors.black54, fontSize: 12)),
-        Text('الحاج عبدالحميد إبراهيم الغايش', style: TextStyle(color: navy, fontSize: 15, fontWeight: FontWeight.bold)),
-        Text('رحمه الله وأسكنه فسيح جناته', style: TextStyle(color: Colors.black54, fontSize: 11)),
-      ]))]))),
-    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 14), child: Text('أبواب الخير', style: TextStyle(color: navy, fontSize: 20, fontWeight: FontWeight.bold)))),
-    SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 18), sliver: SliverGrid.count(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.35, children: [
-      _tile(context, 'القرآن الكريم', Icons.menu_book, () => onOpen(1)),
-      _tile(context, 'المكتبة الصوتية والإذاعة', Icons.radio, () => onOpen(2)),
-      _tile(context, 'الأذكار والدعاء', Icons.auto_awesome, () => onOpen(3)),
-      _tile(context, 'السبحة الإلكترونية', Icons.circle_outlined, () => onOpen(4)),
-      _tile(context, 'مواقيت الصلاة', Icons.access_time, () => onOpen(5)),
-    ])),
-    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(22), child: Center(child: Text('اللهم تقبّل هذا العمل واجعله خالصًا لوجهك الكريم', style: TextStyle(color: Colors.brown, fontSize: 12))))),
-  ]);
-  static Widget _tile(BuildContext c, String title, IconData icon, VoidCallback action) => Card(
-    color: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFFEAE2D1))),
-    child: InkWell(borderRadius: BorderRadius.circular(18), onTap: action, child: Padding(padding: const EdgeInsets.all(15), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      Icon(icon, color: gold, size: 30), Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 14))
-    ]))));
+class HomeScreen extends StatelessWidget{
+ final ValueChanged<int> go;const HomeScreen({super.key,required this.go});
+ @override Widget build(BuildContext context)=>CustomScrollView(slivers:[
+  SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF21465A),ink,Color(0xFF060E18)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
+   Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
+   Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Row(children:[Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold),color:Colors.white.withValues(alpha:.04)),child:const Icon(Icons.nightlight_round,color:gold)),const SizedBox(width:12),const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]),const Spacer(),const Icon(Icons.auto_awesome,color:gold,size:25)]),
+    const SizedBox(height:26),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
+    const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
+    const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
+   ])
+  ]))),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
+  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
+   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>go(1),featured:true),
+   HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>go(2)),
+   HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن',sub:'بث مباشر من القاهرة',tap:()=>go(2)),
+   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'الريان – قطر',tap:()=>go(3)),
+   HomeTile(icon:Icons.auto_awesome,title:'الأذكار والأدعية',sub:'ورد يومي وسبحة',tap:()=>go(4)),
+   HomeTile(icon:Icons.explore_rounded,title:'اتجاه القبلة',sub:'بوصلة مباشرة',tap:()=>go(3))
+  ])),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
+ ]);
 }
 
-Future<List<dynamic>> getJsonList(String url, String key) async {
-  final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
-  if (response.statusCode != 200) throw Exception('تعذر الاتصال بمصدر المحتوى');
-  final body = jsonDecode(response.body) as Map<String, dynamic>;
-  final data = body['data'] ?? body[key];
-  if (data is List) return data;
-  if (data is Map<String, dynamic> && data['ayahs'] is List) return data['ayahs'] as List<dynamic>;
-  throw Exception('صيغة البيانات غير متوقعة');
+class HomeTile extends StatelessWidget{
+ final IconData icon;final String title,sub;final VoidCallback tap;final bool featured;
+ const HomeTile({super.key,required this.icon,required this.title,required this.sub,required this.tap,this.featured=false});
+ @override Widget build(BuildContext context)=>Material(color:ink2,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:featured?gold.withValues(alpha:.7):Colors.white.withValues(alpha:.08)),gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:featured?[const Color(0xFF263F50),ink2]:[const Color(0xFF142A3E),ink2])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.12),border:Border.all(color:gold.withValues(alpha:.4))),child:Icon(icon,color:gold,size:24)),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:10))])]))));
 }
 
-class QuranPanel extends StatefulWidget {
-  final AudioPlayer player;
-  const QuranPanel({super.key, required this.player});
-  @override State<QuranPanel> createState() => _QuranPanelState();
-}
-class _QuranPanelState extends State<QuranPanel> {
-  Future<List<dynamic>>? surahs; Map<String,dynamic>? selected; Future<List<dynamic>>? ayahs; bool playing=false;
-  @override void initState(){super.initState(); surahs=getJsonList('$api/surah','data');}
-  Future<void> openSurah(Map<String,dynamic> s) async {
-    setState(() {selected=s; ayahs=getJsonList('$api/surah/${s['number']}/quran-uthmani','data');});
-  }
-  @override Widget build(BuildContext context) {
-    if(selected!=null) return Column(children: [
-      AppBar(backgroundColor: ivory, title: Text(selected!['name'], style: const TextStyle(color: navy)), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: ()=>setState(()=>selected=null))),
-      Expanded(child: FutureBuilder<List<dynamic>>(future: ayahs, builder:(c,s){
-        if(s.connectionState!=ConnectionState.done) return const Center(child:CircularProgressIndicator(color:gold));
-        if(s.hasError) return _error(s.error.toString(), ()=>openSurah(selected!));
-        final list=s.data!;
-        return ListView.builder(itemCount:list.length, itemBuilder:(c,i){
-          final a=list[i] as Map<String,dynamic>;
-          return Container(margin: const EdgeInsets.symmetric(horizontal:14,vertical:5), padding: const EdgeInsets.all(15), decoration: BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),
-            child: Column(children:[Text(a['text'], textAlign:TextAlign.center, style: const TextStyle(fontSize:23,height:2.0,color:navy)),
-              Row(mainAxisAlignment:MainAxisAlignment.spaceBetween, children:[Text('﴿ ${a['numberInSurah']} ﴾',style:const TextStyle(color:gold)), IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),onPressed:()=>playAyah(a['number'] as int))])]));
-        });
-      }))
-    ]);
-    return Column(children:[
-      _bar('القرآن الكريم','نص قرآني بالرسم العثماني'),
-      Expanded(child:FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){
-        if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
-        if(s.hasError)return _error(s.error.toString(),()=>setState(()=>surahs=getJsonList('$api/surah','data')));
-        return ListView.separated(itemCount:s.data!.length,separatorBuilder:(_,__)=>const Divider(height:1,indent:18,endIndent:18),itemBuilder:(c,i){
-          final x=s.data![i] as Map<String,dynamic>;
-          return ListTile(leading:CircleAvatar(backgroundColor:navy,foregroundColor:gold,child:Text('${x['number']}')),title:Text(x['name'],style:const TextStyle(fontWeight:FontWeight.bold,color:navy)),subtitle:Text('${x['englishName']} • ${x['numberOfAyahs']} آية'),trailing:const Icon(Icons.chevron_left,color:gold),onTap:()=>openSurah(x));
-        });
-      }))
-    ]);
-  }
-  Future<void> playAyah(int n) async {try{await widget.player.setUrl('https://cdn.islamic.network/quran/audio/128/ar.alafasy/$n.mp3');await widget.player.play();}catch(e){if(mounted) _message(context,'تعذر تشغيل التلاوة حاليًا');}}
-}
-
-class AudioPanel extends StatefulWidget {
- final AudioPlayer player; const AudioPanel({super.key,required this.player});
- @override State<AudioPanel> createState()=>_AudioPanelState();
-}
-class _AudioPanelState extends State<AudioPanel>{
- Future<List<dynamic>>? radios, reciters; String? playing;
- @override void initState(){super.initState();radios=getJsonList('https://www.mp3quran.net/api/v3/radios?language=ar','radios');reciters=getJsonList('https://www.mp3quran.net/api/v3/reciters?language=ar','reciters');}
- Future<void> start(String url,String name)async{try{await widget.player.setUrl(url);await widget.player.play();setState(()=>playing=name);}catch(e){if(mounted)_message(context,'تعذر تشغيل هذا البث أو التسجيل. جرّب مصدرًا آخر.');}}
+class MushafScreen extends StatefulWidget{const MushafScreen({super.key});@override State<MushafScreen> createState()=>_MushafScreenState();}
+class _MushafScreenState extends State<MushafScreen>{
+ int page=1;
+ @override void initState(){super.initState();SharedPreferences.getInstance().then((p){if(mounted)setState(()=>page=p.getInt('last_mushaf_page')??1);});}
+ void jump(){final c=TextEditingController(text:page.toString());showDialog(context:context,builder:(ctx)=>AlertDialog(backgroundColor:ink2,title:const Text('الانتقال إلى صفحة'),content:TextField(controller:c,keyboardType:TextInputType.number,decoration:const InputDecoration(hintText:'من 1 إلى 604')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إلغاء')),FilledButton(onPressed:(){final v=int.tryParse(c.text);if(v!=null&&v>=1&&v<=604){setState(()=>page=v);SharedPreferences.getInstance().then((p)=>p.setInt('last_mushaf_page',v));}Navigator.pop(ctx);},child:const Text('انتقال'))]));}
  @override Widget build(BuildContext context)=>Column(children:[
-  _bar('المكتبة الصوتية','إذاعات وتلاوات من مصادرها الأصلية'),
-  Expanded(child:ListView(padding:const EdgeInsets.all(14),children:[
-   const Text('إذاعات القرآن الكريم',style:TextStyle(fontWeight:FontWeight.bold,color:navy,fontSize:18)),
-   FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator(color:gold);
-    if(s.hasError)return _error('تعذر تحميل الإذاعات',()=>setState(()=>radios=getJsonList('https://www.mp3quran.net/api/v3/radios?language=ar','radios')));
-    return Column(children:s.data!.map((e){final r=e as Map<String,dynamic>;final name=(r['name']??r['radio_name']??'إذاعة القرآن الكريم').toString();final url=(r['url']??r['radio_url']??'').toString();return ListTile(leading:const Icon(Icons.radio,color:gold),title:Text(name),trailing:Icon(playing==name?Icons.graphic_eq:Icons.play_circle,color:gold),onTap:url.isEmpty?null:()=>start(url,name));}).toList());
-   }),
-   const Divider(height:30),
-   const Text('قراء وتلاوات',style:TextStyle(fontWeight:FontWeight.bold,color:navy,fontSize:18)),
-   FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator(color:gold);
-    if(s.hasError)return _error('تعذر تحميل قائمة القراء',()=>setState(()=>reciters=getJsonList('https://www.mp3quran.net/api/v3/reciters?language=ar','reciters')));
-    return Column(children:s.data!.map((e){final r=e as Map<String,dynamic>;final m=(r['moshaf'] as List?)?.firstOrNull as Map<String,dynamic>?;final name=(r['name']??'قارئ').toString();final server=(m?['server']??'').toString();final list=(m?['surah_list']??'1').toString().split(',');return ListTile(leading:const Icon(Icons.headphones,color:gold),title:Text(name),subtitle:Text((m?['name']??'تلاوة').toString()),trailing:const Icon(Icons.play_arrow,color:gold),onTap:server.isEmpty?null:()=>start('${server}${(list.first).padLeft(3,'0')}.mp3',name));}).toList());
-   })
-  ]))
+  Padding(padding:const EdgeInsets.fromLTRB(18,10,18,10),child:Row(children:[const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white54,fontSize:11))])),IconButton(onPressed:jump,icon:const Icon(Icons.find_in_page_outlined,color:gold)),Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),child:Text('صفحة '+page.toString()+' / 604',style:const TextStyle(color:pale,fontSize:12)))])),
+  Expanded(child:Container(margin:const EdgeInsets.fromLTRB(10,0,10,8),decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(16),border:Border.all(color:gold,width:1.2),boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.25),blurRadius:18)]),clipBehavior:Clip.antiAlias,child:PageviewQuran(key:ValueKey(page),initialPageNumber:page,onPageChanged:(p){setState(()=>page=p);SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));},theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F))))),
+  Padding(padding:const EdgeInsets.only(bottom:4),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:page>1?()=>setState(()=>page--):null,icon:const Icon(Icons.chevron_right,color:gold)),Text('— '+page.toString()+' —',style:const TextStyle(color:pale,fontSize:12)),IconButton(onPressed:page<604?()=>setState(()=>page++):null,icon:const Icon(Icons.chevron_left,color:gold))]))
  ]);
 }
 
-class AzkarPanel extends StatelessWidget {
- const AzkarPanel({super.key});
- static const azkar=[
- ('أذكار الصباح','أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
- ('أذكار المساء','أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
- ('سيد الاستغفار','اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت.'),
- ('التسبيح','سبحان الله وبحمده، سبحان الله العظيم.'),
- ('الصلاة على النبي ﷺ','اللهم صل وسلم وبارك على سيدنا محمد.')
- ];
- @override
- Widget build(BuildContext context) => Column(children: [
-   _bar('الأذكار والدعاء', 'ذكرٌ يطمئن به القلب'),
-   Expanded(
-     child: ListView.builder(
-       padding: const EdgeInsets.all(14),
-       itemCount: azkar.length,
-       itemBuilder: (c, i) => Card(
-         color: Colors.white,
-         elevation: 0,
-         child: Padding(
-           padding: const EdgeInsets.all(18),
-           child: Column(
-             crossAxisAlignment: CrossAxisAlignment.start,
-             children: [
-               Text(azkar[i].$1, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 17)),
-               const SizedBox(height: 10),
-               Text(azkar[i].$2, style: const TextStyle(fontSize: 18, height: 1.9)),
-               Align(
-                 alignment: Alignment.centerLeft,
-                 child: IconButton(
-                   onPressed: () => _message(context, 'بارك الله في ذكرك'),
-                   icon: const Icon(Icons.check_circle_outline, color: gold),
-                 ),
-               ),
-             ],
-           ),
-         ),
-       ),
-     ),
-   ),
+class AudioScreen extends StatefulWidget{
+ final Future<void> Function(String,String,{String album,bool isRadio}) onPlay;
+ const AudioScreen({super.key,required this.onPlay});
+ @override State<AudioScreen> createState()=>_AudioScreenState();
+}
+class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStateMixin{
+ late TabController tabs;Future<List<dynamic>>? reciters,radios,surahs;
+ static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
+ static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
+ static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm')];
+ static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
+ @override void initState(){super.initState();tabs=TabController(length:4,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+ @override void dispose(){tabs.dispose();super.dispose();}
+ Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
+ Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
+ Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');final f=(jsonDecode(r.body)['files'] as List?)??[];final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')).toList();a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));return a;}
+ @override Widget build(BuildContext context)=>Column(children:[
+  const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
+  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'الحفلات'),Tab(text:'الابتهالات')]),
+  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح')]))
+ ]);
+ Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
+  if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+  if(s.hasError)return retry('تعذر تحميل القراء',()=>setState(()=>reciters=load(api+'/reciters?language=ar','reciters')));
+  final matches=<Map<String,dynamic>>[];final all=s.data!;
+  for(final name in [...classic,...modern]){for(final raw in all){final m=Map<String,dynamic>.from(raw as Map);final n=(m['name']??'').toString();if(n.contains(name)||name.contains(n)){if(!matches.any((x)=>x['id']==m['id'])){m['_display']=name;m['_classic']=classic.contains(name);matches.add(m);}break;}}}
+  return ListView(padding:const EdgeInsets.all(14),children:[
+   section('كبار القراء والتراث','تلاوات خالدة بأصوات المدرسة المصرية'),
+   ...matches.where((m)=>m['_classic']==true).map(reciterCard),
+   const SizedBox(height:16),section('قراء معاصرون','تلاوات مرتلة ومصاحف كاملة'),
+   ...matches.where((m)=>m['_classic']==false).map(reciterCard),
+  ]);
+ });
+ Widget reciterCard(Map<String,dynamic> r){
+  final ms=(r['moshaf'] as List?)??[];final m=ms.isEmpty?null:Map<String,dynamic>.from(ms.first as Map);final server=(m?['server']??'').toString();final name=(r['_display']??r['name']??'قارئ').toString();
+  return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.16))),child:ExpansionTile(leading:CircleAvatar(backgroundColor:ink3,child:const Icon(Icons.headphones,color:gold)),title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),subtitle:Text((m?['name']??'تلاوات').toString(),style:const TextStyle(color:Colors.white54,fontSize:11)),children:[if(server.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا يوجد رابط صوت متاح')),if(server.isNotEmpty)FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(!s.hasData)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));return Column(children:s.data!.map((raw){final x=Map<String,dynamic>.from(raw as Map);final no=x['number'] as int;final url=server+no.toString().padLeft(3,'0')+'.mp3';return ListTile(dense:true,leading:Text(no.toString(),style:const TextStyle(color:gold)),title:Text(x['name'].toString(),style:const TextStyle(color:Colors.white,fontSize:13)),subtitle:Text(x['numberOfAyahs'].toString()+' آية',style:const TextStyle(color:Colors.white38,fontSize:10)),trailing:const Icon(Icons.play_circle_fill,color:gold),onTap:()=>widget.onPlay(url,name+' — '+x['name'].toString(),album:'تلاوات القرآن الكريم'));}).toList());})]));
+ }
+ Widget radioTab()=>FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
+  if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+  if(s.hasError)return retry('تعذر تحميل الإذاعات',()=>setState(()=>radios=load(api+'/radios?language=ar','radios')));
+  final list=s.data!.map((x)=>Map<String,dynamic>.from(x as Map)).toList();final cairo=list.where((x)=>(x['name']??'').toString().contains('القاهرة')).toList();
+  return ListView(padding:const EdgeInsets.all(14),children:[
+   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF284A58),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.radio,color:gold,size:38),const SizedBox(height:8),const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('بث مباشر من المصدر',style:TextStyle(color:Colors.white60,fontSize:11)),const SizedBox(height:12),FilledButton.icon(onPressed:cairo.isNotEmpty?()=>playRadio(cairo.first):null,icon:const Icon(Icons.play_arrow),label:const Text('استمع الآن'))])),
+   section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
+  ]);
+ });
+ Widget archiveTab(List<(String,String)> items,String heading)=>ListView(padding:const EdgeInsets.all(14),children:[Text(heading,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),const SizedBox(height:5),const Text('تُعرض الملفات المتاحة من الأرشيف وتُشغّل داخل التطبيق.',style:TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:12),...items.map((e)=>Card(color:ink2,child:ExpansionTile(leading:const Icon(Icons.library_music,color:gold),title:Text(e.$1,style:const TextStyle(color:pale)),subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),children:[FutureBuilder<List<dynamic>>(future:archive(e.$2),builder:(c,s){if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));return Column(children:s.data!.map((f){final name=(f as Map)['name'].toString();final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);return ListTile(dense:true,title:Text(name,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+name,album:heading));}).toList());})]))]);
+ Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
+ Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
+}
+
+class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
+class _PrayerScreenState extends State<PrayerScreen>{
+ Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});}
+ @override void dispose(){timer?.cancel();super.dispose();}
+ Future<Map<String,dynamic>> loadTimes()async{final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');return Map<String,dynamic>.from(jsonDecode(r.body)['data']['timings']);}
+ DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
+ @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
+  if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+  if(s.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=loadTimes()),child:const Text('تعذر تحميل المواقيت — إعادة المحاولة')));
+  final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];final entries=<MapEntry<String,DateTime>>[];
+  for(var i=0;i<keys.length;i++){entries.add(MapEntry(names[i],parse(t[keys[i]].toString())));}
+  final upcoming=entries.where((e)=>e.key!='الشروق'&&e.value.isAfter(now)).toList();final next=upcoming.isEmpty?MapEntry('الفجر',entries.first.value.add(const Duration(days:1))):upcoming.first;final d=next.value.difference(now);
+  return ListView(padding:const EdgeInsets.all(16),children:[
+   Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF24465A),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),const Text('الريان · قطر',style:TextStyle(color:Colors.white54,fontSize:11))])),
+   const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
+   const SizedBox(height:12),FilledButton.icon(onPressed:()async{setState(()=>status='جارٍ إعداد التنبيهات...');try{final n=await PrayerAlerts.schedule(t);setState(()=>status='تم إعداد '+n.toString()+' تنبيهًا للصلاة. اسمح بإشعارات التطبيق والتنبيهات الدقيقة.');}catch(_){setState(()=>status='تعذر إعداد التنبيهات. راجع أذونات الإشعارات في إعدادات الهاتف.');}},icon:const Icon(Icons.notifications_active),label:const Text('تفعيل تنبيهات مواقيت الصلاة')),
+   if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
+   const SizedBox(height:18),const QiblaCard(),
+   const Padding(padding:EdgeInsets.only(top:14),child:Text('المواقيت وفق طريقة قطر عبر خدمة مواقيت الصلاة، وقد تختلف دقيقة بحسب الجهة الرسمية.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
+  ]);
+ });
+}
+
+class QiblaCard extends StatelessWidget{const QiblaCard({super.key});@override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.25))),child:Column(children:[const Text('اتجاه القبلة',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),const SizedBox(height:10),StreamBuilder<CompassEvent>(stream:FlutterCompass.events,builder:(c,s){final h=s.data?.heading;if(h==null)return const Text('البوصلة غير متاحة على هذا الجهاز',style:TextStyle(color:Colors.white54,fontSize:11));return Transform.rotate(angle:(244.5-h)*math.pi/180,child:const Icon(Icons.navigation_rounded,color:gold,size:54));}),const Text('الاتجاه التقريبي للقبلة من الدوحة',style:TextStyle(color:Colors.white54,fontSize:10))]));}
+
+class PrayerAlerts{
+ static final plugin=FlutterLocalNotificationsPlugin();
+ static Future<void> init()async{tzdata.initializeTimeZones();tz.setLocalLocation(tz.getLocation('Asia/Qatar'));await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));}
+ static Future<int> schedule(Map<String,dynamic> times)async{
+  final a=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();await a?.requestNotificationsPermission();await a?.requestExactAlarmsPermission();await plugin.cancelAll();
+  const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الظهر','العصر','المغرب','العشاء'];final now=DateTime.now();var count=0;
+  for(var i=0;i<keys.length;i++){final p=times[keys[i]].toString().split(' ').first.split(':');final dt=DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));if(!dt.isAfter(now))continue;await plugin.zonedSchedule(i+10,'حان الآن وقت صلاة '+names[i],'زاد الآخرة — حي على الصلاة',tz.TZDateTime.from(dt,tz.local),const NotificationDetails(android:AndroidNotificationDetails('prayer_times','مواقيت الصلاة',channelDescription:'تنبيهات دخول أوقات الصلاة',importance:Importance.max,priority:Priority.high,playSound:true)),androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);count++;}
+  return count;
+ }
+}
+
+class AzkarScreen extends StatefulWidget{const AzkarScreen({super.key});@override State<AzkarScreen> createState()=>_AzkarScreenState();}
+class _AzkarScreenState extends State<AzkarScreen>{
+ int count=0;String phrase='سبحان الله';static const words=['سبحان الله','الحمد لله','الله أكبر','أستغفر الله','لا إله إلا الله','اللهم صل وسلم على نبينا محمد'];
+ static const azkar=[('أذكار الصباح','أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),('أذكار المساء','أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),('سيد الاستغفار','اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت.'),('دعاء للوالدين','اللهم اغفر للحاج عبدالحميد إبراهيم الغايش وارحمه، وعافه واعف عنه، وأكرم نزله، ووسع مدخله، واجعل قبره روضة من رياض الجنة.')];
+ @override Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('زاد القلب',style:TextStyle(color:pale,fontSize:22,fontWeight:FontWeight.bold)),const Text('أذكار وأدعية وسبحة',style:TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:14),
+  Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(22),border:Border.all(color:gold.withValues(alpha:.3))),child:Column(children:[DropdownButton<String>(value:phrase,dropdownColor:ink2,items:words.map((x)=>DropdownMenuItem(value:x,child:Text(x,style:const TextStyle(color:pale)))).toList(),onChanged:(x)=>setState(()=>phrase=x!)),Text(count.toString(),style:const TextStyle(color:Colors.white,fontSize:60,fontWeight:FontWeight.w300)),InkWell(onTap:(){HapticFeedback.selectionClick();setState(()=>count++);},borderRadius:BorderRadius.circular(100),child:Container(width:150,height:150,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFF31566A),ink2]),border:Border.all(color:gold,width:3),boxShadow:[BoxShadow(color:gold.withValues(alpha:.12),blurRadius:20)]),child:const Center(child:Text('اذكر الله',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))))),TextButton.icon(onPressed:()=>setState(()=>count=0),icon:const Icon(Icons.refresh),label:const Text('تصفير العداد'))])),
+  const SizedBox(height:18),...azkar.map((e)=>Card(color:ink2,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.$1,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),const SizedBox(height:8),Text(e.$2,style:const TextStyle(color:Colors.white,height:1.9,fontSize:15))]))))
  ]);
 }
 
-class TasbeehPanel extends StatefulWidget {const TasbeehPanel({super.key});@override State<TasbeehPanel> createState()=>_TasbeehPanelState();}
-class _TasbeehPanelState extends State<TasbeehPanel>{int count=0,target=33;String phrase='سبحان الله';@override Widget build(BuildContext context)=>Column(children:[
- _bar('السبحة الإلكترونية','اجعل لسانك رطبًا بذكر الله'),
- const SizedBox(height:25),DropdownButton<String>(value:phrase,items:const ['سبحان الله','الحمد لله','الله أكبر','أستغفر الله','لا إله إلا الله'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(x)=>setState(()=>phrase=x!)),
- const Spacer(),Text('$count',style:const TextStyle(fontSize:76,color:navy,fontWeight:FontWeight.bold)),Text('من $target',style:const TextStyle(color:Colors.black54)),
- const SizedBox(height:24),InkWell(onTap:()=>setState(()=>count++),borderRadius:BorderRadius.circular(100),child:Container(width:190,height:190,decoration:BoxDecoration(shape:BoxShape.circle,color:navy,border:Border.all(color:gold,width:5),boxShadow:[BoxShadow(color:navy.withValues(alpha:.2),blurRadius:20)]),child:const Center(child:Text('تسبيح',style:TextStyle(color:gold,fontSize:28,fontWeight:FontWeight.bold))))),
- const SizedBox(height:20),Row(mainAxisAlignment:MainAxisAlignment.center,children:[TextButton.icon(onPressed:()=>setState(()=>count=0),icon:const Icon(Icons.refresh),label:const Text('تصفير')),const SizedBox(width:24),DropdownButton<int>(value:target,items:const [33,100,500,1000].map((x)=>DropdownMenuItem(value:x,child:Text('الهدف $x'))).toList(),onChanged:(x)=>setState(()=>target=x!))]),
- const Spacer()]);
+class MiniPlayer extends StatelessWidget{
+ final AudioPlayer player;final String title;final bool isRadio;const MiniPlayer({super.key,required this.player,required this.title,required this.isRadio});
+ @override Widget build(BuildContext context)=>StreamBuilder<PlayerState>(stream:player.playerStateStream,builder:(c,s){if(player.audioSource==null)return const SizedBox.shrink();final playing=s.data?.playing??false;return Container(height:60,padding:const EdgeInsets.symmetric(horizontal:14),decoration:const BoxDecoration(color:Color(0xFF132B3E),border:Border(top:BorderSide(color:gold,width:.5))),child:Row(children:[Icon(isRadio?Icons.radio:Icons.graphic_eq,color:gold),const SizedBox(width:10),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:12))),IconButton(onPressed:()=>playing?player.pause():player.play(),icon:Icon(playing?Icons.pause_circle_filled:Icons.play_circle_fill,color:gold,size:30)),IconButton(onPressed:()=>player.stop(),icon:const Icon(Icons.close,color:Colors.white54,size:20))]));});
 }
-
-class PrayerPanel extends StatefulWidget {const PrayerPanel({super.key});@override State<PrayerPanel> createState()=>_PrayerPanelState();}
-class _PrayerPanelState extends State<PrayerPanel>{Future<Map<String,dynamic>>? times;@override void initState(){super.initState();times=loadTimes();}
- Future<Map<String,dynamic>> loadTimes()async{final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Doha&country=Qatar&method=10')).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('تعذر جلب المواقيت');return (jsonDecode(r.body)['data']['timings'] as Map).cast<String,dynamic>();}
- @override Widget build(BuildContext context)=>Column(children:[_bar('مواقيت الصلاة','الدوحة – قطر'),Expanded(child:FutureBuilder<Map<String,dynamic>>(future:times,builder:(c,s){if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));if(s.hasError)return _error('تعذر تحميل مواقيت الصلاة',()=>setState(()=>times=loadTimes()));final keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];final names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];return ListView(padding:const EdgeInsets.all(18),children:[for(var i=0;i<keys.length;i++)Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.access_time,color:gold),title:Text(names[i],style:const TextStyle(fontWeight:FontWeight.bold)),trailing:Text(s.data![keys[i]].toString(),style:const TextStyle(color:navy,fontSize:18,fontWeight:FontWeight.bold))))]);}))]);}
-
-Widget _bar(String title,String sub)=>Container(color:navy,padding:const EdgeInsets.fromLTRB(18,18,18,20),child:Row(children:[const Icon(Icons.auto_awesome,color:gold,size:28),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),Text(sub,style:const TextStyle(color:Color(0xFFD9C99F),fontSize:12))]))]));
-Widget _error(String msg,VoidCallback retry)=>Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off,color:gold,size:38),const SizedBox(height:10),Text(msg,textAlign:TextAlign.center),TextButton(onPressed:retry,child:const Text('إعادة المحاولة'))])));
-void _message(BuildContext context,String msg)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(msg)));
