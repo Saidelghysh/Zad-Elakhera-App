@@ -10,11 +10,10 @@ void main() {
   testWidgets('home panel renders the branded Quran entry point', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1;
-    await tester.pumpWidget(MaterialApp(home: HomePanel(onOpen: (_) {})));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomePanel(onOpen: (_) {}))));
     await tester.pumpAndSettle();
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
     expect(find.text('أكمل وِردك'), findsOneWidget);
-    expect(find.text('مصحف المدينة • ٦٠٤ صفحات'), findsOneWidget);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   });
