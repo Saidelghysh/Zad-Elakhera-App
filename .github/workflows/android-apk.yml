@@ -67,21 +67,21 @@ jobs:
           p = kts if kts.exists() else groovy
           s = p.read_text()
           if p.suffix == ".kts":
-              s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+              s = s.replace("compileOptions {", "compileOptions {" + chr(10) + "        isCoreLibraryDesugaringEnabled = true", 1)
               dep = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
               if dep not in s:
                   if "dependencies {" in s:
-                      s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+                      s = s.replace("dependencies {", "dependencies {" + chr(10) + "    " + dep, 1)
                   else:
-                      s += "\\ndependencies { " + dep + " }\\n"
+                      s += chr(10) + "dependencies { " + dep + " }" + chr(10)
           else:
-              s = s.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
+              s = s.replace("compileOptions {", "compileOptions {" + chr(10) + "        coreLibraryDesugaringEnabled true", 1)
               dep = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
               if dep not in s:
                   if "dependencies {" in s:
-                      s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+                      s = s.replace("dependencies {", "dependencies {" + chr(10) + "    " + dep, 1)
                   else:
-                      s += "\\ndependencies { " + dep + " }\\n"
+                      s += chr(10) + "dependencies { " + dep + " }" + chr(10)
           p.write_text(s)
           PY
       - run: flutter pub get
