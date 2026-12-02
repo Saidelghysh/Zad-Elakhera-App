@@ -687,17 +687,17 @@ class _PrayerScreenState extends State<PrayerScreen> {
             final ok = await PrayerAlerts.requestPermission();
             if (ok) {
               final count = await PrayerAlerts.schedule(d.latitude, d.longitude);
-              if (context.mounted) _toast(context, count > 0 ? 'تم تفعيل الأذان للصلوات القادمة خلال ٧ أيام' : 'تعذر جدولة مواقيت الصلاة القادمة');
+              if (context.mounted) _toast(context, count > 0 ? 'تم تفعيل الأذان للصلوات القادمة خلال ٣٠ يومًا' : 'تعذر جدولة مواقيت الصلاة القادمة');
             } else if (context.mounted) {
               _toast(context, 'يرجى السماح بإشعارات التطبيق من إعدادات الهاتف');
             }
           },
           icon: const Icon(Icons.notifications_active_outlined),
-          label: const Text('تفعيل تنبيهات الصلاة'),
+          label: const Text('تفعيل الأذان عند دخول الوقت'),
           style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: paleGold, minimumSize: const Size.fromHeight(48)),
         ),
         const SizedBox(height: 9),
-        const Text('سيعمل صوت الأذان عند دخول الوقت لمدة الأيام السبعة القادمة، حتى دون اتصال بالإنترنت.\nطريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10, height: 1.7)),
+        const Text('سيعمل صوت الأذان عند دخول الوقت لمدة ٣٠ يومًا، حتى دون اتصال بالإنترنت.\nطريقة الحساب: رابطة العالم الإسلامي • المذهب الشافعي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 10, height: 1.7)),
         const SizedBox(height: 8),
         const Text('تسجيل الأذان: Aishatu98 • Wikimedia Commons • CC0 1.0', textAlign: TextAlign.center, style: TextStyle(color: Colors.black38, fontSize: 9)),
       ]);
@@ -730,7 +730,7 @@ class PrayerAlerts {
   }
   static Future<int> schedule(double latitude, double longitude) async {
     final pending = await _plugin.pendingNotificationRequests();
-    for (final item in pending.where((p) => p.id >= 100 && p.id < 200)) {
+    for (final item in pending.where((p) => p.id >= 100 && p.id < 400)) {
       await _plugin.cancel(item.id);
     }
     final params = adhan.CalculationMethodParameters.muslimWorldLeague();
@@ -738,7 +738,7 @@ class PrayerAlerts {
     var id = 100;
     var count = 0;
     final now = DateTime.now();
-    for (var offset = 0; offset < 7; offset++) {
+    for (var offset = 0; offset < 30; offset++) {
       final date = DateTime(now.year, now.month, now.day + offset);
       final times = adhan.PrayerTimes(
         coordinates: adhan.Coordinates(latitude, longitude),
