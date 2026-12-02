@@ -66,11 +66,11 @@ jobs:
           gradle = g.read_text()
           gradle = gradle.replace(
               "compileOptions {",
-              "compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
+              "compileOptions {" + chr(10) + "        isCoreLibraryDesugaringEnabled = true",
               1,
           )
           if "coreLibraryDesugaring(" not in gradle:
-              gradle += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              gradle += chr(10) + 'dependencies {' + chr(10) + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + chr(10) + '}' + chr(10)
           g.write_text(gradle)
           PY
       - name: Install dependencies
