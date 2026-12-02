@@ -8,6 +8,8 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  just_audio: ^0.9.42
 dev_dependencies:
   flutter_test:
     sdk: flutter
