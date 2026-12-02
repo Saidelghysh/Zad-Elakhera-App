@@ -179,7 +179,38 @@ class AzkarPanel extends StatelessWidget {
  ('التسبيح','سبحان الله وبحمده، سبحان الله العظيم.'),
  ('الصلاة على النبي ﷺ','اللهم صل وسلم وبارك على سيدنا محمد.')
  ];
- @override Widget build(BuildContext context)=>Column(children:[_bar('الأذكار والدعاء','ذكرٌ يطمئن به القلب'),Expanded(child:ListView.builder(padding:const EdgeInsets.all(14),itemCount:azkar.length,itemBuilder:(c,i)=>Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(azkar[i].$1,style:const TextStyle(color:navy,fontWeight:FontWeight.bold,fontSize:17)),const SizedBox(height:10),Text(azkar[i].$2,style:const TextStyle(fontSize:18,height:1.9)),Align(alignment:Alignment.centerLeft,child:IconButton(onPressed:()=>_message(context,'بارك الله في ذكرك'),icon:const Icon(Icons.check_circle_outline,color:gold))) ])))))]));
+ @override
+ Widget build(BuildContext context) => Column(children: [
+   _bar('الأذكار والدعاء', 'ذكرٌ يطمئن به القلب'),
+   Expanded(
+     child: ListView.builder(
+       padding: const EdgeInsets.all(14),
+       itemCount: azkar.length,
+       itemBuilder: (c, i) => Card(
+         color: Colors.white,
+         elevation: 0,
+         child: Padding(
+           padding: const EdgeInsets.all(18),
+           child: Column(
+             crossAxisAlignment: CrossAxisAlignment.start,
+             children: [
+               Text(azkar[i].$1, style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 17)),
+               const SizedBox(height: 10),
+               Text(azkar[i].$2, style: const TextStyle(fontSize: 18, height: 1.9)),
+               Align(
+                 alignment: Alignment.centerLeft,
+                 child: IconButton(
+                   onPressed: () => _message(context, 'بارك الله في ذكرك'),
+                   icon: const Icon(Icons.check_circle_outline, color: gold),
+                 ),
+               ),
+             ],
+           ),
+         ),
+       ),
+     ),
+   ),
+ ]);
 }
 
 class TasbeehPanel extends StatefulWidget {const TasbeehPanel({super.key});@override State<TasbeehPanel> createState()=>_TasbeehPanelState();}
