@@ -62,6 +62,16 @@ jobs:
           if "com.ryanheise.audioservice.AudioService" not in s:
             s = s.replace("</application>", components + "\n</application>")
           p.write_text(s)
+          g = Path("android/app/build.gradle.kts")
+          gradle = g.read_text()
+          gradle = gradle.replace(
+              "compileOptions {",
+              "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true",
+              1,
+          )
+          if "coreLibraryDesugaring(" not in gradle:
+              gradle += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+          g.write_text(gradle)
           PY
       - name: Install dependencies
         run: flutter pub get
