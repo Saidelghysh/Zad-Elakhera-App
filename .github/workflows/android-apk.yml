@@ -31,6 +31,7 @@ jobs:
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
+          s = s.replace('android:label="zad_elakhera"', 'android:label="زاد الآخرة"')
           permissions = [
             "android.permission.INTERNET",
             "android.permission.POST_NOTIFICATIONS",
