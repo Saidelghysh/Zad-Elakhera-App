@@ -254,7 +254,13 @@ class MushafReaderScreen extends StatefulWidget {
 }
 class _MushafReaderScreenState extends State<MushafReaderScreen> {
   late int page;
-  @override void initState() { super.initState(); page = widget.initialPage.clamp(1, 604); }
+  late final PageController pageController;
+  @override void initState() {
+    super.initState();
+    page = widget.initialPage.clamp(1, 604);
+    pageController = PageController(initialPage: page - 1);
+  }
+  @override void dispose() { pageController.dispose(); super.dispose(); }
   Future<void> _save(int p) async { final prefs = await SharedPreferences.getInstance(); await prefs.setInt('last_mushaf_page', p); }
   void _jump() {
     final ctl = TextEditingController(text: page.toString());
@@ -264,7 +270,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       content: TextField(controller: ctl, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'من ١ إلى ٦٠٤')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () { final n = int.tryParse(ctl.text); if (n != null && n >= 1 && n <= 604) { setState(() => page = n); _save(n); } Navigator.pop(ctx); }, child: const Text('انتقال')),
+        FilledButton(onPressed: () { final n = int.tryParse(ctl.text); if (n != null && n >= 1 && n <= 604) { setState(() => page = n); pageController.jumpToPage(n - 1); _save(n); } Navigator.pop(ctx); }, child: const Text('انتقال')),
       ],
     ));
   }
@@ -281,25 +287,49 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       ],
     ),
     body: Container(
-      margin: const EdgeInsets.fromLTRB(0, 10, 0, 12),
-      decoration: BoxDecoration(color: ivory, border: Border.all(color: gold.withValues(alpha: .75), width: 1.3), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: navy.withValues(alpha: .08), blurRadius: 15)]),
-      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: PageviewQuran(
-        initialPageNumber: page,
-        onPageChanged: (p) { setState(() => page = p); _save(p); },
-        // qcf_quran multiplies its page font size by sp (it does NOT divide).
-        // Keep the package's calibrated page-specific font size unchanged.
-        sp: 1.0,
-        h: 1.0,
-        physics: const PageScrollPhysics(),
-        theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
-      )),
+      margin: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1E7D2),
+        border: Border.all(color: gold, width: 2),
+        borderRadius: BorderRadius.circular(19),
+        boxShadow: [BoxShadow(color: navy.withValues(alpha: .12), blurRadius: 18, offset: const Offset(0, 6))],
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: ivory,
+          border: Border.all(color: gold.withValues(alpha: .55), width: 1),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: PageView.builder(
+            controller: pageController,
+            scrollDirection: Axis.vertical,
+            itemCount: 604,
+            physics: const PageScrollPhysics(),
+            onPageChanged: (index) {
+              final nextPage = index + 1;
+              setState(() => page = nextPage);
+              _save(nextPage);
+            },
+            itemBuilder: (context, index) => QcfPage(
+              pageNumber: index + 1,
+              sp: 1.0,
+              h: 1.0,
+              theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
+            ),
+          ),
+        ),
+      ),
     ),
     bottomNavigationBar: Container(
       color: navy, padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        IconButton(onPressed: page > 1 ? () { setState(() => page--); } : null, icon: const Icon(Icons.chevron_right, color: gold)),
+        IconButton(onPressed: page > 1 ? () => pageController.previousPage(duration: const Duration(milliseconds: 260), curve: Curves.easeOut) : null, icon: const Icon(Icons.keyboard_arrow_up_rounded, color: gold)),
         Text('صفحة $page  •  المصحف الشريف', style: const TextStyle(color: paleGold, fontWeight: FontWeight.w600)),
-        IconButton(onPressed: page < 604 ? () { setState(() => page++); } : null, icon: const Icon(Icons.chevron_left, color: gold)),
+        IconButton(onPressed: page < 604 ? () => pageController.nextPage(duration: const Duration(milliseconds: 260), curve: Curves.easeOut) : null, icon: const Icon(Icons.keyboard_arrow_down_rounded, color: gold)),
       ]),
     ),
   );
@@ -346,10 +376,31 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
     setState(() => loading = true);
     try {
       await widget.player.setUrl(url);
-      widget.player.play();
+      unawaited(widget.player.play());
       if (mounted) setState(() => selectedName = name);
-    } catch (_) { if (mounted) _toast(context, 'تعذر تشغيل التسجيل الآن. جرّب مرة أخرى بعد قليل.'); }
-    finally { if (mounted) setState(() => loading = false); }
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذر فتح البث من هذا المصدر. جرّب مرة أخرى أو تحقق من الإنترنت.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+  Future<void> _playCairoRadio() async {
+    setState(() => loading = true);
+    try {
+      await widget.player.setUrl('https://service.webvideocore.net/CL1olYogIrDWvwqiIKK7eCxOS4PStqG9DuEjAr2ZjZQtvS3d4y9r0cvRhvS17SGN/a_7a4vuubc6mo8.m3u8');
+      if (mounted) setState(() => selectedName = 'إذاعة القرآن الكريم من القاهرة');
+      unawaited(widget.player.play());
+    } catch (_) {
+      try {
+        await widget.player.setUrl('https://stream.zeno.fm/tv0x28xvyc9uv');
+        if (mounted) setState(() => selectedName = 'إذاعة القرآن الكريم من القاهرة');
+        unawaited(widget.player.play());
+      } catch (_) {
+        if (mounted) _toast(context, 'تعذر الاتصال بإذاعة القرآن الكريم. جرّب شبكة أخرى لاحقًا.');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
   @override Widget build(BuildContext context) => Column(children: [
     _sectionHeader('المكتبة الصوتية', 'تلاوات مختارة • إذاعات • أصوات خالدة'),
@@ -384,7 +435,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> with SingleTick
             Text('بث مباشر من مصدر الإذاعة المتاح', style: TextStyle(color: paleGold, fontSize: 11)),
           ])),
           const SizedBox(height: 12),
-          _audioTile('إذاعة القرآن الكريم من القاهرة', 'بث مباشر • يعمل عبر الإنترنت', Icons.radio_rounded, selectedName == 'إذاعة القرآن الكريم من القاهرة', () => _play('إذاعة القرآن الكريم من القاهرة', 'https://stream.zeno.fm/tv0x28xvyc9uv')),
+          _audioTile('إذاعة القرآن الكريم من القاهرة', 'بث مباشر • يعمل عبر الإنترنت', Icons.radio_rounded, selectedName == 'إذاعة القرآن الكريم من القاهرة', () => _playCairoRadio()),
           const SizedBox(height: 8),
           const Text('إذا تعذر الاتصال بالمصدر، جرّب إعادة التشغيل أو شبكة إنترنت أخرى.', style: TextStyle(color: Colors.black45, fontSize: 10)),
           const SizedBox(height: 12),
@@ -714,6 +765,7 @@ class _PrayerData { final List<_PrayerEntry> entries; final bool actual; final d
 class _PrayerEntry { final String name; final DateTime time; final IconData icon; _PrayerEntry(this.name, this.time, this.icon); }
 
 class PrayerAlerts {
+  static const String channelId = 'zad_prayer_adhan_v4';
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static Future<void> init() async {
     tz_data.initializeTimeZones();
@@ -743,7 +795,7 @@ class PrayerAlerts {
 
   static Future<void> testAdhan() async {
     const details = NotificationDetails(android: AndroidNotificationDetails(
-      'zad_prayer_adhan_v3', 'الأذان ومواقيت الصلاة',
+      channelId, 'الأذان ومواقيت الصلاة',
       channelDescription: 'صوت الأذان عند دخول وقت الصلاة',
       importance: Importance.max,
       priority: Priority.max,
@@ -754,6 +806,10 @@ class PrayerAlerts {
       visibility: NotificationVisibility.public,
     ));
     await _plugin.show(990, 'تجربة أذان زاد الآخرة', 'هذا اختبار لصوت الأذان', details);
+  }
+  static Future<int> pendingPrayerCount() async {
+    final pending = await _plugin.pendingNotificationRequests();
+    return pending.where((p) => p.id >= 100 && p.id < 400).length;
   }
   static Future<void> cancelScheduled() async {
     final pending = await _plugin.pendingNotificationRequests();
@@ -794,7 +850,7 @@ class PrayerAlerts {
           'حيّ على الصلاة • زاد الآخرة',
           when,
           const NotificationDetails(android: AndroidNotificationDetails(
-            'zad_prayer_adhan_v3', 'الأذان ومواقيت الصلاة',
+            channelId, 'الأذان ومواقيت الصلاة',
             channelDescription: 'تشغيل تسجيل الأذان عند دخول وقت الصلاة',
             importance: Importance.max,
             priority: Priority.max,
@@ -821,8 +877,9 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
+    final pending = await PrayerAlerts.pendingPrayerCount();
     if (mounted) setState(() {
-      adhanEnabled = p.getBool('adhan_enabled') ?? false;
+      adhanEnabled = p.getBool('adhan_enabled') ?? (pending > 0);
     });
   }
   Future<void> _save(String key, bool value) async {
