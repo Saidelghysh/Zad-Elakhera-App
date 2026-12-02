@@ -736,6 +736,7 @@ class PrayerAlerts {
           priority: Priority.high,
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
       );
       count++;
     }
