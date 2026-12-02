@@ -35,7 +35,39 @@ class _ZadAppState extends State<ZadApp>{
  }
  @override Widget build(BuildContext context){
   final pages=[HomeScreen(go:(i)=>setState(()=>tab=i)),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
-  return MaterialApp(debugShowCheckedModeBanner:false,title:'زاد الآخرة',theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,scaffoldBackgroundColor:ink,colorScheme:ColorScheme.fromSeed(seedColor:gold,brightness:Brightness.dark,primary:gold,surface:ink2),appBarTheme:const AppBarTheme(backgroundColor:ink,foregroundColor:pale,centerTitle:true),snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating)),builder:(c,w)=>Directionality(textDirection:TextDirection.rtl,child:w??const SizedBox()),home:Scaffold(body:SafeArea(child:Column(children:[Expanded(child:IndexedStack(index:tab,children:pages)),MiniPlayer(player:player,title:title,isRadio:radio)])),bottomNavigationBar:NavigationBar(height:66,backgroundColor:const Color(0xFF091827),indicatorColor:gold.withValues(alpha:.18),selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const[NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),NavigationDestination(icon:Icon(Icons.menu_book_outlined),selectedIcon:Icon(Icons.menu_book),label:'المصحف'),NavigationDestination(icon:Icon(Icons.library_music_outlined),selectedIcon:Icon(Icons.library_music),label:'المكتبة'),NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار')]))));
+  return MaterialApp(
+   debugShowCheckedModeBanner:false,
+   title:'زاد الآخرة',
+   theme:ThemeData(
+    useMaterial3:true,
+    brightness:Brightness.dark,
+    scaffoldBackgroundColor:ink,
+    colorScheme:ColorScheme.fromSeed(seedColor:gold,brightness:Brightness.dark,primary:gold,surface:ink2),
+    appBarTheme:const AppBarTheme(backgroundColor:ink,foregroundColor:pale,centerTitle:true),
+    snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating),
+   ),
+   builder:(c,w)=>Directionality(textDirection:TextDirection.rtl,child:w??const SizedBox()),
+   home:Scaffold(
+    body:SafeArea(child:Column(children:[
+     Expanded(child:IndexedStack(index:tab,children:pages)),
+     MiniPlayer(player:player,title:title,isRadio:radio),
+    ])),
+    bottomNavigationBar:NavigationBar(
+     height:66,
+     backgroundColor:const Color(0xFF091827),
+     indicatorColor:gold.withValues(alpha:.18),
+     selectedIndex:tab,
+     onDestinationSelected:(i)=>setState(()=>tab=i),
+     destinations:const[
+      NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),
+      NavigationDestination(icon:Icon(Icons.menu_book_outlined),selectedIcon:Icon(Icons.menu_book),label:'المصحف'),
+      NavigationDestination(icon:Icon(Icons.library_music_outlined),selectedIcon:Icon(Icons.library_music),label:'المكتبة'),
+      NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),
+      NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار'),
+     ],
+    ),
+   ),
+  );
  }
 }
 
@@ -128,7 +160,41 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
   ]);
  });
- Widget archiveTab(List<(String,String)> items,String heading)=>ListView(padding:const EdgeInsets.all(14),children:[Text(heading,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),const SizedBox(height:5),const Text('تُعرض الملفات المتاحة من الأرشيف وتُشغّل داخل التطبيق.',style:TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:12),...items.map((e)=>Card(color:ink2,child:ExpansionTile(leading:const Icon(Icons.library_music,color:gold),title:Text(e.$1,style:const TextStyle(color:pale)),subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),children:[FutureBuilder<List<dynamic>>(future:archive(e.$2),builder:(c,s){if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));return Column(children:s.data!.map((f){final name=(f as Map)['name'].toString();final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);return ListTile(dense:true,title:Text(name,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+name,album:heading));}).toList());})]))]);
+ Widget archiveTab(List<(String,String)> items,String heading){
+  return ListView(
+   padding:const EdgeInsets.all(14),
+   children:[
+    Text(heading,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
+    const SizedBox(height:5),
+    const Text('تُعرض الملفات المتاحة من الأرشيف وتُشغّل داخل التطبيق.',style:TextStyle(color:Colors.white54,fontSize:11)),
+    const SizedBox(height:12),
+    ...items.map((e){
+     return Card(
+      color:ink2,
+      child:ExpansionTile(
+       leading:const Icon(Icons.library_music,color:gold),
+       title:Text(e.$1,style:const TextStyle(color:pale)),
+       subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
+       children:[
+        FutureBuilder<List<dynamic>>(
+         future:archive(e.$2),
+         builder:(c,s){
+          if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
+          if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
+          return Column(children:(s.data??[]).map((f){
+           final name=(f as Map)['name'].toString();
+           final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
+           return ListTile(dense:true,title:Text(name,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+name,album:heading));
+          }).toList());
+         },
+        ),
+       ],
+      ),
+     );
+    }),
+   ],
+  );
+ }
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
