@@ -96,8 +96,9 @@ Future<List<dynamic>> getJsonList(String url, String key) async {
   if (response.statusCode != 200) throw Exception('تعذر الاتصال بمصدر المحتوى');
   final body = jsonDecode(response.body) as Map<String, dynamic>;
   final data = body['data'] ?? body[key];
-  if (data is! List) throw Exception('صيغة البيانات غير متوقعة');
-  return data;
+  if (data is List) return data;
+  if (data is Map<String, dynamic> && data['ayahs'] is List) return data['ayahs'] as List<dynamic>;
+  throw Exception('صيغة البيانات غير متوقعة');
 }
 
 class QuranPanel extends StatefulWidget {
