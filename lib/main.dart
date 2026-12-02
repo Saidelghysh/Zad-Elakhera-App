@@ -818,13 +818,11 @@ class AppSettingsScreen extends StatefulWidget {
 }
 class _AppSettingsScreenState extends State<AppSettingsScreen> {
   bool adhanEnabled = false;
-  bool autoCheckUpdates = true;
   @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     if (mounted) setState(() {
       adhanEnabled = p.getBool('adhan_enabled') ?? false;
-      autoCheckUpdates = p.getBool('auto_check_updates') ?? true;
     });
   }
   Future<void> _save(String key, bool value) async {
@@ -865,16 +863,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       ),
       const Divider(height: 28),
       const Text('التحديثات', style: TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 18)),
-      SwitchListTile(
-        value: autoCheckUpdates, activeColor: gold,
-        title: const Text('التنبيه عند توفر تحديث'),
-        subtitle: const Text('يفحص وجود إصدار أحدث عند فتح التطبيق'),
-        onChanged: (v) async { await _save('auto_check_updates', v); if (mounted) setState(() => autoCheckUpdates = v); },
-      ),
       const ListTile(
         leading: Icon(Icons.system_update_alt, color: gold),
-        title: Text('طريقة تحديث التطبيق'),
-        subtitle: Text('سيتم عرض التحديث الجديد للتثبيت فوق النسخة الحالية دون حذف بياناتك، بعد إعداد توقيع إصدار ثابت للتطبيق.'),
+        title: Text('التحديثات التلقائية'),
+        subtitle: Text('يجري تجهيز التحديث من داخل التطبيق. يتطلب ذلك تثبيت مفتاح توقيع ثابت مرة واحدة حتى يقبل أندرويد تحديث النسخة الحالية دون حذفها أو فقد بياناتها.'),
       ),
       const Divider(height: 28),
       const ListTile(
