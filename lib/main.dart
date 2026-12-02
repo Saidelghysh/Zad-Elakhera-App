@@ -41,15 +41,16 @@ class HomeScreen extends StatefulWidget {
 }
 class _HomeScreenState extends State<HomeScreen> {
   int tab = 0;
+  final Set<int> visited = {0};
   final AudioPlayer player = AudioPlayer();
   @override void dispose() { player.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
     final pages = [
-      HomePanel(onOpen: (v) => setState(() => tab = v)),
-      QuranIndexScreen(),
-      AudioLibraryScreen(player: player),
-      PrayerScreen(),
-      MoreScreen(),
+      visited.contains(0) ? HomePanel(onOpen: (v) => setState(() { tab = v; visited.add(v); })) : const SizedBox.shrink(),
+      visited.contains(1) ? const QuranIndexScreen() : const SizedBox.shrink(),
+      visited.contains(2) ? AudioLibraryScreen(player: player) : const SizedBox.shrink(),
+      visited.contains(3) ? const PrayerScreen() : const SizedBox.shrink(),
+      visited.contains(4) ? const MoreScreen() : const SizedBox.shrink(),
     ];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
@@ -57,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Colors.white,
         indicatorColor: gold.withValues(alpha: .2),
         selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
+        onDestinationSelected: (v) => setState(() { tab = v; visited.add(v); }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
           NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book), label: 'المصحف'),
