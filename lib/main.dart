@@ -281,14 +281,14 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       ],
     ),
     body: Container(
-      margin: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+      margin: const EdgeInsets.fromLTRB(0, 10, 0, 12),
       decoration: BoxDecoration(color: ivory, border: Border.all(color: gold.withValues(alpha: .75), width: 1.3), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: navy.withValues(alpha: .08), blurRadius: 15)]),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: PageviewQuran(
         initialPageNumber: page,
         onPageChanged: (p) { setState(() => page = p); _save(p); },
-        // QCF pages use page-specific glyph fonts. Slightly reduce the glyph scale
-        // on narrow phones so the printed line geometry is not clipped.
-        sp: MediaQuery.sizeOf(context).width < 380 ? 1.14 : MediaQuery.sizeOf(context).width < 430 ? 1.07 : 1.0,
+        // qcf_quran multiplies its page font size by sp (it does NOT divide).
+        // Keep the package's calibrated page-specific font size unchanged.
+        sp: 1.0,
         h: 1.0,
         physics: const PageScrollPhysics(),
         theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
