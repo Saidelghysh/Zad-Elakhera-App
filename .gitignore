@@ -10,3 +10,8 @@ build/
 *.iml
 .DS_Store
 android/local.properties
+
+# Android release signing secrets (never commit)
+android/key.properties
+android/app/*.jks
+android/app/*.keystore
