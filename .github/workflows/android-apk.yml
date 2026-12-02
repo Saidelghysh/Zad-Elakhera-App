@@ -25,6 +25,12 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Bundle offline adhan audio
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          # CC0 1.0 recording by Aishatu98, Wikimedia Commons (File:Adhan.ogg)
+          curl -fL --retry 3 "https://upload.wikimedia.org/wikipedia/commons/e/e7/Adhan.ogg" -o android/app/src/main/res/raw/adhan.ogg
+          test -s android/app/src/main/res/raw/adhan.ogg
       - name: Configure Android permissions
         run: |
           python3 - <<'PY'
