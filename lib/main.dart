@@ -288,7 +288,7 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
   @override void dispose() { scrollController.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF081426),
+    backgroundColor: const Color(0xFFF7F1E3),
     appBar: AppBar(
       backgroundColor: navy,
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -299,22 +299,22 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
         IconButton(
           tooltip: 'بداية السورة',
           onPressed: () { if (scrollController.hasClients) scrollController.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic); },
-          icon: const Icon(Icons.vertical_align_top_rounded, color: gold),
+          icon: const Icon(Icons.vertical_align_top_rounded, color: Color(0xFF987743)),
         ),
       ],
     ),
     body: FutureBuilder<int>(
       future: future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: Color(0xFF987743)));
         if (snapshot.hasError || !snapshot.hasData) return _retryState('تعذر تحميل السورة. حاول مرة أخرى.', () => setState(() => future = _load()));
         final theme = QcfThemeData(
-          verseTextColor: const Color(0xFF182B25),
-          verseNumberColor: const Color(0xFF9B762E),
-          basmalaColor: const Color(0xFF182B25),
-          headerTextColor: navy,
-          pageBackgroundColor: const Color(0xFFFFFCF4),
-          headerBackgroundColor: const Color(0xFFF8F0DE),
+          verseTextColor: const Color(0xFF30291F),
+          verseNumberColor: const Color(0xFF987743),
+          basmalaColor: const Color(0xFF30291F),
+          headerTextColor: const Color(0xFF30291F),
+          pageBackgroundColor: const Color(0xFFF7F1E3),
+          headerBackgroundColor: const Color(0xFFF0E6D3),
           horizontalPadding: 3,
           verticalPadding: 8,
           verseHeight: 2.05,
@@ -334,11 +334,11 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(12, 18, 12, 24),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFFCF4),
-                border: Border.all(color: gold, width: 1.6),
+                color: const Color(0xFFF7F1E3),
+                border: Border.all(color: const Color(0xFF987743), width: 1.2),
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: [
-                  BoxShadow(color: gold.withValues(alpha: .16), blurRadius: 18, spreadRadius: 1),
+                  BoxShadow(color: const Color(0xFF987743).withValues(alpha: .10), blurRadius: 16, spreadRadius: 1),
                   BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 16, offset: const Offset(0, 6)),
                 ],
               ),
@@ -353,15 +353,15 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFFF5E8C9), Color(0xFFFFFCF4), Color(0xFFF5E8C9)]),
-                      border: Border.all(color: gold, width: 1.2),
+                      gradient: const LinearGradient(colors: [Color(0xFFEDE1C9), Color(0xFFF7F1E3), Color(0xFFEDE1C9)]),
+                      border: Border.all(color: const Color(0xFF987743), width: 1.0),
                       borderRadius: BorderRadius.circular(13),
                     ),
                     child: Column(children: [
-                      const Text('۞', style: TextStyle(color: Color(0xFF9B762E), fontSize: 18)),
-                      Text('سُورَةُ ${widget.surahName}', textAlign: TextAlign.center, style: const TextStyle(color: navy, fontSize: 23, fontWeight: FontWeight.w800)),
+                      const Text('۞', style: TextStyle(color: Color(0xFF987743), fontSize: 18)),
+                      Text('سُورَةُ ${widget.surahName}', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF30291F), fontSize: 23, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
-                      Text('${snapshot.data} آية', style: const TextStyle(color: Color(0xFF9B762E), fontSize: 11, fontWeight: FontWeight.w600)),
+                      Text('${snapshot.data} آية', style: const TextStyle(color: Color(0xFF987743), fontSize: 11, fontWeight: FontWeight.w600)),
                     ]),
                   ),
                   const SizedBox(height: 18),
@@ -379,7 +379,7 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
                   ),
                   const SizedBox(height: 20),
                   const Divider(color: Color(0xFFD9C79F), thickness: 1),
-                  const Text('صَدَقَ اللَّهُ الْعَظِيمُ', style: TextStyle(color: Color(0xFF9B762E), fontSize: 17, fontWeight: FontWeight.bold)),
+                  const Text('صَدَقَ اللَّهُ الْعَظِيمُ', style: TextStyle(color: Color(0xFF987743), fontSize: 17, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   const Text('۞', style: TextStyle(color: Color(0xFF9B762E), fontSize: 18)),
                 ]),
