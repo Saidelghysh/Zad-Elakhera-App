@@ -231,13 +231,11 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             subtitle: Text(m['englishName'].toString() + ' • ' + m['numberOfAyahs'].toString() + ' آية • ' + (m['revelationType'] == 'Meccan' ? 'مكية' : 'مدنية'), style: const TextStyle(color: Colors.black45, fontSize: 10)),
             trailing: const Icon(Icons.chevron_left, color: gold),
             onTap: () async {
-              try {
-                final data = (await _getJson('$quranApi/surah/$number/quran-uthmani'))['data'] as Map<String, dynamic>;
-                final ayahs = data['ayahs'] as List<dynamic>;
-                final first = ayahs.first as Map<String, dynamic>;
-                final page = first['page'] as int? ?? 1;
-                if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => MushafReaderScreen(initialPage: page)));
-              } catch (_) { if (context.mounted) _toast(context, 'تعذر فتح السورة. تحقق من الإنترنت.'); }
+              if (context.mounted) {
+                Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => SurahReadingScreen(surahNumber: number, surahName: m['name'].toString()),
+                ));
+              }
             },
           );
         },
@@ -252,90 +250,115 @@ Widget _surahMedallion(int n) => Container(
   child: Text(n.toString().padLeft(3, '0'), style: const TextStyle(color: paleGold, fontSize: 11, fontWeight: FontWeight.bold)),
 );
 
-class MushafReaderScreen extends StatefulWidget {
-  final int initialPage;
-  const MushafReaderScreen({super.key, this.initialPage = 1});
-  @override State<MushafReaderScreen> createState() => _MushafReaderScreenState();
+class SurahReadingScreen extends StatefulWidget {
+  final int surahNumber;
+  final String surahName;
+  const SurahReadingScreen({super.key, required this.surahNumber, required this.surahName});
+  @override State<SurahReadingScreen> createState() => _SurahReadingScreenState();
 }
-class _MushafReaderScreenState extends State<MushafReaderScreen> {
-  late int page;
-  late final PageController pageController;
-  @override void initState() {
-    super.initState();
-    page = widget.initialPage.clamp(1, 604);
-    pageController = PageController(initialPage: page - 1);
+
+class _SurahReadingScreenState extends State<SurahReadingScreen> {
+  late Future<Map<String, dynamic>> future = _load();
+  final ScrollController scrollController = ScrollController();
+  int readAyah = 0;
+
+  Future<Map<String, dynamic>> _load() async {
+    final data = (await _getJson('$quranApi/surah/${widget.surahNumber}/quran-uthmani'))['data'] as Map<String, dynamic>;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('last_read_surah', widget.surahNumber);
+    return data;
   }
-  @override void dispose() { pageController.dispose(); super.dispose(); }
-  Future<void> _save(int p) async { final prefs = await SharedPreferences.getInstance(); await prefs.setInt('last_mushaf_page', p); }
-  void _jump() {
-    final ctl = TextEditingController(text: page.toString());
-    showDialog(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: ivory,
-      title: const Text('الانتقال إلى صفحة', style: TextStyle(color: navy)),
-      content: TextField(controller: ctl, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'من ١ إلى ٦٠٤')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () { final n = int.tryParse(ctl.text); if (n != null && n >= 1 && n <= 604) { setState(() => page = n); pageController.jumpToPage(n - 1); _save(n); } Navigator.pop(ctx); }, child: const Text('انتقال')),
-      ],
-    ));
+
+  @override void dispose() { scrollController.dispose(); super.dispose(); }
+
+  String _arabicNumber(int n) {
+    const digits = '٠١٢٣٤٥٦٧٨٩';
+    return n.toString().split('').map((d) => digits[int.parse(d)]).join();
   }
+
   @override Widget build(BuildContext context) => Scaffold(
-    backgroundColor: ivory,
+    backgroundColor: const Color(0xFFF4EBD9),
     appBar: AppBar(
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('المصحف الشريف', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        Text('الصفحة $page من ٦٠٤', style: const TextStyle(fontSize: 10, color: paleGold)),
+        Text(widget.surahName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('قراءة متصلة • مرّر لأعلى وأسفل لإكمال السورة', style: TextStyle(fontSize: 10, color: paleGold)),
       ]),
       actions: [
-        IconButton(tooltip: 'علامة مرجعية', onPressed: () async { final p = await SharedPreferences.getInstance(); await p.setInt('bookmarked_page', page); if (context.mounted) _toast(context, 'تم حفظ الصفحة $page'); }, icon: const Icon(Icons.bookmark_add_outlined, color: gold)),
-        IconButton(tooltip: 'اذهب إلى صفحة', onPressed: _jump, icon: const Icon(Icons.pin_outlined, color: gold)),
+        IconButton(
+          tooltip: 'بداية السورة',
+          onPressed: () { if (scrollController.hasClients) scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut); },
+          icon: const Icon(Icons.vertical_align_top_rounded, color: gold),
+        ),
       ],
     ),
-    body: Container(
-      margin: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1E7D2),
-        border: Border.all(color: gold, width: 2),
-        borderRadius: BorderRadius.circular(19),
-        boxShadow: [BoxShadow(color: navy.withValues(alpha: .12), blurRadius: 18, offset: const Offset(0, 6))],
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: ivory,
-          border: Border.all(color: gold.withValues(alpha: .55), width: 1),
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: PageView.builder(
-            controller: pageController,
-            scrollDirection: Axis.vertical,
-            itemCount: 604,
-            physics: const PageScrollPhysics(),
-            onPageChanged: (index) {
-              final nextPage = index + 1;
-              setState(() => page = nextPage);
-              _save(nextPage);
-            },
-            itemBuilder: (context, index) => QcfPage(
-              pageNumber: index + 1,
-              sp: 1.0,
-              h: 1.0,
-              theme: QcfThemeData(pageBackgroundColor: ivory, verseTextColor: ink),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
+        if (snapshot.hasError || !snapshot.hasData) return _retryState('تعذر تحميل السورة. تحقق من الإنترنت.', () => setState(() => future = _load()));
+        final data = snapshot.data!;
+        final ayahs = data['ayahs'] as List<dynamic>;
+        final spans = <InlineSpan>[];
+        for (final item in ayahs) {
+          final ayah = item as Map<String, dynamic>;
+          final number = ayah['numberInSurah'] as int? ?? 0;
+          spans.add(TextSpan(text: '${ayah['text']} ', style: const TextStyle(color: Color(0xFF182B25))));
+          spans.add(TextSpan(
+            text: '۞${_arabicNumber(number)} ',
+            style: const TextStyle(color: Color(0xFF9B762E), fontSize: 19, fontWeight: FontWeight.w700),
+          ));
+        }
+        return Scrollbar(
+          controller: scrollController,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: scrollController,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 26),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFCF4),
+                border: Border.all(color: gold, width: 1.5),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [BoxShadow(color: navy.withValues(alpha: .08), blurRadius: 14, offset: const Offset(0, 4))],
+              ),
+              child: Column(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  decoration: BoxDecoration(border: Border.all(color: gold.withValues(alpha: .65)), borderRadius: BorderRadius.circular(12)),
+                  child: Column(children: [
+                    Text('سُورَةُ ${widget.surahName}', textAlign: TextAlign.center,
+                      style: const TextStyle(color: navy, fontSize: 23, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text('${ayahs.length} آية', style: const TextStyle(color: Color(0xFF9B762E), fontSize: 11)),
+                  ]),
+                ),
+                const SizedBox(height: 22),
+                if (widget.surahNumber != 1 && widget.surahNumber != 9)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 18),
+                    child: Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontFamily: 'serif', color: Color(0xFF182B25), fontSize: 24, height: 1.9, fontWeight: FontWeight.w600)),
+                  ),
+                Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Text.rich(
+                    TextSpan(children: spans),
+                    textAlign: TextAlign.justify,
+                    textDirection: TextDirection.rtl,
+                    style: const TextStyle(fontFamily: 'serif', fontSize: 25, height: 2.15, letterSpacing: 0, color: Color(0xFF182B25)),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                const Divider(color: Color(0xFFD9C79F)),
+                const Text('صدق الله العظيم', style: TextStyle(color: Color(0xFF9B762E), fontSize: 17, fontWeight: FontWeight.bold)),
+              ]),
             ),
           ),
-        ),
-      ),
-    ),
-    bottomNavigationBar: Container(
-      color: navy, padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        IconButton(onPressed: page > 1 ? () => pageController.previousPage(duration: const Duration(milliseconds: 260), curve: Curves.easeOut) : null, icon: const Icon(Icons.keyboard_arrow_up_rounded, color: gold)),
-        Text('صفحة $page  •  المصحف الشريف', style: const TextStyle(color: paleGold, fontWeight: FontWeight.w600)),
-        IconButton(onPressed: page < 604 ? () => pageController.nextPage(duration: const Duration(milliseconds: 260), curve: Curves.easeOut) : null, icon: const Icon(Icons.keyboard_arrow_down_rounded, color: gold)),
-      ]),
+        );
+      },
     ),
   );
 }
@@ -805,7 +828,7 @@ class PrayerAlerts {
       importance: Importance.max,
       priority: Priority.max,
       playSound: true,
-      sound: RawResourceAndroidNotificationSound('adhan'),
+      sound: null,
       audioAttributesUsage: AudioAttributesUsage.alarm,
       category: AndroidNotificationCategory.alarm,
       visibility: NotificationVisibility.public,
