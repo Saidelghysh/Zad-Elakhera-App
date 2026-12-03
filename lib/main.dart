@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qcf_quran/qcf_quran.dart';
 import 'package:adhan_dart/adhan_dart.dart' as adhan;
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -275,102 +276,114 @@ class SurahReadingScreen extends StatefulWidget {
 }
 
 class _SurahReadingScreenState extends State<SurahReadingScreen> {
-  late Future<Map<String, dynamic>> future = _load();
+  late Future<int> future = _load();
   final ScrollController scrollController = ScrollController();
 
-  Future<Map<String, dynamic>> _load() async {
-    final data = (await _getJson('$quranApi/surah/${widget.surahNumber}/quran-uthmani'))['data'] as Map<String, dynamic>;
+  Future<int> _load() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('last_read_surah', widget.surahNumber);
-    return data;
+    return getVerseCount(widget.surahNumber);
   }
 
   @override void dispose() { scrollController.dispose(); super.dispose(); }
 
-  String _arabicNumber(int n) {
-    const digits = '٠١٢٣٤٥٦٧٨٩';
-    return n.toString().split('').map((d) => digits[int.parse(d)]).join();
-  }
-
   @override Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF4EBD9),
+    backgroundColor: const Color(0xFF081426),
     appBar: AppBar(
+      backgroundColor: navy,
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(widget.surahName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        const Text('قراءة متصلة • مرّر لأعلى وأسفل لإكمال السورة', style: TextStyle(fontSize: 10, color: paleGold)),
+        Text(widget.surahName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: paleGold)),
+        const Text('المصحف الشريف • قراءة متصلة', style: TextStyle(fontSize: 10, color: Colors.white70)),
       ]),
       actions: [
         IconButton(
           tooltip: 'بداية السورة',
-          onPressed: () { if (scrollController.hasClients) scrollController.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut); },
+          onPressed: () { if (scrollController.hasClients) scrollController.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic); },
           icon: const Icon(Icons.vertical_align_top_rounded, color: gold),
         ),
       ],
     ),
-    body: FutureBuilder<Map<String, dynamic>>(
+    body: FutureBuilder<int>(
       future: future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: gold));
-        if (snapshot.hasError || !snapshot.hasData) return _retryState('تعذر تحميل السورة. تحقق من الإنترنت.', () => setState(() => future = _load()));
-        final data = snapshot.data!;
-        final ayahs = data['ayahs'] as List<dynamic>;
-        final spans = <InlineSpan>[];
-        for (final item in ayahs) {
-          final ayah = item as Map<String, dynamic>;
-          final number = ayah['numberInSurah'] as int? ?? 0;
-          spans.add(TextSpan(text: '${ayah['text']} ', style: const TextStyle(color: Color(0xFF182B25))));
-          spans.add(TextSpan(
-            text: '۞${_arabicNumber(number)} ',
-            style: const TextStyle(color: Color(0xFF9B762E), fontSize: 19, fontWeight: FontWeight.w700),
-          ));
-        }
+        if (snapshot.hasError || !snapshot.hasData) return _retryState('تعذر تحميل السورة. حاول مرة أخرى.', () => setState(() => future = _load()));
+        final theme = QcfThemeData(
+          verseTextColor: const Color(0xFF182B25),
+          verseNumberColor: const Color(0xFF9B762E),
+          basmalaColor: const Color(0xFF182B25),
+          headerTextColor: navy,
+          pageBackgroundColor: const Color(0xFFFFFCF4),
+          headerBackgroundColor: const Color(0xFFF8F0DE),
+          horizontalPadding: 3,
+          verticalPadding: 8,
+          verseHeight: 2.05,
+          verseNumberHeight: 1.25,
+          wordSpacing: 0.2,
+          showHeader: false,
+          showBasmala: widget.surahNumber != 1 && widget.surahNumber != 9,
+        );
         return Scrollbar(
           controller: scrollController,
           thumbVisibility: true,
           child: SingleChildScrollView(
             controller: scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 28),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 26),
+              padding: const EdgeInsets.fromLTRB(12, 18, 12, 24),
               decoration: BoxDecoration(
                 color: const Color(0xFFFFFCF4),
-                border: Border.all(color: gold, width: 1.5),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [BoxShadow(color: navy.withValues(alpha: .08), blurRadius: 14, offset: const Offset(0, 4))],
+                border: Border.all(color: gold, width: 1.6),
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(color: gold.withValues(alpha: .16), blurRadius: 18, spreadRadius: 1),
+                  BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 16, offset: const Offset(0, 6)),
+                ],
               ),
-              child: Column(children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  decoration: BoxDecoration(border: Border.all(color: gold.withValues(alpha: .65)), borderRadius: BorderRadius.circular(12)),
-                  child: Column(children: [
-                    Text('سُورَةُ ${widget.surahName}', textAlign: TextAlign.center,
-                      style: const TextStyle(color: navy, fontSize: 23, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text('${ayahs.length} آية', style: const TextStyle(color: Color(0xFF9B762E), fontSize: 11)),
-                  ]),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFFD9C79F), width: 0.8),
+                  borderRadius: BorderRadius.circular(15),
                 ),
-                const SizedBox(height: 22),
-                if (widget.surahNumber != 1 && widget.surahNumber != 9)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 18),
-                    child: Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'serif', color: Color(0xFF182B25), fontSize: 24, height: 1.9, fontWeight: FontWeight.w600)),
+                child: Column(children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFFF5E8C9), Color(0xFFFFFCF4), Color(0xFFF5E8C9)]),
+                      border: Border.all(color: gold, width: 1.2),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Column(children: [
+                      const Text('۞', style: TextStyle(color: Color(0xFF9B762E), fontSize: 18)),
+                      Text('سُورَةُ ${widget.surahName}', textAlign: TextAlign.center, style: const TextStyle(color: navy, fontSize: 23, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text('${snapshot.data} آية', style: const TextStyle(color: Color(0xFF9B762E), fontSize: 11, fontWeight: FontWeight.w600)),
+                    ]),
                   ),
-                Directionality(
-                  textDirection: TextDirection.rtl,
-                  child: Text.rich(
-                    TextSpan(children: spans),
-                    textAlign: TextAlign.justify,
+                  const SizedBox(height: 18),
+                  Directionality(
                     textDirection: TextDirection.rtl,
-                    style: const TextStyle(fontFamily: 'serif', fontSize: 25, height: 2.15, letterSpacing: 0, color: Color(0xFF182B25)),
+                    child: QcfVerses(
+                      surahNumber: widget.surahNumber,
+                      firstVerse: 1,
+                      lastVerse: snapshot.data!,
+                      textAlign: TextAlign.justify,
+                      sp: 1.0,
+                      h: 1.0,
+                      theme: theme,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 22),
-                const Divider(color: Color(0xFFD9C79F)),
-                const Text('صدق الله العظيم', style: TextStyle(color: Color(0xFF9B762E), fontSize: 17, fontWeight: FontWeight.bold)),
-              ]),
+                  const SizedBox(height: 20),
+                  const Divider(color: Color(0xFFD9C79F), thickness: 1),
+                  const Text('صَدَقَ اللَّهُ الْعَظِيمُ', style: TextStyle(color: Color(0xFF9B762E), fontSize: 17, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  const Text('۞', style: TextStyle(color: Color(0xFF9B762E), fontSize: 18)),
+                ]),
+              ),
             ),
           ),
         );
@@ -378,7 +391,6 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
     ),
   );
 }
-
 class AudioLibraryScreen extends StatefulWidget {
   final AudioPlayer player;
   const AudioLibraryScreen({super.key, required this.player});
