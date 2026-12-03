@@ -811,7 +811,22 @@ class _PrayerData { final List<_PrayerEntry> entries; final bool actual; final d
 class _PrayerEntry { final String name; final DateTime time; final IconData icon; _PrayerEntry(this.name, this.time, this.icon); }
 
 class PrayerAlerts {
-  static const String channelId = 'zad_prayer_adhan_v4';
+  static const Map<String, String> voiceNames = {
+    'abdulbasit': 'الشيخ عبدالباسط عبدالصمد',
+    'refaat': 'الشيخ محمد رفعت',
+    'minshawi': 'الشيخ محمد صديق المنشاوي',
+    'haram': 'أذان الحرم المكي',
+    'surehi': 'الشيخ عبدالمجيد السريحي',
+  };
+  static const Map<String, String> voiceResources = {
+    'abdulbasit': 'adhan_abdulbasit',
+    'refaat': 'adhan_refaat',
+    'minshawi': 'adhan_minshawi',
+    'haram': 'adhan_haram',
+    'surehi': 'adhan_surehi',
+  };
+  static const String defaultVoice = 'surehi';
+  static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static Future<void> init() async {
     tz_data.initializeTimeZones();
@@ -823,6 +838,7 @@ class PrayerAlerts {
     await _plugin.initialize(settings);
   }
   static Future<bool> requestPermission() async {
+    await init();
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (android == null) return false;
     var enabled = await android.areNotificationsEnabled();
@@ -841,18 +857,22 @@ class PrayerAlerts {
 
   static Future<void> testAdhan() async {
     await init();
-    const details = NotificationDetails(android: AndroidNotificationDetails(
-      channelId, 'الأذان ومواقيت الصلاة',
-      channelDescription: 'صوت الأذان عند دخول وقت الصلاة',
+    final prefs = await SharedPreferences.getInstance();
+    final voice = prefs.getString('adhan_voice') ?? defaultVoice;
+    final resource = voiceResources[voice] ?? voiceResources[defaultVoice]!;
+    final channelId = 'zad_prayer_adhan_${voice}_v1';
+    final details = NotificationDetails(android: AndroidNotificationDetails(
+      channelId, 'الأذان • ${voiceNames[voice] ?? voiceNames[defaultVoice]}',
+      channelDescription: 'صوت الأذان المختار عند دخول وقت الصلاة',
       importance: Importance.max,
       priority: Priority.max,
       playSound: true,
-      sound: null,
+      sound: RawResourceAndroidNotificationSound(resource),
       audioAttributesUsage: AudioAttributesUsage.alarm,
       category: AndroidNotificationCategory.alarm,
       visibility: NotificationVisibility.public,
     ));
-    await _plugin.show(990, 'تجربة أذان زاد الآخرة', 'هذا اختبار لصوت الأذان', details);
+    await _plugin.show(990, 'تجربة أذان زاد الآخرة', 'الصوت المختار: ${voiceNames[voice] ?? voiceNames[defaultVoice]}', details);
   }
   static Future<int> pendingPrayerCount() async {
     final pending = await _plugin.pendingNotificationRequests();
@@ -866,6 +886,13 @@ class PrayerAlerts {
   }
 
   static Future<int> schedule(double latitude, double longitude) async {
+    await init();
+    final prefs = await SharedPreferences.getInstance();
+    final voice = prefs.getString('adhan_voice') ?? defaultVoice;
+    final resource = voiceResources[voice] ?? voiceResources[defaultVoice]!;
+    final channelId = 'zad_prayer_adhan_${voice}_v1';
+    await prefs.setDouble('adhan_latitude', latitude);
+    await prefs.setDouble('adhan_longitude', longitude);
     final pending = await _plugin.pendingNotificationRequests();
     for (final item in pending.where((p) => p.id >= 100 && p.id < 400)) {
       await _plugin.cancel(item.id);
@@ -896,13 +923,13 @@ class PrayerAlerts {
           'حان الآن وقت صلاة ${entry.name}',
           'حيّ على الصلاة • زاد الآخرة',
           when,
-          const NotificationDetails(android: AndroidNotificationDetails(
-            channelId, 'الأذان ومواقيت الصلاة',
-            channelDescription: 'تشغيل تسجيل الأذان عند دخول وقت الصلاة',
+          NotificationDetails(android: AndroidNotificationDetails(
+            channelId, 'الأذان • ${voiceNames[voice] ?? voiceNames[defaultVoice]}',
+            channelDescription: 'تشغيل تسجيل الأذان المختار عند دخول وقت الصلاة',
             importance: Importance.max,
             priority: Priority.max,
             playSound: true,
-            sound: RawResourceAndroidNotificationSound('adhan'),
+            sound: RawResourceAndroidNotificationSound(resource),
             audioAttributesUsage: AudioAttributesUsage.alarm,
           )),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -921,12 +948,14 @@ class AppSettingsScreen extends StatefulWidget {
 }
 class _AppSettingsScreenState extends State<AppSettingsScreen> {
   bool adhanEnabled = false;
+  String adhanVoice = PrayerAlerts.defaultVoice;
   @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     final pending = await PrayerAlerts.pendingPrayerCount();
     if (mounted) setState(() {
       adhanEnabled = p.getBool('adhan_enabled') ?? (pending > 0);
+      adhanVoice = p.getString('adhan_voice') ?? PrayerAlerts.defaultVoice;
     });
   }
   Future<void> _save(String key, bool value) async {
@@ -964,6 +993,40 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         title: const Text('اختبار صوت الأذان'),
         subtitle: const Text('يرسل تجربة فورية للتأكد من الصوت'),
         onTap: () async { await PrayerAlerts.testAdhan(); if (context.mounted) _toast(context, 'تم إرسال تجربة الأذان'); },
+      ),
+      const SizedBox(height: 8),
+      const Text('صوت المؤذن', style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        value: adhanVoice,
+        decoration: InputDecoration(
+          filled: true, fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE9E1D3))),
+        ),
+        items: PrayerAlerts.voiceNames.entries.map((e) => DropdownMenuItem<String>(
+          value: e.key, child: Text(e.value, style: const TextStyle(color: navy, fontSize: 13)),
+        )).toList(),
+        onChanged: (value) async {
+          if (value == null) return;
+          final p = await SharedPreferences.getInstance();
+          await p.setString('adhan_voice', value);
+          if (adhanEnabled) {
+            final lat = p.getDouble('adhan_latitude') ?? 25.2854;
+            final lng = p.getDouble('adhan_longitude') ?? 51.5310;
+            await PrayerAlerts.schedule(lat, lng);
+          }
+          if (mounted) setState(() => adhanVoice = value);
+          if (context.mounted) _toast(context, 'تم اختيار ${PrayerAlerts.voiceNames[value]}');
+        },
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () async {
+          try { await PrayerAlerts.testAdhan(); if (context.mounted) _toast(context, 'تم إرسال تجربة صوت المؤذن المختار'); }
+          catch (_) { if (context.mounted) _toast(context, 'تعذر تشغيل الصوت. تحقق من إعدادات الإشعارات.'); }
+        },
+        icon: const Icon(Icons.play_circle_outline), label: const Text('معاينة صوت المؤذن المختار'),
       ),
       const Divider(height: 28),
       const Text('التحديثات', style: TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 18)),
