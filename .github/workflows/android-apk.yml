@@ -59,6 +59,15 @@ jobs:
                       <action android:name="android.intent.action.MEDIA_BUTTON" />
                   </intent-filter>
               </receiver>
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                      <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                      <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                      <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                  </intent-filter>
+              </receiver>
           """
           if "com.ryanheise.audioservice.AudioService" not in s:
             s = s.replace("</application>", components + "\n</application>")
@@ -73,6 +82,23 @@ jobs:
           if "coreLibraryDesugaring(" not in gradle:
               gradle += chr(10) + 'dependencies {' + chr(10) + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + chr(10) + '}' + chr(10)
           g.write_text(gradle)
+          PY
+      - name: Bundle default Adhan recording
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import urlopen
+          source = "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3"
+          url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source)
+          with urlopen(url, timeout=45) as response:
+              data = response.read()
+          if len(data) < 10000:
+              raise RuntimeError("Adhan audio download is incomplete")
+          target = Path("android/app/src/main/res/raw/adhan_abdulbasit.mp3")
+          target.write_bytes(data)
+          print(f"Bundled default Adhan recording: {len(data)} bytes")
           PY
       - name: Install dependencies
         run: flutter pub get
