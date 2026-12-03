@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:qcf_quran/qcf_quran.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:adhan_dart/adhan_dart.dart' as adhan;
 import 'package:geolocator/geolocator.dart';
@@ -278,7 +277,6 @@ class SurahReadingScreen extends StatefulWidget {
 class _SurahReadingScreenState extends State<SurahReadingScreen> {
   late Future<Map<String, dynamic>> future = _load();
   final ScrollController scrollController = ScrollController();
-  int readAyah = 0;
 
   Future<Map<String, dynamic>> _load() async {
     final data = (await _getJson('$quranApi/surah/${widget.surahNumber}/quran-uthmani'))['data'] as Map<String, dynamic>;
