@@ -296,7 +296,7 @@ class _SurahReadingScreenState extends State<SurahReadingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cleanName = widget.surahName.replaceFirst(RegExp(r'^سورة\\s*'), '');
+    final cleanName = widget.surahName.replaceFirst(RegExp(r'^سورة\s*'), '');
     final theme = QcfThemeData(
       verseTextColor: const Color(0xFF30291F),
       verseNumberColor: const Color(0xFF987743),
