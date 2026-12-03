@@ -29,12 +29,25 @@ class ZadApp extends StatefulWidget {const ZadApp({super.key});@override State<Z
 class _ZadAppState extends State<ZadApp>{
  final player=AudioPlayer();int tab=0;String title='';bool radio=false;
  @override void dispose(){player.dispose();super.dispose();}
+ Future<void> playCairoRadio() async {
+  try {
+   final response=await http.get(Uri.parse(api+'/radios?language=ar')).timeout(const Duration(seconds:20));
+   if(response.statusCode!=200) throw Exception('radio source unavailable');
+   final items=(jsonDecode(response.body)['radios'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+   final matches=items.where((x)=>(x['name']??'').toString().contains('القاهرة')).toList();
+   final url=matches.isNotEmpty?(matches.first['url']??'').toString():'';
+   if(url.isEmpty) throw Exception('Cairo radio URL unavailable');
+   await play(url,'إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
+  } catch (_) {
+   await play('https://stream.radiojar.com/8s5u5tpdtwzuv','إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
+  }
+ }
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
   try{radio=isRadio;title=name;setState((){});await player.setAudioSource(AudioSource.uri(Uri.parse(url),tag:MediaItem(id:url,title:name,album:album,artist:'زاد الآخرة')));await player.play();}
   catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تشغيل المصدر الآن، حاول مرة أخرى.')));}
  }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i)),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
   return MaterialApp(
    debugShowCheckedModeBanner:false,
    title:'زاد الآخرة',
@@ -71,8 +84,68 @@ class _ZadAppState extends State<ZadApp>{
  }
 }
 
-class HomeScreen extends StatelessWidget{
- final ValueChanged<int> go;const HomeScreen({super.key,required this.go});
+class HomeScreen extends StatefulWidget{
+ final ValueChanged<int> go;
+ final Future<void> Function() onRadio;
+ const HomeScreen({super.key,required this.go,required this.onRadio});
+ @override State<HomeScreen> createState()=>_HomeScreenState();
+}
+class _HomeScreenState extends State<HomeScreen>{
+ Future<Map<String,dynamic>>? prayerTimes;
+ Timer? clock;
+ DateTime now=DateTime.now();
+ @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});}
+ @override void dispose(){clock?.cancel();super.dispose();}
+ Future<Map<String,dynamic>> _loadPrayerTimes()async{
+  final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:20));
+  if(r.statusCode!=200)throw Exception('network');
+  return Map<String,dynamic>.from(jsonDecode(r.body)['data']['timings']);
+ }
+ DateTime _parse(String value,{DateTime? date}){
+  final p=value.split(' ').first.split(':');
+  final d=date??now;
+  return DateTime(d.year,d.month,d.day,int.parse(p[0]),int.parse(p[1]));
+ }
+ Widget _countdownCard(){
+  return FutureBuilder<Map<String,dynamic>>(future:prayerTimes,builder:(context,s){
+   if(s.connectionState!=ConnectionState.done)return const SizedBox.shrink();
+   if(s.hasError)return const SizedBox.shrink();
+   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
+   final upcoming=<MapEntry<String,DateTime>>[];
+   for(var i=0;i<keys.length;i++){
+    final dt=_parse(s.data![keys[i]].toString());
+    if(dt.isAfter(now))upcoming.add(MapEntry(names[i],dt));
+   }
+   final next=upcoming.isNotEmpty?upcoming.first:MapEntry('الفجر',_parse(s.data!['Fajr'].toString()).add(const Duration(days:1)));
+   final d=next.value.difference(now);
+   final remaining=d.isNegative?Duration.zero:d;
+   final clockText=remaining.inHours.toString().padLeft(2,'0')+':'+(remaining.inMinutes%60).toString().padLeft(2,'0')+':'+(remaining.inSeconds%60).toString().padLeft(2,'0');
+   return Container(
+    margin:const EdgeInsets.fromLTRB(16,16,16,4),
+    padding:const EdgeInsets.symmetric(horizontal:17,vertical:15),
+    decoration:BoxDecoration(
+     color:ink2,
+     borderRadius:BorderRadius.circular(20),
+     border:Border.all(color:gold.withValues(alpha:.42)),
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF1B394E),ink2]),
+    ),
+    child:Row(children:[
+     Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.13),border:Border.all(color:gold.withValues(alpha:.4))),child:const Icon(Icons.notifications_active_outlined,color:gold,size:25)),
+     const SizedBox(width:13),
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:11)),
+      Text(next.key,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
+      const Text('الريان · قطر',style:TextStyle(color:Colors.white38,fontSize:10)),
+     ])),
+     Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+      const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
+      Text(clockText,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w600,letterSpacing:1)),
+     ]),
+    ]),
+   );
+  });
+ }
  @override Widget build(BuildContext context)=>CustomScrollView(slivers:[
   SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF21465A),ink,Color(0xFF060E18)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
    Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
@@ -83,14 +156,15 @@ class HomeScreen extends StatelessWidget{
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
    ])
   ]))),
+  SliverToBoxAdapter(child:_countdownCard()),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
-   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>go(1),featured:true),
-   HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>go(2)),
-   HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن',sub:'بث مباشر من القاهرة',tap:()=>go(2)),
-   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'الريان – قطر',tap:()=>go(3)),
-   HomeTile(icon:Icons.auto_awesome,title:'الأذكار والأدعية',sub:'ورد يومي وسبحة',tap:()=>go(4)),
-   HomeTile(icon:Icons.explore_rounded,title:'اتجاه القبلة',sub:'بوصلة مباشرة',tap:()=>go(3))
+   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
+   HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
+   HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
+   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'الريان – قطر',tap:()=>widget.go(3)),
+   HomeTile(icon:Icons.auto_awesome,title:'الأذكار والأدعية',sub:'ورد يومي وسبحة',tap:()=>widget.go(4)),
+   HomeTile(icon:Icons.explore_rounded,title:'اتجاه القبلة',sub:'بوصلة مباشرة',tap:()=>widget.go(3))
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
  ]);
@@ -204,11 +278,39 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
 
 class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
 class _PrayerScreenState extends State<PrayerScreen>{
- Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';
- @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});}
+ Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});_restoreAlerts();}
  @override void dispose(){timer?.cancel();super.dispose();}
+ Future<void> _restoreAlerts()async{
+  final saved=await PrayerAlerts.isEnabled();
+  if(!mounted)return;
+  setState(()=>alertsEnabled=saved);
+  if(saved){
+   try{final t=await future!;await PrayerAlerts.schedule(t);}
+   catch(_){if(mounted)setState(()=>status='تعذر تحديث مواعيد التنبيهات. افتح الصفحة وحاول مرة أخرى.');}
+  }
+ }
  Future<Map<String,dynamic>> loadTimes()async{final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');return Map<String,dynamic>.from(jsonDecode(r.body)['data']['timings']);}
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
+ Future<void> _toggleAlerts(Map<String,dynamic> times,bool enable)async{
+  if(changing)return;
+  setState(()=>changing=true);
+  try{
+   if(enable){
+    final n=await PrayerAlerts.schedule(times);
+    if(!mounted)return;
+    setState(()=>alertsEnabled=true);
+    setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الأيام السبعة القادمة.');
+   }else{
+    await PrayerAlerts.disable();
+    if(!mounted)return;
+    setState(()=>alertsEnabled=false);
+    setState(()=>status='تم إيقاف تنبيهات الأذان.');
+   }
+  }catch(_){
+   if(mounted)setState(()=>status='لم يتم التفعيل. اسمح بإشعارات التطبيق والتنبيهات الدقيقة من إعدادات الهاتف ثم حاول مرة أخرى.');
+  }finally{if(mounted)setState(()=>changing=false);}
+ }
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=loadTimes()),child:const Text('تعذر تحميل المواقيت — إعادة المحاولة')));
@@ -218,7 +320,15 @@ class _PrayerScreenState extends State<PrayerScreen>{
   return ListView(padding:const EdgeInsets.all(16),children:[
    Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF24465A),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),const Text('الريان · قطر',style:TextStyle(color:Colors.white54,fontSize:11))])),
    const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
-   const SizedBox(height:12),FilledButton.icon(onPressed:()async{setState(()=>status='جارٍ إعداد التنبيهات...');try{final n=await PrayerAlerts.schedule(t);setState(()=>status='تم إعداد '+n.toString()+' تنبيهًا للصلاة. اسمح بإشعارات التطبيق والتنبيهات الدقيقة.');}catch(_){setState(()=>status='تعذر إعداد التنبيهات. راجع أذونات الإشعارات في إعدادات الهاتف.');}},icon:const Icon(Icons.notifications_active),label:const Text('تفعيل تنبيهات مواقيت الصلاة')),
+   const SizedBox(height:12),
+   Container(decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withValues(alpha:.32))),child:SwitchListTile(
+    value:alertsEnabled,
+    onChanged:changing?null:(value)=>_toggleAlerts(t,value),
+    activeThumbColor:gold,
+    secondary:Icon(alertsEnabled?Icons.notifications_active_rounded:Icons.notifications_off_outlined,color:gold,size:27),
+    title:Text(alertsEnabled?'الأذان والتنبيهات مفعّلة':'تفعيل الأذان والتنبيهات',style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),
+    subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الأيام السبعة القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
+   )),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const SizedBox(height:18),const QiblaCard(),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('المواقيت وفق طريقة قطر عبر خدمة مواقيت الصلاة، وقد تختلف دقيقة بحسب الجهة الرسمية.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
@@ -230,11 +340,59 @@ class QiblaCard extends StatelessWidget{const QiblaCard({super.key});@override W
 
 class PrayerAlerts{
  static final plugin=FlutterLocalNotificationsPlugin();
+ static const _preferenceKey='prayer_alerts_enabled';
  static Future<void> init()async{tzdata.initializeTimeZones();tz.setLocalLocation(tz.getLocation('Asia/Qatar'));await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));}
- static Future<int> schedule(Map<String,dynamic> times)async{
-  final a=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();await a?.requestNotificationsPermission();await a?.requestExactAlarmsPermission();await plugin.cancelAll();
-  const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الظهر','العصر','المغرب','العشاء'];final now=DateTime.now();var count=0;
-  for(var i=0;i<keys.length;i++){final p=times[keys[i]].toString().split(' ').first.split(':');final dt=DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));if(!dt.isAfter(now))continue;await plugin.zonedSchedule(i+10,'حان الآن وقت صلاة '+names[i],'زاد الآخرة — حي على الصلاة',tz.TZDateTime.from(dt,tz.local),const NotificationDetails(android:AndroidNotificationDetails('prayer_times','مواقيت الصلاة',channelDescription:'تنبيهات دخول أوقات الصلاة',importance:Importance.max,priority:Priority.high,playSound:true)),androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);count++;}
+ static Future<bool> isEnabled()async{final p=await SharedPreferences.getInstance();return p.getBool(_preferenceKey)??false;}
+ static Future<void> disable()async{await plugin.cancelAll();final p=await SharedPreferences.getInstance();await p.setBool(_preferenceKey,false);}
+ static Future<int> schedule(Map<String,dynamic> todayTimes)async{
+  final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final notificationsGranted=await android?.requestNotificationsPermission();
+  if(notificationsGranted==false)throw StateError('Notification permission denied');
+  final exactGranted=await android?.requestExactAlarmsPermission();
+  if(exactGranted==false)throw StateError('Exact alarm permission denied');
+  await plugin.cancelAll();
+  const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+  const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
+  const details=NotificationDetails(android:AndroidNotificationDetails(
+   'prayer_adhan_v1','الأذان ومواقيت الصلاة',
+   channelDescription:'تنبيهات دخول أوقات الصلاة بصوت الأذان',
+   importance:Importance.max,
+   priority:Priority.high,
+   playSound:true,
+   sound:RawResourceAndroidNotificationSound('adhan_abdulbasit'),
+   enableVibration:true,
+  ));
+  final now=DateTime.now();
+  var count=0;
+  for(var dayOffset=0;dayOffset<7;dayOffset++){
+   final day=DateTime(now.year,now.month,now.day).add(Duration(days:dayOffset));
+   Map<String,dynamic> timings=todayTimes;
+   if(dayOffset>0){
+    final date=day.day.toString().padLeft(2,'0')+'-'+day.month.toString().padLeft(2,'0')+'-'+day.year.toString();
+    final response=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity/'+date+'?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:20));
+    if(response.statusCode!=200)throw StateError('Unable to load prayer times for '+date);
+    timings=Map<String,dynamic>.from(jsonDecode(response.body)['data']['timings']);
+   }
+   for(var i=0;i<keys.length;i++){
+    final p=timings[keys[i]].toString().split(' ').first.split(':');
+    final scheduled=DateTime(day.year,day.month,day.day,int.parse(p[0]),int.parse(p[1]));
+    if(!scheduled.isAfter(now))continue;
+    final id=200+dayOffset*10+i;
+    await plugin.zonedSchedule(
+     id,
+     'حان الآن وقت صلاة '+names[i],
+     'زاد الآخرة — حي على الصلاة',
+     tz.TZDateTime.from(scheduled,tz.local),
+     details,
+     androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,
+     uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime,
+    );
+    count++;
+   }
+  }
+  if(count==0)throw StateError('No upcoming prayer alerts were scheduled');
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setBool(_preferenceKey,true);
   return count;
  }
 }
