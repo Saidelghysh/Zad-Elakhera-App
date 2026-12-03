@@ -142,9 +142,9 @@ class _HomePanelState extends State<HomePanel> {
             child: Row(children: [
               const Icon(Icons.auto_stories_rounded, color: gold, size: 34),
               const SizedBox(width: 12),
-              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('أكمل وِردك', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
-                Text('تابع من سورة ${_arabicSurahName(lastSurah)}', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('أكمل وِردك', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                Text('تابع من سورة ${_arabicSurahName(lastSurah)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
               ])),
               Text('سورة $lastSurah', style: const TextStyle(color: paleGold, fontWeight: FontWeight.bold)),
               const Icon(Icons.chevron_left, color: paleGold),
