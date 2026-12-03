@@ -25,12 +25,30 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
-      - name: Bundle offline adhan audio
+      - name: Bundle selectable adhan recordings
         run: |
           mkdir -p android/app/src/main/res/raw
-          # CC0 1.0 recording by Aishatu98, Wikimedia Commons (File:Adhan.ogg)
-          curl -fL --retry 3 "https://upload.wikimedia.org/wikipedia/commons/e/e7/Adhan.ogg" -o android/app/src/main/res/raw/adhan.ogg
-          test -s android/app/src/main/res/raw/adhan.ogg
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import urlopen
+          files = {
+              "adhan_abdulbasit.mp3": "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3",
+              "adhan_refaat.mp3": "Muhammad_Refaat_-_Cairo_(محمد_رفعت_-_القاهرة).mp3",
+              "adhan_minshawi.mp3": "Mohamed_Siddiq_El-Minshawi_-_Egypt_1_(محمد_صديق_المنشاوي_-_مصر).mp3",
+              "adhan_haram.mp3": "Adhan_Fajr_Al_Haram_Al_Maki_(أذان_الفجر_الحرم_المكي).mp3",
+              "adhan_surehi.mp3": "Abdul_Majid_Al_Surehi_1_(عبدالمجيد_السريحي).mp3",
+          }
+          target = Path("android/app/src/main/res/raw")
+          for output, source in files.items():
+              url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source)
+              with urlopen(url, timeout=45) as response:
+                  data = response.read()
+              if len(data) < 10000:
+                  raise RuntimeError(f"Adhan recording download is incomplete: {output}")
+              (target / output).write_bytes(data)
+              print(f"Bundled {output}: {len(data)} bytes")
+          PY
       - name: Configure Android permissions
         run: |
           python3 - <<'PY'
