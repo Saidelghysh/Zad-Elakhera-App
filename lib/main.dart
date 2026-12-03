@@ -825,7 +825,6 @@ class PrayerAlerts {
   };
   static const String defaultVoice = 'surehi';
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
-  static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static Future<void> init() async {
     tz_data.initializeTimeZones();
     final offset = DateTime.now().timeZoneOffset;
