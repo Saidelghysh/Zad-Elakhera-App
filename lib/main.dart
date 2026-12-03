@@ -1039,7 +1039,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       const ListTile(
         leading: Icon(Icons.info_outline, color: gold),
         title: Text('زاد الآخرة'),
-        subtitle: Text('الإصدار 2.1 • صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله'),
+        subtitle: Text('الإصدار 2.2 • صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله'),
       ),
     ]),
   );
