@@ -11,10 +11,15 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await PrayerAlerts.init();
   runApp(const ZadElakheraApp());
+  // Do not block the first frame on notification setup: some Android devices
+  // can delay the plugin handshake and leave the native splash screen visible.
+  unawaited(PrayerAlerts.init().catchError((Object error, StackTrace stack) {
+    debugPrint('Prayer notification initialization failed: $error');
+    debugPrintStack(stackTrace: stack);
+  }));
 }
 
 const navy = Color(0xFF081426);
