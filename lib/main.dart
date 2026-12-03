@@ -83,17 +83,35 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+String _arabicSurahName(int number) {
+  const names = <String>[
+    'الفاتحة','البقرة','آل عمران','النساء','المائدة','الأنعام','الأعراف','الأنفال','التوبة','يونس',
+    'هود','يوسف','الرعد','إبراهيم','الحجر','النحل','الإسراء','الكهف','مريم','طه',
+    'الأنبياء','الحج','المؤمنون','النور','الفرقان','الشعراء','النمل','القصص','العنكبوت','الروم',
+    'لقمان','السجدة','الأحزاب','سبأ','فاطر','يس','الصافات','ص','الزمر','غافر',
+    'فصلت','الشورى','الزخرف','الدخان','الجاثية','الأحقاف','محمد','الفتح','الحجرات','ق',
+    'الذاريات','الطور','النجم','القمر','الرحمن','الواقعة','الحديد','المجادلة','الحشر','الممتحنة',
+    'الصف','الجمعة','المنافقون','التغابن','الطلاق','التحريم','الملك','القلم','الحاقة','المعارج',
+    'نوح','الجن','المزمل','المدثر','القيامة','الإنسان','المرسلات','النبأ','النازعات','عبس',
+    'التكوير','الانفطار','المطففين','الانشقاق','البروج','الطارق','الأعلى','الغاشية','الفجر','البلد',
+    'الشمس','الليل','الضحى','الشرح','التين','العلق','القدر','البينة','الزلزلة','العاديات',
+    'القارعة','التكاثر','العصر','الهمزة','الفيل','قريش','الماعون','الكوثر','الكافرون','النصر',
+    'المسد','الإخلاص','الفلق','الناس'
+  ];
+  return number >= 1 && number <= names.length ? names[number - 1] : 'الفاتحة';
+}
+
 class HomePanel extends StatefulWidget {
   final ValueChanged<int> onOpen;
   const HomePanel({super.key, required this.onOpen});
   @override State<HomePanel> createState() => _HomePanelState();
 }
 class _HomePanelState extends State<HomePanel> {
-  int lastPage = 1;
+  int lastSurah = 1;
   @override void initState() { super.initState(); _loadLast(); }
   Future<void> _loadLast() async {
     final p = await SharedPreferences.getInstance();
-    if (mounted) setState(() => lastPage = p.getInt('last_mushaf_page') ?? 1);
+    if (mounted) setState(() => lastSurah = p.getInt('last_read_surah') ?? 1);
   }
   @override Widget build(BuildContext context) => CustomScrollView(slivers: [
     SliverToBoxAdapter(child: Container(
@@ -118,7 +136,7 @@ class _HomePanelState extends State<HomePanel> {
         const SizedBox(height: 22),
         InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MushafReaderScreen(initialPage: lastPage))),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SurahReadingScreen(surahNumber: lastSurah, surahName: _arabicSurahName(lastSurah)))),
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: Colors.white.withValues(alpha: .09), borderRadius: BorderRadius.circular(20), border: Border.all(color: gold.withValues(alpha: .6))),
@@ -127,9 +145,9 @@ class _HomePanelState extends State<HomePanel> {
               const SizedBox(width: 12),
               const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('أكمل وِردك', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
-                Text('مصحف المدينة • ٦٠٤ صفحات', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                Text('تابع من سورة ${_arabicSurahName(lastSurah)}', style: TextStyle(color: Colors.white70, fontSize: 11)),
               ])),
-              Text('صفحة $lastPage', style: const TextStyle(color: paleGold, fontWeight: FontWeight.bold)),
+              Text('سورة $lastSurah', style: const TextStyle(color: paleGold, fontWeight: FontWeight.bold)),
               const Icon(Icons.chevron_left, color: paleGold),
             ]),
           ),
@@ -822,6 +840,7 @@ class PrayerAlerts {
   }
 
   static Future<void> testAdhan() async {
+    await init();
     const details = NotificationDetails(android: AndroidNotificationDetails(
       channelId, 'الأذان ومواقيت الصلاة',
       channelDescription: 'صوت الأذان عند دخول وقت الصلاة',
