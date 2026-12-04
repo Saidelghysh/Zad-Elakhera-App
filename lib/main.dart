@@ -582,7 +582,7 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v2','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v3','الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:RawResourceAndroidNotificationSound(chosen['sound']!),
