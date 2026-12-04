@@ -81,6 +81,32 @@ jobs:
           )
           if "coreLibraryDesugaring(" not in gradle:
               gradle += chr(10) + 'dependencies {' + chr(10) + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + chr(10) + '}' + chr(10)
+          # Gson's generic TypeToken signature must survive R8. The local
+          # notifications plugin reads its scheduled-notification cache using
+          # TypeToken<ArrayList<NotificationDetails>>; stripping Signature
+          # causes "Missing type parameter" when cancelAll() is called.
+          release_marker = 'getByName("release") {'
+          release_at = gradle.find(release_marker)
+          if release_at < 0:
+              release_marker = "release {"
+              release_at = gradle.find(release_marker)
+          if release_at < 0:
+              raise RuntimeError("Could not locate Android release build type")
+          release_at += len(release_marker)
+          release_rules = """
+                  isMinifyEnabled = true
+                  proguardFiles(
+                      getDefaultProguardFile("proguard-android-optimize.txt"),
+                      "proguard-rules.pro"
+                  )
+          """
+          if "proguard-rules.pro" not in gradle:
+              gradle = gradle[:release_at] + release_rules + gradle[release_at:]
+          rules = Path("android/app/proguard-rules.pro")
+          rules.write_text("""-keepattributes Signature,InnerClasses,EnclosingMethod
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+""")
           g.write_text(gradle)
           PY
       - name: Bundle selectable Adhan recordings
