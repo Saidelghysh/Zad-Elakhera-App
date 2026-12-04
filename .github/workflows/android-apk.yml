@@ -104,6 +104,15 @@ jobs:
               target = Path("android/app/src/main/res/raw") / target_name
               target.write_bytes(data)
               print(f"Bundled {target_name}: {len(data)} bytes")
+          # Notification sound resources are referenced by name at runtime,
+          # so explicitly preserve them in release builds.
+          keep = Path("android/app/src/main/res/raw/keep.xml")
+          keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
+              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser" />""")
+          for target_name in recordings:
+              target = Path("android/app/src/main/res/raw") / target_name
+              if not target.is_file() or target.stat().st_size < 10000:
+                  raise RuntimeError(f"Missing Adhan resource before build: {target}")
           PY
       - name: Install dependencies
         run: flutter pub get
@@ -112,7 +121,24 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apk = Path("build/app/outputs/flutter-apk/app-release.apk")
+          required = {
+              "res/raw/adhan_abdulbasit.mp3",
+              "res/raw/adhan_mishary.mp3",
+              "res/raw/adhan_yasser.mp3",
+          }
+          with ZipFile(apk) as z:
+              entries = set(z.namelist())
+          missing = sorted(required - entries)
+          if missing:
+              raise SystemExit("APK is missing notification sounds: " + ", ".join(missing))
+          print("Verified all three Adhan MP3 resources are inside the APK.")
+          PY
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
