@@ -83,22 +83,27 @@ jobs:
               gradle += chr(10) + 'dependencies {' + chr(10) + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + chr(10) + '}' + chr(10)
           g.write_text(gradle)
           PY
-      - name: Bundle default Adhan recording
+      - name: Bundle selectable Adhan recordings
         run: |
           mkdir -p android/app/src/main/res/raw
           python3 - <<'PY'
           from pathlib import Path
           from urllib.parse import quote
           from urllib.request import urlopen
-          source = "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3"
-          url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source)
-          with urlopen(url, timeout=45) as response:
-              data = response.read()
-          if len(data) < 10000:
-              raise RuntimeError("Adhan audio download is incomplete")
-          target = Path("android/app/src/main/res/raw/adhan_abdulbasit.mp3")
-          target.write_bytes(data)
-          print(f"Bundled default Adhan recording: {len(data)} bytes")
+          recordings = {
+              "adhan_abdulbasit.mp3": "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3",
+              "adhan_mishary.mp3": "Mishary_Al_Afasy_-_HQ_(مشاري_العفاسي).mp3",
+              "adhan_yasser.mp3": "Yasser_Al-Dosari_-_Saudi_Arabia_(ياسر_الدوسري_-_المملكة_العربية_السعودية).mp3",
+          }
+          for target_name, source_name in recordings.items():
+              url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source_name)
+              with urlopen(url, timeout=60) as response:
+                  data = response.read()
+              if len(data) < 10000:
+                  raise RuntimeError(f"Adhan audio download is incomplete: {source_name}")
+              target = Path("android/app/src/main/res/raw") / target_name
+              target.write_bytes(data)
+              print(f"Bundled {target_name}: {len(data)} bytes")
           PY
       - name: Install dependencies
         run: flutter pub get
