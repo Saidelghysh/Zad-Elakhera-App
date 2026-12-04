@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -110,6 +110,56 @@ jobs:
           """)
           g.write_text(gradle)
           PY
+      - name: Configure stable Android signing key
+        id: signing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$RELEASES_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Stable signing or public-release credentials are missing; APK will be built for testing only and will not be published as an update."
+            exit 0
+          fi
+          if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::KEYSTORE_BASE64 is not valid base64; no public update will be published."
+            exit 0
+          fi
+          if ! keytool -list -keystore android/app/upload-keystore.jks -storepass "$KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            rm -f android/app/upload-keystore.jks
+            echo "::warning::The signing keystore could not be opened; no public update will be published."
+            exit 0
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          marker = "    buildTypes {"
+          if marker not in s:
+              raise RuntimeError("Could not locate Android buildTypes block")
+          signing = """    signingConfigs {
+              create("release") {
+                  keyAlias = System.getenv("KEY_ALIAS")
+                  keyPassword = System.getenv("KEY_PASSWORD")
+                  storeFile = file("upload-keystore.jks")
+                  storePassword = System.getenv("KEYSTORE_PASSWORD")
+              }
+          }
+          
+          """
+          if 'create("release")' not in s:
+              s = s.replace(marker, signing + marker, 1)
+          s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                        'signingConfig = signingConfigs.getByName("release")')
+          p.write_text(s)
+          PY
+          echo "configured=true" >> "$GITHUB_OUTPUT"
       - name: Bundle selectable Adhan recordings
         run: |
           mkdir -p android/app/src/main/res/raw
@@ -148,6 +198,10 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           flutter build apk --release
           apk="build/app/outputs/flutter-apk/app-release.apk"
@@ -169,17 +223,18 @@ jobs:
           if-no-files-found: error
 
       - name: Publish versioned GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.signing.outputs.configured == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           version="$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)"
           tag="v$version"
           apk="build/app/outputs/flutter-apk/app-release.apk"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" --clobber
+          target="Saidelghysh/Zad-Elakhera-Releases"
+          if gh release view "$tag" --repo "$target" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --repo "$target" --clobber
           else
-            gh release create "$tag" "$apk" \
+            gh release create "$tag" "$apk" --repo "$target" \
               --title "زاد الآخرة $tag" \
               --notes "إصدار رسمي من تطبيق زاد الآخرة. التحديث متاح من داخل التطبيق أو عبر صفحة الإصدارات."
           fi
