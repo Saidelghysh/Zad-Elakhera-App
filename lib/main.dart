@@ -183,7 +183,7 @@ class _HomeScreenState extends State<HomeScreen>{
   await SharePlus.instance.share(ShareParams(
    title:'زاد الآخرة',
    subject:'تطبيق زاد الآخرة — صدقة جارية',
-   text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق وآخر إصدار:\nhttps://github.com/Saidelghysh/Zad-Elakhera-App/releases/latest',
+   text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق وآخر إصدار:\nhttps://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest',
   ));
  }
  bool _isNewerVersion(String latest,String current){
@@ -847,7 +847,7 @@ class MiniPlayer extends StatelessWidget{
  }
  Future<void> _checkForUpdate() async {
   try{
-   final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-App/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:8));
+   final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:8));
    if(response.statusCode!=200)throw Exception('تعذر الوصول إلى صفحة الإصدارات');
    final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
    final latest=(release['tag_name']??'').toString();
