@@ -491,6 +491,12 @@ class _PrayerScreenState extends State<PrayerScreen>{
   setState(()=>changing=true);
   try{
    if(enable){
+    // Persist the visible selections before scheduling; otherwise the switch
+    // can silently schedule using stale/default preferences.
+    final prefs=await SharedPreferences.getInstance();
+    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
+    await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
+    await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
     final n=await PrayerAlerts.schedule(times);
     if(!mounted)return;
     setState(()=>alertsEnabled=true);
@@ -501,8 +507,9 @@ class _PrayerScreenState extends State<PrayerScreen>{
     setState(()=>alertsEnabled=false);
     setState(()=>status='تم إيقاف تنبيهات الأذان.');
    }
-  }catch(_){
-   if(mounted)setState(()=>status='لم يتم التفعيل. اسمح بإشعارات التطبيق والتنبيهات الدقيقة من إعدادات الهاتف ثم حاول مرة أخرى.');
+  }catch(e){
+   debugPrint('Prayer alert activation failed: $e');
+   if(mounted)setState(()=>status='تعذر التفعيل: '+e.toString()+' — راجع أذونات الإشعارات والتنبيهات الدقيقة في إعدادات الهاتف.');
   }finally{if(mounted)setState(()=>changing=false);}
  }
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
