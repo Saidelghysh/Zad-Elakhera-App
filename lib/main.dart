@@ -607,7 +607,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
    await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
    await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث $n تنبيهًا للأيام السبعة القادمة.');}
+   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث $n تنبيهًا للثلاثين يومًا القادمة.');}
    else if(mounted)setState(()=>status='تم حفظ إعدادات المؤذن والتنبيهات. فعّل المفتاح لتشغيلها.');
   }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات: $e');}
  }
@@ -666,7 +666,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     final n=await PrayerAlerts.schedule(times);
     if(!mounted)return;
     setState(()=>alertsEnabled=true);
-    setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الأيام السبعة القادمة.');
+    setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الثلاثين يومًا القادمة.');
    }else{
     await PrayerAlerts.disable();
     if(!mounted)return;
@@ -696,7 +696,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     activeThumbColor:gold,
     secondary:Icon(alertsEnabled?Icons.notifications_active_rounded:Icons.notifications_off_outlined,color:gold,size:27),
     title:Text(alertsEnabled?'الأذان والتنبيهات مفعّلة':'تفعيل الأذان والتنبيهات',style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),
-    subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الأيام السبعة القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الثلاثين يومًا القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
    )),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const SizedBox(height:18),const QiblaCard(),
@@ -794,7 +794,7 @@ class PrayerAlerts{
   ));
   final now=DateTime.now();
   var count=0;
-  for(var dayOffset=0;dayOffset<7;dayOffset++){
+  for(var dayOffset=0;dayOffset<30;dayOffset++){
    final day=DateTime(now.year,now.month,now.day).add(Duration(days:dayOffset));
    Map<String,dynamic> timings=todayTimes;
    if(dayOffset>0){
