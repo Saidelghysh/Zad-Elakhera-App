@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
@@ -183,7 +184,8 @@ class _HomeScreenState extends State<HomeScreen>{
    final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
    final latest=(release['tag_name']??'').toString();
    if(latest.isEmpty)throw Exception('لا يوجد إصدار منشور بعد');
-   if(!_isNewerVersion(latest,'2.3.0')){
+   final installed=await PackageInfo.fromPlatform();
+   if(!_isNewerVersion(latest,installed.version)){
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أنت تستخدم أحدث إصدار من زاد الآخرة.')));
     return;
    }
@@ -198,6 +200,23 @@ class _HomeScreenState extends State<HomeScreen>{
     actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),FilledButton.icon(onPressed:(){Navigator.pop(ctx);if(download.isNotEmpty)launchUrl(Uri.parse(download),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download),label:const Text('تنزيل التحديث'))],
    ));
   }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر التحقق من التحديث الآن. حاول عند توفر الإنترنت.')));}
+ }
+ void _showAbout(){
+  showAboutDialog(
+   context:context,
+   applicationName:'زاد الآخرة',
+   applicationVersion:'2.3.0',
+   applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
+   applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
+   children:const [
+    SizedBox(height:12),
+    Text('تطبيق إيماني يضم المصحف الشريف ومواقيت الصلاة والأذكار والمكتبة الصوتية.'),
+    SizedBox(height:12),
+    Text('إعداد وتطوير: Said Elghysh',style:TextStyle(fontWeight:FontWeight.bold)),
+    SizedBox(height:6),
+    Text('نسأل الله القبول والنفع والأجر لكل من ساهم في نشره.'),
+   ],
+  );
  }
  Future<Map<String,dynamic>> _loadPrayerTimes()=>PrayerTimeService.loadToday();
  DateTime _parse(String value,{DateTime? date}){
