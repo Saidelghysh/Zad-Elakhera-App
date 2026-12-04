@@ -401,13 +401,13 @@ class _MushafScreenState extends State<MushafScreen>{
    child:Row(
     mainAxisAlignment:MainAxisAlignment.center,
     children:[
-     IconButton(onPressed:page<604?()=>setPage(page+1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
+     IconButton(onPressed:page>1?()=>setPage(page-1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
      Container(
       padding:const EdgeInsets.symmetric(horizontal:20,vertical:7),
       decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),
       child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600)),
      ),
-     IconButton(onPressed:page>1?()=>setPage(page-1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_left_rounded,color:gold,size:28)),
+     IconButton(onPressed:page<604?()=>setPage(page+1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_left_rounded,color:gold,size:28)),
     ],
    ),
   ),
