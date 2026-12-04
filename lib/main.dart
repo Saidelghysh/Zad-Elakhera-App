@@ -20,9 +20,27 @@ const api='https://www.mp3quran.net/api/v3';
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
- await JustAudioBackground.init(androidNotificationChannelId:'com.saidelghysh.zad.audio',androidNotificationChannelName:'زاد الآخرة – المشغل الصوتي',androidNotificationOngoing:true);
- await PrayerAlerts.init();
+
+ // Initialize audio with a timeout so plugin startup cannot hold the splash screen.
+ try {
+  await JustAudioBackground.init(
+   androidNotificationChannelId:'com.saidelghysh.zad.audio',
+   androidNotificationChannelName:'زاد الآخرة – المشغل الصوتي',
+   androidNotificationOngoing:true,
+  ).timeout(const Duration(seconds:8));
+ } catch (e) {
+  debugPrint('Audio service initialization skipped: $e');
+ }
+
+ // Launch the UI even if an optional background service fails.
  runApp(const ZadApp());
+
+ // Initialize notifications after the app has started.
+ try {
+  await PrayerAlerts.init().timeout(const Duration(seconds:8));
+ } catch (e) {
+  debugPrint('Prayer notification initialization skipped: $e');
+ }
 }
 
 class ZadApp extends StatefulWidget {const ZadApp({super.key});@override State<ZadApp> createState()=>_ZadAppState();}
