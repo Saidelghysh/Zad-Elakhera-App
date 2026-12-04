@@ -20,6 +20,7 @@ dependencies:
   flutter_compass: ^0.8.1
   share_plus: ^13.3.1
   url_launcher: ^6.3.2
+  package_info_plus: ^8.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
