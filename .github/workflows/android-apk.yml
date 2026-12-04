@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -167,3 +167,19 @@ jobs:
           name: zad-elakhera-final-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Publish versioned GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)"
+          tag="v$version"
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" \
+              --title "زاد الآخرة $tag" \
+              --notes "إصدار رسمي من تطبيق زاد الآخرة. التحديث متاح من داخل التطبيق أو عبر صفحة الإصدارات."
+          fi
