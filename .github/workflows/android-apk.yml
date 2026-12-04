@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation]
   pull_request:
     branches: [main]
   workflow_dispatch:
