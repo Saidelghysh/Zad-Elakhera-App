@@ -212,7 +212,7 @@ class _MushafScreenState extends State<MushafScreen>{
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604));
+   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt());
   });
  }
 
@@ -282,7 +282,7 @@ class _MushafScreenState extends State<MushafScreen>{
       onPressed:(){
        final v=int.tryParse(c.text);
        if(v!=null&&v>=1&&v<=604){
-        setState(()=>page=v);
+        setState(()=>{page=v;revision++;});
         SharedPreferences.getInstance().then((p)=>p.setInt('last_mushaf_page',v));
        }
        Navigator.pop(ctx);
@@ -332,9 +332,9 @@ class _MushafScreenState extends State<MushafScreen>{
    child:Row(
     mainAxisAlignment:MainAxisAlignment.center,
     children:[
-     IconButton(onPressed:page>1?()=>setState(()=>page--):null,icon:const Icon(Icons.chevron_right,color:gold)),
+     IconButton(onPressed:page>1?()=>setState(()=>{page--;revision++;}):null,icon:const Icon(Icons.chevron_right,color:gold)),
      Text('— '+page.toString()+' —',style:const TextStyle(color:pale,fontSize:12)),
-     IconButton(onPressed:page<604?()=>setState(()=>page++):null,icon:const Icon(Icons.chevron_left,color:gold)),
+     IconButton(onPressed:page<604?()=>setState(()=>{page++;revision++;}):null,icon:const Icon(Icons.chevron_left,color:gold)),
     ],
    ),
   ),
