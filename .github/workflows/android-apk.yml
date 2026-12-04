@@ -103,10 +103,7 @@ jobs:
           if "proguard-rules.pro" not in gradle:
               gradle = gradle[:release_at] + release_rules + gradle[release_at:]
           rules = Path("android/app/proguard-rules.pro")
-          rules.write_text("""-keepattributes Signature,InnerClasses,EnclosingMethod
--keep class com.google.gson.reflect.TypeToken { *; }
--keep class * extends com.google.gson.reflect.TypeToken { *; }
-""")
+          rules.write_text("-keepattributes Signature,InnerClasses,EnclosingMethod\\n-keep class com.google.gson.reflect.TypeToken { *; }\\n-keep class * extends com.google.gson.reflect.TypeToken { *; }\\n")
           g.write_text(gradle)
           PY
       - name: Bundle selectable Adhan recordings
