@@ -381,18 +381,24 @@ class _MushafScreenState extends State<MushafScreen>{
       border:Border.all(color:const Color(0xFFB99A58).withValues(alpha:.65)),
      ),
      clipBehavior:Clip.antiAlias,
-     child:PageviewQuran(
-      key:ValueKey(revision),
-      initialPageNumber:page,
-      onPageChanged:(p){
-       setState(()=>page=p);
-       SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
-      },
-      theme:const QcfThemeData(
-       pageBackgroundColor:paper,
-       verseTextColor:Color(0xFF28251F),
+     child:LayoutBuilder(builder:(pageContext,constraints){
+     final media=MediaQuery.of(pageContext);
+     return MediaQuery(
+      data:media.copyWith(size:Size(constraints.maxWidth,constraints.maxHeight)),
+      child:PageviewQuran(
+       key:ValueKey(revision),
+       initialPageNumber:page,
+       onPageChanged:(p){
+        setState(()=>page=p);
+        SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
+       },
+       theme:const QcfThemeData(
+        pageBackgroundColor:paper,
+        verseTextColor:Color(0xFF28251F),
+       ),
       ),
-     ),
+     );
+    }),
     ),
    ),
   ),
@@ -555,8 +561,19 @@ class _PrayerScreenState extends State<PrayerScreen>{
    ),
    const SizedBox(height:12),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
+   const SizedBox(height:8),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار صوت الأذان'))),
   ]),
  );
+ Future<void> _testAdhan()async{
+  setState(()=>changing=true);
+  try{
+   await PrayerAlerts.testAdhan(selectedMuezzin);
+   if(mounted)setState(()=>status='تم إرسال إشعار اختبار. تحقق من صوت الإشعار وإعدادات صوت التطبيق في الهاتف.');
+  }catch(e){
+   if(mounted)setState(()=>status='فشل اختبار صوت الأذان: $e');
+  }finally{if(mounted)setState(()=>changing=false);}
+ }
  Future<Map<String,dynamic>> loadTimes()async{final r=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');return Map<String,dynamic>.from(jsonDecode(r.body)['data']['timings']);}
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
  Future<void> _toggleAlerts(Map<String,dynamic> times,bool enable)async{
@@ -639,6 +656,21 @@ class PrayerAlerts{
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
  }
+ static Future<void> testAdhan(String selected)async{
+  await init();
+  final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
+  final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final granted=await android?.requestNotificationsPermission();
+  if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
+  final details=NotificationDetails(android:AndroidNotificationDetails(
+   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   channelDescription:'اختبار صوت الأذان المختار',
+   importance:Importance.max,priority:Priority.max,playSound:true,
+   sound:RawResourceAndroidNotificationSound(chosen['sound']!),
+   enableVibration:true,
+  ));
+  await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
+ }
  static Future<int> schedule(Map<String,dynamic> todayTimes)async{
   await init();
   final prefs=await SharedPreferences.getInstance();
@@ -650,12 +682,15 @@ class PrayerAlerts{
   final notificationsGranted=await android?.requestNotificationsPermission();
   if(notificationsGranted==false)throw StateError('Notification permission denied');
   final exactGranted=await android?.requestExactAlarmsPermission();
-  if(exactGranted==false)throw StateError('Exact alarm permission denied');
+  // Keep alerts schedulable if Android denies exact-alarm access.
+  final scheduleMode=exactGranted==false
+      ?AndroidScheduleMode.inexactAllowWhileIdle
+      :AndroidScheduleMode.exactAllowWhileIdle;
   await plugin.cancelAll();
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v3','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:RawResourceAndroidNotificationSound(chosen['sound']!),
@@ -694,7 +729,7 @@ class PrayerAlerts{
       await plugin.zonedSchedule(1000+dayOffset*10+i,'اقترب موعد صلاة '+names[i],
        'متبقي '+preMinutes.toString()+' دقيقة على الصلاة. استعد للصلاة.',
        tz.TZDateTime.from(preTime,tz.local),preDetails,
-       androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,
+       androidScheduleMode:scheduleMode,
        uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
       count++;
      }
@@ -702,7 +737,7 @@ class PrayerAlerts{
     await plugin.zonedSchedule(2000+dayOffset*10+i,'حان الآن وقت صلاة '+names[i],
      'زاد الآخرة — حي على الصلاة · المؤذن: '+chosen['name']!,
      tz.TZDateTime.from(scheduled,tz.local),adhanDetails,
-     androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,
+     androidScheduleMode:scheduleMode,
      uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
     count++;
     if(iqamaMinutes>0){
@@ -710,7 +745,7 @@ class PrayerAlerts{
      await plugin.zonedSchedule(3000+dayOffset*10+i,'تذكير بإقامة صلاة '+names[i],
       'مرّ '+iqamaMinutes.toString()+' دقيقة على الأذان. حان وقت الاستعداد للإقامة.',
       tz.TZDateTime.from(iqamaTime,tz.local),iqamaDetails,
-      androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode:scheduleMode,
       uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
      count++;
     }
