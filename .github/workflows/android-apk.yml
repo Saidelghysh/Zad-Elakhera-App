@@ -123,22 +123,17 @@ jobs:
       - name: Build release APK
         run: |
           flutter build apk --release
-          python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          apk = Path("build/app/outputs/flutter-apk/app-release.apk")
-          required = {
-              "res/raw/adhan_abdulbasit.mp3",
-              "res/raw/adhan_mishary.mp3",
-              "res/raw/adhan_yasser.mp3",
-          }
-          with ZipFile(apk) as z:
-              entries = set(z.namelist())
-          missing = sorted(required - entries)
-          if missing:
-              raise SystemExit("APK is missing notification sounds: " + ", ".join(missing))
-          print("Verified all three Adhan MP3 resources are inside the APK.")
-          PY
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$aapt"
+          "$aapt" dump resources "$apk" > /tmp/apk-resources.txt
+          for name in adhan_abdulbasit adhan_mishary adhan_yasser; do
+            if ! grep -Fq ":raw/$name" /tmp/apk-resources.txt; then
+              echo "APK is missing Android raw resource: $name"
+              exit 1
+            fi
+            echo "Verified Android raw resource: $name"
+          done
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
