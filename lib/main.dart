@@ -681,11 +681,19 @@ class PrayerAlerts{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final notificationsGranted=await android?.requestNotificationsPermission();
   if(notificationsGranted==false)throw StateError('Notification permission denied');
-  final exactGranted=await android?.requestExactAlarmsPermission();
-  // Keep alerts schedulable if Android denies exact-alarm access.
-  final scheduleMode=exactGranted==false
-      ?AndroidScheduleMode.inexactAllowWhileIdle
-      :AndroidScheduleMode.exactAllowWhileIdle;
+  // Android may return null while the exact-alarm settings screen is opening
+  // or on devices where the permission is unavailable. Never interpret null
+  // as permission granted: verify the actual capability after requesting it.
+  var exactGranted=await android?.canScheduleExactNotifications();
+  if(exactGranted!=true){
+   await android?.requestExactAlarmsPermission();
+   exactGranted=await android?.canScheduleExactNotifications();
+  }
+  // Notifications must still be scheduled when exact-alarm access is denied.
+  // Inexact alarms may be delayed by Android, but must not make activation fail.
+  final scheduleMode=exactGranted==true
+      ?AndroidScheduleMode.exactAllowWhileIdle
+      :AndroidScheduleMode.inexactAllowWhileIdle;
   await plugin.cancelAll();
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
