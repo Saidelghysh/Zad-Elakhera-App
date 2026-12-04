@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
-import 'package:audio_service/audio_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qcf_quran/qcf_quran.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -33,20 +31,16 @@ class _ZadAppState extends State<ZadApp>{
  int tab=0;String title='';bool radio=false;
  @override void initState(){super.initState();audioReady=_initializeAudio();}
  Future<void> _initializeAudio() async {
-  try {
-   await JustAudioBackground.init(
-    androidNotificationChannelId:'com.saidelghysh.zad.audio',
-    androidNotificationChannelName:'زاد الآخرة – المشغل الصوتي',
-    androidNotificationOngoing:true,
-   ).timeout(const Duration(seconds:20));
-  } catch(e) {
-   debugPrint('Background audio service unavailable; using foreground player: $e');
-  }
+  // Create the player immediately; do not block playback on the optional
+  // background-media service starting successfully.
   player=AudioPlayer();
+  player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
+   debugPrint('Audio stream error: $e');
+  });
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
- @override void dispose(){audioReady.then((_)=>player.dispose());super.dispose();}
+ @override void dispose(){if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
   try {
    final response=await http.get(Uri.parse(api+'/radios?language=ar')).timeout(const Duration(seconds:20));
@@ -67,11 +61,12 @@ class _ZadAppState extends State<ZadApp>{
    await player.setVolume(1.0);
    radio=isRadio;title=name;
    if(mounted)setState((){});
-   await player.setAudioSource(AudioSource.uri(Uri.parse(url),tag:MediaItem(id:url,title:name,album:album,artist:'زاد الآخرة')));
+   // setUrl is the simplest ExoPlayer path for both MP3 files and live streams.
+   await player.setUrl(url,headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.2'});
    await player.play();
-  }catch(e){
-   debugPrint('Audio playback failed for $url: $e');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت: $e')));
+  }catch(e,st){
+   debugPrint('Audio playback failed for $url: $e\n$st');
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
  }
  @override Widget build(BuildContext context){
@@ -204,39 +199,145 @@ class HomeTile extends StatelessWidget{
  @override Widget build(BuildContext context)=>Material(color:ink2,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:featured?gold.withValues(alpha:.7):Colors.white.withValues(alpha:.08)),gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:featured?[const Color(0xFF263F50),ink2]:[const Color(0xFF142A3E),ink2])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.12),border:Border.all(color:gold.withValues(alpha:.4))),child:Icon(icon,color:gold,size:24)),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:10))])]))));
 }
 
-class MushafScreen extends StatefulWidget{const MushafScreen({super.key});@override State<MushafScreen> createState()=>_MushafScreenState();}
+class MushafScreen extends StatefulWidget{
+ const MushafScreen({super.key});
+ @override State<MushafScreen> createState()=>_MushafScreenState();
+}
 class _MushafScreenState extends State<MushafScreen>{
- int page=1; int revision=0; Future<List<dynamic>>? surahs; Map<String,dynamic>? selectedSurah; bool fullSurahMode=false;
- @override void initState(){super.initState(); surahs=loadSurahs(); SharedPreferences.getInstance().then((p){if(mounted)setState(()=>page=p.getInt('last_mushaf_page')??1);});}
- Future<List<dynamic>> loadSurahs() async { final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20)); if(r.statusCode!=200) throw Exception('تعذر تحميل فهرس السور'); return (jsonDecode(r.body)['data'] as List); }
- Future<void> openSurah(int number) async { try { final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah/'+number.toString()+'/quran-uthmani')).timeout(const Duration(seconds:20)); if(r.statusCode!=200) throw Exception(); final data=Map<String,dynamic>.from(jsonDecode(r.body)['data'] as Map); final ayahs=data['ayahs'] as List; final p=ayahs.first['page'] as int; if(mounted){setState((){page=p;revision++;selectedSurah=data;fullSurahMode=true;}); final prefs=await SharedPreferences.getInstance(); await prefs.setInt('last_mushaf_page',p);} } catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تحميل السورة كاملة. تحقق من الإنترنت.')));} }
- void showIndex(){ showModalBottomSheet(context:context,isScrollControlled:true,backgroundColor:ink2,builder:(ctx)=>SizedBox(height:MediaQuery.of(ctx).size.height*.82,child:Column(children:[const Padding(padding:EdgeInsets.all(16),child:Text('فهرس سور القرآن الكريم',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))),Expanded(child:FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));if(s.hasError)return const Center(child:Text('تعذر تحميل السور'));return ListView.separated(itemCount:s.data!.length,separatorBuilder:(_,__)=>const Divider(height:1,color:ink3),itemBuilder:(c,i){final x=s.data![i] as Map;return ListTile(leading:CircleAvatar(backgroundColor:ink3,child:Text(x['number'].toString(),style:const TextStyle(color:gold,fontSize:12))),title:Text(x['name'].toString(),style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),subtitle:Text(x['englishName'].toString()+' · '+x['numberOfAyahs'].toString()+' آية',style:const TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);openSurah(x['number'] as int);});});}))]))); }
- void jump(){final c=TextEditingController(text:page.toString());showDialog(context:context,builder:(ctx)=>AlertDialog(backgroundColor:ink2,title:const Text('الانتقال إلى صفحة'),content:TextField(controller:c,keyboardType:TextInputType.number,decoration:const InputDecoration(hintText:'من 1 إلى 604')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إلغاء')),FilledButton(onPressed:(){final v=int.tryParse(c.text);if(v!=null&&v>=1&&v<=604){setState(() { page=v; revision++; });SharedPreferences.getInstance().then((p)=>p.setInt('last_mushaf_page',v));}Navigator.pop(ctx);},child:const Text('انتقال'))]));}
- String _arabicDigits(int value)=>value.toString().replaceAllMapped(RegExp(r'\d'),(m)=>'٠١٢٣٤٥٦٧٨٩'[int.parse(m.group(0)!)]);
- Widget _fullSurahView(){
-  final data=selectedSurah!;
-  final ayahs=data['ayahs'] as List;
-  final spans=<InlineSpan>[];
-  for(final raw in ayahs){
-   final a=Map<String,dynamic>.from(raw as Map);
-   spans.add(TextSpan(text:a['text'].toString()+' ',style:const TextStyle(color:Color(0xFF28251F),fontSize:23,height:2.05)));
-   spans.add(TextSpan(text:'﴿${_arabicDigits(int.parse(a['numberInSurah'].toString()))}﴾ ',style:const TextStyle(color:Color(0xFF9B7838),fontSize:18,fontWeight:FontWeight.bold)));
-  }
-  return Container(color:paper,child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(22,24,22,36),child:Column(children:[
-   Text(data['name'].toString(),style:const TextStyle(color:Color(0xFF755A2B),fontSize:25,fontWeight:FontWeight.bold)),
-   const SizedBox(height:5),
-   Text((data['numberOfAyahs']??ayahs.length).toString()+' آية',style:const TextStyle(color:Color(0xFF8A806E),fontSize:12)),
-   const SizedBox(height:18),
-   if(data['number']!=1&&data['number']!=9)const Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',style:TextStyle(color:Color(0xFF755A2B),fontSize:21,height:2)),
-   const SizedBox(height:10),
-   RichText(textDirection:TextDirection.rtl,textAlign:TextAlign.justify,text:TextSpan(children:spans)),
-  ])));
+ int page=1;
+ int revision=0;
+ Future<List<dynamic>>? surahs;
+
+ @override void initState(){
+  super.initState();
+  surahs=loadSurahs();
+  SharedPreferences.getInstance().then((p){
+   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604));
+  });
+ }
+
+ Future<List<dynamic>> loadSurahs() async {
+  final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
+  if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
+  return (jsonDecode(r.body)['data'] as List);
+ }
+
+ Future<void> openSurah(int number) async {
+  final targetPage=getPageNumber(number,1);
+  setState((){page=targetPage;revision++;});
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setInt('last_mushaf_page',targetPage);
+ }
+
+ void showIndex(){
+  showModalBottomSheet(
+   context:context,
+   isScrollControlled:true,
+   backgroundColor:ink2,
+   builder:(ctx)=>SizedBox(
+    height:MediaQuery.of(ctx).size.height*.82,
+    child:Column(children:[
+     const Padding(
+      padding:EdgeInsets.all(16),
+      child:Text('فهرس سور القرآن الكريم',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),
+     ),
+     Expanded(
+      child:FutureBuilder<List<dynamic>>(
+       future:surahs,
+       builder:(c,s){
+        if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+        if(s.hasError)return const Center(child:Text('تعذر تحميل السور'));
+        return ListView.separated(
+         itemCount:s.data!.length,
+         separatorBuilder:(_,__)=>const Divider(height:1,color:ink3),
+         itemBuilder:(c,i){
+          final x=s.data![i] as Map;
+          return ListTile(
+           leading:CircleAvatar(backgroundColor:ink3,child:Text(x['number'].toString(),style:const TextStyle(color:gold,fontSize:12))),
+           title:Text(x['name'].toString(),style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),
+           subtitle:Text(x['englishName'].toString()+' · '+x['numberOfAyahs'].toString()+' آية',style:const TextStyle(color:Colors.white54,fontSize:11)),
+           onTap:(){Navigator.pop(ctx);openSurah(x['number'] as int);},
+          );
+         },
+        );
+       },
+      ),
+     ),
+    ]),
+   ),
+  );
+ }
+
+ void jump(){
+  final c=TextEditingController(text:page.toString());
+  showDialog(
+   context:context,
+   builder:(ctx)=>AlertDialog(
+    backgroundColor:ink2,
+    title:const Text('الانتقال إلى صفحة'),
+    content:TextField(controller:c,keyboardType:TextInputType.number,decoration:const InputDecoration(hintText:'من 1 إلى 604')),
+    actions:[
+     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إلغاء')),
+     FilledButton(
+      onPressed:(){
+       final v=int.tryParse(c.text);
+       if(v!=null&&v>=1&&v<=604){
+        setState(()=>page=v);
+        SharedPreferences.getInstance().then((p)=>p.setInt('last_mushaf_page',v));
+       }
+       Navigator.pop(ctx);
+      },
+      child:const Text('انتقال'),
+     ),
+    ],
+   ),
+  );
  }
 
  @override Widget build(BuildContext context)=>Column(children:[
-  Padding(padding:const EdgeInsets.fromLTRB(18,10,18,10),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),Text(fullSurahMode&&selectedSurah!=null?'السورة كاملة · قراءة متصلة':'مصحف المدينة المنورة · 604 صفحات',style:const TextStyle(color:Colors.white54,fontSize:11))])),IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),IconButton(onPressed:jump,tooltip:'اذهب إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),IconButton(onPressed:selectedSurah==null?null:()=>setState(()=>fullSurahMode=!fullSurahMode),tooltip:fullSurahMode?'عرض صفحات المصحف':'عرض السورة كاملة',icon:Icon(fullSurahMode?Icons.menu_book:Icons.article_outlined,color:gold)),Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),child:Text('صفحة '+page.toString()+' / 604',style:const TextStyle(color:pale,fontSize:12)))])),
-  Expanded(child:fullSurahMode&&selectedSurah!=null?_fullSurahView():Container(margin:const EdgeInsets.fromLTRB(10,0,10,8),decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(16),border:Border.all(color:gold,width:1.2),boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.25),blurRadius:18)]),clipBehavior:Clip.antiAlias,child:PageviewQuran(key:ValueKey(revision),initialPageNumber:page,sp:1.08,h:1.05,physics:const PageScrollPhysics(),onPageChanged:(p){setState(()=>page=p);SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));},theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F))))),
-  if(!fullSurahMode)Padding(padding:const EdgeInsets.only(bottom:4),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:page>1?()=>setState(() { page--; revision++; }):null,icon:const Icon(Icons.chevron_right,color:gold)),Text('— '+page.toString()+' —',style:const TextStyle(color:pale,fontSize:12)),IconButton(onPressed:page<604?()=>setState(() { page++; revision++; }):null,icon:const Icon(Icons.chevron_left,color:gold))]))
+  Padding(
+   padding:const EdgeInsets.fromLTRB(18,10,18,10),
+   child:Row(children:[
+    const Expanded(
+     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),
+      Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white54,fontSize:11)),
+     ]),
+    ),
+    IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
+    IconButton(onPressed:jump,tooltip:'اذهب إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
+    Container(
+     padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+     decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),
+     child:Text('صفحة '+page.toString()+' / 604',style:const TextStyle(color:pale,fontSize:12)),
+    ),
+   ]),
+  ),
+  Expanded(
+   child:PageviewQuran(
+    key:ValueKey(revision),
+    initialPageNumber:page,
+    onPageChanged:(p){
+     setState(()=>page=p);
+     SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
+    },
+    theme:const QcfThemeData(
+     pageBackgroundColor:paper,
+     verseTextColor:Color(0xFF28251F),
+    ),
+   ),
+  ),
+  Padding(
+   padding:const EdgeInsets.only(bottom:4),
+   child:Row(
+    mainAxisAlignment:MainAxisAlignment.center,
+    children:[
+     IconButton(onPressed:page>1?()=>setState(()=>page--):null,icon:const Icon(Icons.chevron_right,color:gold)),
+     Text('— '+page.toString()+' —',style:const TextStyle(color:pale,fontSize:12)),
+     IconButton(onPressed:page<604?()=>setState(()=>page++):null,icon:const Icon(Icons.chevron_left,color:gold)),
+    ],
+   ),
+  ),
  ]);
 }
 
