@@ -120,6 +120,7 @@ class PrayerTimeService{
  static double longitude=fallbackLongitude;
  static String locationLabel='قطر (موقع افتراضي)';
  static bool usingDeviceLocation=false;
+ static bool _checkedLocationThisSession=false;
  static String _dateKey(DateTime d)=>'prayer_times_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
  static String _format(DateTime value){
   final local=value.toLocal();
@@ -134,7 +135,7 @@ class PrayerTimeService{
  }
  static Future<void> ensureLocation({bool force=false})async{
   await _loadSavedLocation();
-  if(!force && usingDeviceLocation)return;
+  if(!force && _checkedLocationThisSession)return;
   try{
    if(!await Geolocator.isLocationServiceEnabled())return;
    var permission=await Geolocator.checkPermission();
@@ -162,6 +163,8 @@ class PrayerTimeService{
    await prefs.setBool('prayer_device_location',true);
   }catch(e){
    debugPrint('Location lookup failed; using saved coordinates: $e');
+  }finally{
+   _checkedLocationThisSession=true;
   }
  }
  static Map<String,dynamic> calculate(DateTime date){
