@@ -165,131 +165,19 @@ jobs:
             echo "::warning::The signing keystore could not be opened; no public update will be published."
             exit 0
           fi
-          # List certificates without -keypass (certificate inspection only needs storepass).
+          # Never publish an update unless its signing certificate matches the
+          # certificate of the currently distributed 2.3.0 APK.
           expected_fingerprint="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
-          listing="$(keytool -list -v -keystore android/app/upload-keystore.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null)"
-          matched_alias="$(echo "$listing" | awk -v expected="$expected_fingerprint" -F': ' '
-            /Alias name:/ { alias=$2 }
-            /Entry type:/ { entry=$2 }
-            /SHA256:/ { fp=$2; gsub(":", "", fp); if (toupper(fp)==expected && entry=="PrivateKeyEntry") { print alias; exit } }
-          ')"
-          if [ -z "$matched_alias" ]; then
+          actual_fingerprint="$(keytool -list -v -keystore android/app/upload-keystore.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
+          if [ "$actual_fingerprint" != "$expected_fingerprint" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             rm -f android/app/upload-keystore.jks
-            echo "::warning::No private-key entry in the configured keystore matches the installed 2.3.0 certificate."
+            echo "::warning::Signing certificate fingerprint does not match the installed 2.3.0 APK. Publishing is blocked to prevent update rejection."
             echo "Expected SHA-256: $expected_fingerprint"
-            echo "Certificates in keystore (SHA-256):"
-            echo "$listing" | awk -F': ' '/SHA256:/{print $2}'
+            echo "Actual SHA-256:   ${actual_fingerprint:-unavailable}"
             exit 0
           fi
-          echo "KEY_ALIAS=$matched_alias" >> "$GITHUB_ENV"
-          echo "Verified matching certificate and selected its key alias."
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("android/app/build.gradle.kts")
-          s = p.read_text()
-          marker = "    buildTypes {"
-          if marker not in s:
-              raise RuntimeError("Could not locate Android buildTypes block")
-          signing = """    signingConfigs {
-              create("release") {
-                  keyAlias = System.getenv("KEY_ALIAS")
-                  keyPassword = System.getenv("KEY_PASSWORD")
-                  storeFile = file("upload-keystore.jks")
-                  storePassword = System.getenv("KEYSTORE_PASSWORD")
-              }
-          }
-          
-          """
-          if 'create("release")' not in s:
-              s = s.replace(marker, signing + marker, 1)
-          s = s.replace('signingConfig = signingConfigs.getByName("debug")',
-                        'signingConfig = signingConfigs.getByName("release")')
-          p.write_text(s)
-          PY
-          echo "configured=true" >> "$GITHUB_OUTPUT"
-      - name: Bundle selectable Adhan recordings
-        run: |
-          mkdir -p android/app/src/main/res/raw
-          python3 - <<'PY'
-          from pathlib import Path
-          from urllib.parse import quote
-          from urllib.request import urlopen
-          recordings = {
-              "adhan_abdulbasit.mp3": "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3",
-              "adhan_mishary.mp3": "Mishary_Al_Afasy_-_HQ_(مشاري_العفاسي).mp3",
-              "adhan_yasser.mp3": "Yasser_Al-Dosari_-_Saudi_Arabia_(ياسر_الدوسري_-_المملكة_العربية_السعودية).mp3",
-          }
-          for target_name, source_name in recordings.items():
-              url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source_name)
-              with urlopen(url, timeout=60) as response:
-                  data = response.read()
-              if len(data) < 10000:
-                  raise RuntimeError(f"Adhan audio download is incomplete: {source_name}")
-              target = Path("android/app/src/main/res/raw") / target_name
-              target.write_bytes(data)
-              print(f"Bundled {target_name}: {len(data)} bytes")
-          # Notification sound resources are referenced by name at runtime,
-          # so explicitly preserve them in release builds.
-          keep = Path("android/app/src/main/res/raw/keep.xml")
-          keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser" />""")
-          for target_name in recordings:
-              target = Path("android/app/src/main/res/raw") / target_name
-              if not target.is_file() or target.stat().st_size < 10000:
-                  raise RuntimeError(f"Missing Adhan resource before build: {target}")
-          PY
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-      - name: Run tests
-        run: flutter test
-      - name: Build release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          flutter build apk --release
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          test -n "$aapt"
-          "$aapt" dump resources "$apk" > /tmp/apk-resources.txt
-          for name in adhan_abdulbasit adhan_mishary adhan_yasser; do
-            if ! grep -Fq ":raw/$name" /tmp/apk-resources.txt; then
-              echo "APK is missing Android raw resource: $name"
-              exit 1
-            fi
-            echo "Verified Android raw resource: $name"
-          done
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zad-elakhera-final-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-
-      - name: Publish versioned GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.signing.outputs.configured == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: |
-          version="$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)"
-          tag="v$version"
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          target="Saidelghysh/Zad-Elakhera-Releases"
-          if gh release view "$tag" --repo "$target" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" --repo "$target" --clobber
-          else
-            gh release create "$tag" "$apk" --repo "$target" \
-              --title "زاد الآخرة $tag" \
-              --notes "إصدار رسمي من تطبيق زاد الآخرة. التحديث متاح من داخل التطبيق أو عبر صفحة الإصدارات."
-          fi
- "$GITHUB_OUTPUT"; then
-            rm -f android/app/upload-keystore.jks
-            exit 0
-          fi
+          echo "Verified signing certificate matches the currently distributed APK."
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/build.gradle.kts")
