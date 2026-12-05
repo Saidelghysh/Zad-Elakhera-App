@@ -165,51 +165,46 @@ jobs:
             echo "::warning::The signing keystore could not be opened; no public update will be published."
             exit 0
           fi
-          # Verify every certificate entry without requiring the private-key password.
-          # This avoids the previous false "unavailable" result caused by passing -keypass
-          # to a certificate-listing command. Select the entry matching the installed APK.
-          expected_fingerprint="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          # Inspect all entries using the keystore password only. Certificate listing
+          # does not require the private-key password; match the installed APK cert
+          # and select its alias automatically to avoid a stale/mistyped alias secret.
           python3 - <<'PY'
           import os, re, subprocess, sys
-          cmd = [
-              "keytool", "-list", "-v",
-              "-keystore", "android/app/upload-keystore.jks",
-              "-storepass", os.environ["KEYSTORE_PASSWORD"],
-          ]
+          cmd = ["keytool", "-list", "-v", "-keystore", "android/app/upload-keystore.jks", "-storepass", os.environ["KEYSTORE_PASSWORD"]]
           result = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+          output_path = os.environ["GITHUB_OUTPUT"]
           if result.returncode:
-              print("Keystore certificate listing failed (details suppressed).")
-              print("configured=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
-              sys.exit(0)
-          entries = re.split(r"(?=Alias name: )", result.stdout)
+              print("Keystore certificate listing failed; diagnostic details suppressed.")
+              with open(output_path, "a") as out: out.write("configured=false" + chr(10))
+              sys.exit(2)
           expected = "CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
-          matches = []
-          fingerprints = []
+          entries = re.split(r"(?=Alias name: )", result.stdout)
+          matches, fingerprints = [], []
           for entry in entries:
-              alias_match = re.search(r"Alias name: (.+)", entry)
-              fp_match = re.search(r"SHA256: ([0-9A-Fa-f:]+)", entry)
-              type_match = re.search(r"Entry type: (.+)", entry)
-              if not (alias_match and fp_match):
-                  continue
-              fp = fp_match.group(1).replace(":", "").upper()
-              entry_type = type_match.group(1).strip() if type_match else "unknown"
+              am = re.search(r"Alias name: (.+)", entry)
+              fm = re.search(r"SHA256: ([0-9A-Fa-f:]+)", entry)
+              tm = re.search(r"Entry type: (.+)", entry)
+              if not (am and fm): continue
+              fp = fm.group(1).replace(":", "").upper()
               fingerprints.append(fp)
-              if fp == expected and entry_type.lower() == "privatekeyentry":
-                  matches.append(alias_match.group(1).strip())
+              if fp == expected and tm and tm.group(1).strip().lower() == "privatekeyentry":
+                  matches.append(am.group(1).strip())
           if not matches:
               print("No private-key entry matches the installed 2.3.0 certificate.")
               print("Certificates found (SHA-256): " + (", ".join(fingerprints) if fingerprints else "none"))
-              print("configured=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
-              sys.exit(0)
+              with open(output_path, "a") as out: out.write("configured=false" + chr(10))
+              sys.exit(2)
           alias = matches[0]
           with open(os.environ["GITHUB_ENV"], "a") as env:
-              env.write("KEY_ALIAS<<KEY_ALIAS_EOF\\n" + alias + "\\nKEY_ALIAS_EOF\\n")
-          print("Verified: matching installed-app certificate found in a private-key entry.")
-          print("Using the matching key alias for the release build.")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("configured=true\\n")
+              env.write("KEY_ALIAS<<KEY_ALIAS_EOF" + chr(10) + alias + chr(10) + "KEY_ALIAS_EOF" + chr(10))
+          with open(output_path, "a") as out: out.write("configured=true" + chr(10))
+          print("Verified: the installed-app certificate exists in a private-key entry.")
+          print("Selected the matching key alias automatically.")
           PY
-          if ! grep -q '^configured=true
+          if [ "$?" -ne 0 ]; then
+            rm -f android/app/upload-keystore.jks
+            exit 0
+          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/build.gradle.kts")
