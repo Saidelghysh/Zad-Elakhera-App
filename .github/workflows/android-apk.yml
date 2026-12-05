@@ -136,6 +136,19 @@ jobs:
             echo "::warning::The signing keystore could not be opened; no public update will be published."
             exit 0
           fi
+          # Never publish an update unless its signing certificate matches the
+          # certificate of the currently distributed 2.3.0 APK.
+          expected_fingerprint="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          actual_fingerprint="$(keytool -list -v -keystore android/app/upload-keystore.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" | awk -F': ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
+          if [ "$actual_fingerprint" != "$expected_fingerprint" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            rm -f android/app/upload-keystore.jks
+            echo "::warning::Signing certificate fingerprint does not match the installed 2.3.0 APK. Publishing is blocked to prevent update rejection."
+            echo "Expected SHA-256: $expected_fingerprint"
+            echo "Actual SHA-256:   ${actual_fingerprint:-unavailable}"
+            exit 0
+          fi
+          echo "Verified signing certificate matches the currently distributed APK."
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/build.gradle.kts")
