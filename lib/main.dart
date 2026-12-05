@@ -15,6 +15,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 
 const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
@@ -112,46 +114,100 @@ class _ZadAppState extends State<ZadApp>{
 }
 
 class PrayerTimeService{
- static const double latitude=25.2919;
- static const double longitude=51.4244;
- static String _dateKey(DateTime d)=>'prayer_times_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+ static const double fallbackLatitude=25.2919;
+ static const double fallbackLongitude=51.4244;
+ static double latitude=fallbackLatitude;
+ static double longitude=fallbackLongitude;
+ static String locationLabel='قطر (موقع افتراضي)';
+ static bool usingDeviceLocation=false;
+ static String _dateKey(DateTime d)=>'prayer_times_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
  static String _format(DateTime value){
   final local=value.toLocal();
   return local.hour.toString().padLeft(2,'0')+':'+local.minute.toString().padLeft(2,'0');
  }
+ static Future<void> _loadSavedLocation()async{
+  final prefs=await SharedPreferences.getInstance();
+  latitude=prefs.getDouble('prayer_latitude')??fallbackLatitude;
+  longitude=prefs.getDouble('prayer_longitude')??fallbackLongitude;
+  locationLabel=prefs.getString('prayer_location_label')??'قطر (موقع افتراضي)';
+  usingDeviceLocation=prefs.getBool('prayer_device_location')??false;
+ }
+ static Future<void> ensureLocation({bool force=false})async{
+  await _loadSavedLocation();
+  if(!force && usingDeviceLocation)return;
+  try{
+   if(!await Geolocator.isLocationServiceEnabled())return;
+   var permission=await Geolocator.checkPermission();
+   if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+   if(permission==LocationPermission.denied || permission==LocationPermission.deniedForever || permission==LocationPermission.unableToDetermine)return;
+   final position=await Geolocator.getCurrentPosition(
+    locationSettings:const LocationSettings(accuracy:LocationAccuracy.medium,timeLimit:Duration(seconds:12)),
+   );
+   latitude=position.latitude;
+   longitude=position.longitude;
+   usingDeviceLocation=true;
+   if(latitude>=24.4 && latitude<=26.3 && longitude>=50.5 && longitude<=51.8){
+    locationLabel='قطر · موقعك الحالي';
+   }else if(latitude>=22.0 && latitude<=32.0 && longitude>=24.0 && longitude<=37.0){
+    locationLabel='مصر · موقعك الحالي';
+   }else if(latitude>=16.0 && latitude<=33.0 && longitude>=34.0 && longitude<=56.0){
+    locationLabel='السعودية/الخليج · موقعك الحالي';
+   }else{
+    locationLabel='موقعك الحالي';
+   }
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setDouble('prayer_latitude',latitude);
+   await prefs.setDouble('prayer_longitude',longitude);
+   await prefs.setString('prayer_location_label',locationLabel);
+   await prefs.setBool('prayer_device_location',true);
+  }catch(e){
+   debugPrint('Location lookup failed; using saved coordinates: $e');
+  }
+ }
  static Map<String,dynamic> calculate(DateTime date){
-  final parameters=CalculationMethodParameters.qatar();
-  final times=PrayerTimes(coordinates:const Coordinates(latitude,longitude),date:DateTime(date.year,date.month,date.day),calculationParameters:parameters);
+  final parameters=(latitude>=24.4 && latitude<=26.3 && longitude>=50.5 && longitude<=51.8)
+      ?CalculationMethodParameters.qatar()
+      :(latitude>=22.0 && latitude<=32.0 && longitude>=24.0 && longitude<=37.0)
+       ?CalculationMethodParameters.egyptian()
+       :(latitude>=16.0 && latitude<=33.0 && longitude>=34.0 && longitude<=56.0)
+        ?CalculationMethodParameters.ummAlQura()
+        :CalculationMethodParameters.muslimWorldLeague();
+  final times=PrayerTimes(
+   coordinates:Coordinates(latitude,longitude),
+   date:DateTime(date.year,date.month,date.day),
+   calculationParameters:parameters,
+  );
   return {'Fajr':_format(times.fajr),'Sunrise':_format(times.sunrise),'Dhuhr':_format(times.dhuhr),'Asr':_format(times.asr),'Maghrib':_format(times.maghrib),'Isha':_format(times.isha)};
  }
  static Future<Map<String,dynamic>> loadToday()async{
+  await ensureLocation();
   final today=DateTime.now();
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(today));
-  unawaited(_refresh(today));
   if(cached!=null){try{return Map<String,dynamic>.from(jsonDecode(cached) as Map);}catch(_){}}
-  return calculate(today);
+  final timings=calculate(today);
+  await prefs.setString(_dateKey(today),jsonEncode(timings));
+  return timings;
  }
  static Future<Map<String,dynamic>> forDate(DateTime date,{required Map<String,dynamic> todayTimes})async{
+  await ensureLocation();
   final today=DateTime.now();
   if(date.year==today.year&&date.month==today.month&&date.day==today.day)return todayTimes;
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(date));
   if(cached!=null){try{return Map<String,dynamic>.from(jsonDecode(cached) as Map);}catch(_){}}
-  return calculate(date);
+  final timings=calculate(date);
+  await prefs.setString(_dateKey(date),jsonEncode(timings));
+  return timings;
  }
- static Future<void> _refresh(DateTime date)async{
-  try{
-   final d=date.day.toString().padLeft(2,'0')+'-'+date.month.toString().padLeft(2,'0')+'-'+date.year.toString();
-   final response=await http.get(Uri.parse('https://api.aladhan.com/v1/timingsByCity/'+d+'?city=Ar%20Rayyan&country=Qatar&method=10')).timeout(const Duration(seconds:5));
-   if(response.statusCode!=200)return;
-   final timings=Map<String,dynamic>.from(jsonDecode(response.body)['data']['timings'] as Map);
-   final prefs=await SharedPreferences.getInstance();
-   await prefs.setString(_dateKey(date),jsonEncode(timings));
-  }catch(_){}
+ static Future<Map<String,dynamic>> refreshForCurrentLocation()async{
+  await ensureLocation(force:true);
+  final prefs=await SharedPreferences.getInstance();
+  final keys=prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList();
+  for(final key in keys){await prefs.remove(key);}
+  return loadToday();
  }
 }
-
 class HomeScreen extends StatefulWidget{
  final ValueChanged<int> go;
  final Future<void> Function() onRadio;
@@ -254,7 +310,7 @@ class _HomeScreenState extends State<HomeScreen>{
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:11)),
       Text(next.key,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
-      const Text('الريان · قطر',style:TextStyle(color:Colors.white38,fontSize:10)),
+      Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white38,fontSize:10)),
      ])),
      Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
       const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
@@ -280,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen>{
    HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
    HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
    HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
-   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'الريان – قطر',tap:()=>widget.go(3)),
+   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'حسب موقعك الجغرافي',tap:()=>widget.go(3)),
    HomeTile(icon:Icons.auto_awesome,title:'الأذكار والأدعية',sub:'ورد يومي وسبحة',tap:()=>widget.go(4)),
    HomeTile(icon:Icons.explore_rounded,title:'اتجاه القبلة',sub:'بوصلة مباشرة',tap:()=>widget.go(3))
   ])),
@@ -670,6 +726,16 @@ class _PrayerScreenState extends State<PrayerScreen>{
   }finally{if(mounted)setState(()=>changing=false);}
  }
  Future<Map<String,dynamic>> loadTimes()=>PrayerTimeService.loadToday();
+ Future<void> _refreshLocation()async{
+  if(changing)return;
+  setState(()=>changing=true);
+  try{
+   final t=await PrayerTimeService.refreshForCurrentLocation();
+   if(alertsEnabled)await PrayerAlerts.schedule(t);
+   if(mounted){setState(()=>future=Future.value(t));setState(()=>status='تم تحديث المواقيت حسب: ${PrayerTimeService.locationLabel}');}
+  }catch(e){if(mounted)setState(()=>status='تعذر تحديث الموقع: $e');}
+  finally{if(mounted)setState(()=>changing=false);}
+ }
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
  Future<void> _toggleAlerts(Map<String,dynamic> times,bool enable)async{
   if(changing)return;
@@ -704,7 +770,9 @@ class _PrayerScreenState extends State<PrayerScreen>{
   for(var i=0;i<keys.length;i++){entries.add(MapEntry(names[i],parse(t[keys[i]].toString())));}
   final upcoming=entries.where((e)=>e.key!='الشروق'&&e.value.isAfter(now)).toList();final next=upcoming.isEmpty?MapEntry('الفجر',entries.first.value.add(const Duration(days:1))):upcoming.first;final d=next.value.difference(now);
   return ListView(padding:const EdgeInsets.all(16),children:[
-   Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF24465A),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),const Text('الريان · قطر',style:TextStyle(color:Colors.white54,fontSize:11))])),
+   Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(14),border:Border.all(color:gold.withValues(alpha:.25))),child:Row(children:[const Icon(Icons.location_on_outlined,color:gold),const SizedBox(width:8),Expanded(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:pale,fontSize:12))),TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:17),label:const Text('تحديث الموقع'))])),
+   const SizedBox(height:10),
+   Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF24465A),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11))])),
    const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
    const SizedBox(height:12),
    _adhanSettings(t),
@@ -741,7 +809,8 @@ class PrayerAlerts{
  static Future<void> init()=>_initialization??=_initialize();
  static Future<void> _initialize()async{
   tzdata.initializeTimeZones();
-  tz.setLocalLocation(tz.getLocation('Asia/Qatar'));
+  final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
+  tz.setLocalLocation(tz.getLocation(deviceTimeZone));
   await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
  }
  static Future<bool> isEnabled()async{final p=await SharedPreferences.getInstance();return p.getBool(_preferenceKey)??false;}
