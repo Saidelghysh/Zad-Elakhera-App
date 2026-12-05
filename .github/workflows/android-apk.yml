@@ -168,7 +168,7 @@ jobs:
           # List certificates without -keypass (certificate inspection only needs storepass).
           expected_fingerprint="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
           listing="$(keytool -list -v -keystore android/app/upload-keystore.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null)"
-          matched_alias="$(printf '%s\\n' "$listing" | awk -v expected="$expected_fingerprint" -F': ' '
+          matched_alias="$(echo "$listing" | awk -v expected="$expected_fingerprint" -F': ' '
             /Alias name:/ { alias=$2 }
             /Entry type:/ { entry=$2 }
             /SHA256:/ { fp=$2; gsub(":", "", fp); if (toupper(fp)==expected && entry=="PrivateKeyEntry") { print alias; exit } }
@@ -179,7 +179,7 @@ jobs:
             echo "::warning::No private-key entry in the configured keystore matches the installed 2.3.0 certificate."
             echo "Expected SHA-256: $expected_fingerprint"
             echo "Certificates in keystore (SHA-256):"
-            printf '%s\\n' "$listing" | awk -F': ' '/SHA256:/{print $2}'
+            echo "$listing" | awk -F': ' '/SHA256:/{print $2}'
             exit 0
           fi
           echo "KEY_ALIAS=$matched_alias" >> "$GITHUB_ENV"
