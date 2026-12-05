@@ -790,12 +790,39 @@ class _PrayerScreenState extends State<PrayerScreen>{
    )),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const SizedBox(height:18),const QiblaCard(),
-   const Padding(padding:EdgeInsets.only(top:14),child:Text('المواقيت وفق طريقة قطر عبر خدمة مواقيت الصلاة، وقد تختلف دقيقة بحسب الجهة الرسمية.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
+   const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
   ]);
  });
 }
 
-class QiblaCard extends StatelessWidget{const QiblaCard({super.key});@override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.25))),child:Column(children:[const Text('اتجاه القبلة',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),const SizedBox(height:10),StreamBuilder<CompassEvent>(stream:FlutterCompass.events,builder:(c,s){final h=s.data?.heading;if(h==null)return const Text('البوصلة غير متاحة على هذا الجهاز',style:TextStyle(color:Colors.white54,fontSize:11));return Transform.rotate(angle:(244.5-h)*math.pi/180,child:const Icon(Icons.navigation_rounded,color:gold,size:54));}),const Text('الاتجاه التقريبي للقبلة من الدوحة',style:TextStyle(color:Colors.white54,fontSize:10))]));}
+class QiblaCard extends StatelessWidget{
+ const QiblaCard({super.key});
+ double get _bearingToKaaba{
+  const kaabaLatitude=21.4225,kaabaLongitude=39.8262;
+  final lat1=PrayerTimeService.latitude*math.pi/180;
+  final lat2=kaabaLatitude*math.pi/180;
+  final deltaLongitude=(kaabaLongitude-PrayerTimeService.longitude)*math.pi/180;
+  final y=math.sin(deltaLongitude);
+  final x=math.cos(lat1)*math.tan(lat2)-math.sin(lat1)*math.cos(deltaLongitude);
+  return (math.atan2(y,x)*180/math.pi+360)%360;
+ }
+ @override Widget build(BuildContext context)=>Container(
+  padding:const EdgeInsets.all(16),
+  decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.25))),
+  child:Column(children:[
+   const Text('اتجاه القبلة',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
+   const SizedBox(height:10),
+   StreamBuilder<CompassEvent>(
+    stream:FlutterCompass.events,
+    builder:(c,s){
+     final heading=s.data?.heading;
+     if(heading==null)return const Text('البوصلة غير متاحة على هذا الجهاز',style:TextStyle(color:Colors.white54,fontSize:11));
+     return Transform.rotate(angle:(_bearingToKaaba-heading)*math.pi/180,child:const Icon(Icons.navigation_rounded,color:gold,size:54));
+    },
+   ),
+   Text('اتجاه القبلة من ${PrayerTimeService.locationLabel}',style:const TextStyle(color:Colors.white54,fontSize:10)),
+  ]),
+ );}
 
 class PrayerAlerts{
  static final plugin=FlutterLocalNotificationsPlugin();
