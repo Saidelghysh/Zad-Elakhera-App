@@ -110,6 +110,65 @@ jobs:
           """)
           g.write_text(gradle)
           PY
+      - name: Configure stable release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing GitHub secret $v. Add it in Settings > Secrets and variables > Actions. Refusing to build with a random debug key."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          g = Path("android/app/build.gradle.kts")
+          gradle = g.read_text()
+          if "keystoreProperties" in gradle:
+              raise RuntimeError("Signing already configured")
+          debug_line = 'signingConfig = signingConfigs.getByName("debug")'
+          release_line = 'signingConfig = signingConfigs.getByName("release")'
+          if debug_line in gradle:
+              gradle = gradle.replace(debug_line, release_line)
+          else:
+              marker = 'getByName("release") {'
+              at = gradle.find(marker)
+              if at < 0:
+                  marker = "release {"
+                  at = gradle.find(marker)
+              if at < 0:
+                  raise RuntimeError("Could not locate Android release build type")
+              at += len(marker)
+              gradle = gradle[:at] + chr(10) + "            " + release_line + gradle[at:]
+          props = (
+              "val keystoreProperties = java.util.Properties()" + chr(10)
+              + "val keystorePropertiesFile = rootProject.file(\"key.properties\")" + chr(10)
+              + "keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))" + chr(10) + chr(10)
+          )
+          signing = (
+              "    signingConfigs {" + chr(10)
+              + "        create(\"release\") {" + chr(10)
+              + "            keyAlias = keystoreProperties[\"keyAlias\"] as String" + chr(10)
+              + "            keyPassword = keystoreProperties[\"keyPassword\"] as String" + chr(10)
+              + "            storeFile = file(keystoreProperties[\"storeFile\"] as String)" + chr(10)
+              + "            storePassword = keystoreProperties[\"storePassword\"] as String" + chr(10)
+              + "        }" + chr(10)
+              + "    }" + chr(10)
+          )
+          android_at = gradle.find("android {")
+          if android_at < 0:
+              raise RuntimeError("Could not locate android block")
+          gradle = gradle[:android_at] + props + gradle[android_at:]
+          android_at = gradle.find("android {") + len("android {")
+          gradle = gradle[:android_at] + chr(10) + signing + gradle[android_at:]
+          g.write_text(gradle)
+          PY
       - name: Bundle selectable Adhan recordings
         run: |
           mkdir -p android/app/src/main/res/raw
@@ -161,6 +220,13 @@ jobs:
             fi
             echo "Verified Android raw resource: $name"
           done
+      - name: Verify package, version and signature
+        run: |
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)")"
+          "$bt/aapt" dump badging "$apk" | head -n 1
+          "$bt/apksigner" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          echo "The SHA-256 above must be identical in every build, otherwise Android will refuse to update over the previous install."
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

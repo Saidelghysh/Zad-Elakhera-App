@@ -10,3 +10,6 @@ build/
 *.iml
 .DS_Store
 android/local.properties
+key.properties
+*.jks
+*.keystore
