@@ -34,6 +34,8 @@ jobs:
           s = s.replace('android:label="zad_elakhera"', 'android:label="زاد الآخرة"')
           permissions = [
             "android.permission.INTERNET",
+            "android.permission.ACCESS_COARSE_LOCATION",
+            "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.SCHEDULE_EXACT_ALARM",
             "android.permission.RECEIVE_BOOT_COMPLETED",
