@@ -257,6 +257,31 @@ jobs:
             fi
             echo "Verified Android raw resource: $name"
           done
+      - name: Verify signed release APK and update version
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)")"
+          aapt="$bt/aapt"
+          "$bt/apksigner" verify --verbose "$apk"
+          actual="$( "$bt/apksigner" verify --print-certs "$apk" | awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' | tr -d ':' )"
+          expected="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::APK signing certificate does not match the installed 2.3.0 app."
+            echo "Expected SHA-256: $expected"
+            echo "Actual SHA-256: ${actual:-unavailable}"
+            exit 1
+          fi
+          badging="$("$aapt" dump badging "$apk" | head -n 1)"
+          echo "$badging"
+          code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
+          name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
+          if [ -z "$code" ] || [ "$code" -le 23 ] || [ "$name" != "2.3.1" ]; then
+            echo "::error::Release version must be newer than 2.3.0 (versionCode > 23, versionName 2.3.1)."
+            exit 1
+          fi
+          echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
