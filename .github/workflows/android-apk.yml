@@ -34,19 +34,23 @@ jobs:
           start = s.find("pluginManagement {")
           if start < 0:
               raise RuntimeError("pluginManagement block not found in generated settings.gradle.kts")
-          end = s.find("\\n}", start)
-          if end < 0:
-              raise RuntimeError("pluginManagement block end not found")
-          block = s[start:end]
+          repos = s.find("repositories {", start)
+          if repos < 0:
+              raise RuntimeError("pluginManagement repositories block not found")
+          close = s.find("}", repos)
+          if close < 0:
+              raise RuntimeError("pluginManagement repositories block end not found")
+          block = s[repos:close]
+          additions = []
+          if "google()" not in block:
+              additions.append("google()")
           if "mavenCentral()" not in block:
-              marker = "repositories {"
-              pos = block.find(marker)
-              if pos < 0:
-                  raise RuntimeError("pluginManagement repositories block not found")
-              pos += len(marker)
-              block = block[:pos] + "\\n        google()\\n        mavenCentral()" + block[pos:]
-              s = s[:start] + block + s[end:]
+              additions.append("mavenCentral()")
+          if additions:
+              insert = "\n" + "\n".join("        " + item for item in additions)
+              s = s[:repos + len("repositories {")] + insert + s[repos + len("repositories {"):]
               p.write_text(s)
+          print("Android plugin repositories verified.")
           PY
       - name: Configure network, notifications and background audio
         run: |
