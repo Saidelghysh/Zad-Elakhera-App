@@ -25,6 +25,29 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Ensure Android plugin repositories
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/settings.gradle.kts")
+          s = p.read_text()
+          start = s.find("pluginManagement {")
+          if start < 0:
+              raise RuntimeError("pluginManagement block not found in generated settings.gradle.kts")
+          end = s.find("\\n}", start)
+          if end < 0:
+              raise RuntimeError("pluginManagement block end not found")
+          block = s[start:end]
+          if "mavenCentral()" not in block:
+              marker = "repositories {"
+              pos = block.find(marker)
+              if pos < 0:
+                  raise RuntimeError("pluginManagement repositories block not found")
+              pos += len(marker)
+              block = block[:pos] + "\\n        google()\\n        mavenCentral()" + block[pos:]
+              s = s[:start] + block + s[end:]
+              p.write_text(s)
+          PY
       - name: Configure network, notifications and background audio
         run: |
           python3 - <<'PY'
