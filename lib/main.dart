@@ -425,13 +425,17 @@ class MushafScreen extends StatefulWidget{
 class _MushafScreenState extends State<MushafScreen>{
  int page=1;
  int revision=0;
+ String mushafAppearance='madani';
  Future<List<dynamic>>? surahs;
 
  @override void initState(){
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt());
+   if(mounted)setState((){
+    page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
+    mushafAppearance=p.getString('mushaf_appearance')??'madani';
+   });
   });
  }
 
@@ -441,6 +445,21 @@ class _MushafScreenState extends State<MushafScreen>{
   return (jsonDecode(r.body)['data'] as List);
  }
 
+ Future<void> setAppearance(String value) async {
+  setState(()=>mushafAppearance=value);
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('mushaf_appearance',value);
+ }
+ QcfThemeData get currentMushafTheme {
+  switch(mushafAppearance){
+   case 'sepia': return QcfThemeData.sepia();
+   case 'night': return QcfThemeData.dark();
+   default: return const QcfThemeData(
+    pageBackgroundColor:paper,
+    verseTextColor:Color(0xFF28251F),
+   );
+  }
+ }
  Future<void> setPage(int value) async {
   final next=value.clamp(1,604).toInt();
   setState(()=>page=next);
@@ -579,6 +598,17 @@ class _MushafScreenState extends State<MushafScreen>{
      Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
      Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white60,fontSize:10)),
     ])),
+    PopupMenuButton<String>(
+     tooltip:'مظهر المصحف',
+     icon:const Icon(Icons.palette_outlined,color:gold),
+     color:ink2,
+     onSelected:setAppearance,
+     itemBuilder:(_)=>const [
+      PopupMenuItem(value:'madani',child:Text('مصحف المدينة — الورقي')),
+      PopupMenuItem(value:'sepia',child:Text('المصحف — لون دافئ')),
+      PopupMenuItem(value:'night',child:Text('المصحف — الوضع الليلي')),
+     ],
+    ),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
    ]),
@@ -611,10 +641,7 @@ class _MushafScreenState extends State<MushafScreen>{
         setState(()=>page=p);
         SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
        },
-       theme:const QcfThemeData(
-        pageBackgroundColor:paper,
-        verseTextColor:Color(0xFF28251F),
-       ),
+       theme:currentMushafTheme,
       ),
      );
     }),
