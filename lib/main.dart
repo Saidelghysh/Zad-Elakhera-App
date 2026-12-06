@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:adhan_dart/adhan_dart.dart';
@@ -304,10 +303,10 @@ class _HomeScreenState extends State<HomeScreen>{
      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('يستمر التنزيل حتى لو انتقلت إلى تطبيق آخر.',style:TextStyle(color:Colors.white70)),
       const SizedBox(height:14),
-      ValueListenableBuilder<double>(valueListenable:transfer.progressNotifier,builder:(c,v,_)=>Column(children:[
-       LinearProgressIndicator(value:v==0?null:v,color:gold,backgroundColor:ink3),
+      ValueListenableBuilder<double?>(valueListenable:transfer.progressNotifier,builder:(c,v,_)=>Column(children:[
+       LinearProgressIndicator(value:(v??0)==0?null:v,color:gold,backgroundColor:ink3),
        const SizedBox(height:8),
-       Align(alignment:Alignment.centerLeft,child:Text('${(v*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
+       Align(alignment:Alignment.centerLeft,child:Text('${((v??0)*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
       ])),
       const SizedBox(height:8),
       const Text('ستصلك أيضًا رسالة عند اكتمال التنزيل.',style:TextStyle(color:Colors.white54,fontSize:11)),
@@ -315,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen>{
     ),
    ));
    final file=await transfer.file;
-   if(file==null||!await file.exists()||await file.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
+   if(!await file.exists()||await file.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
    final result=await OpenFilex.open(file.path,type:'application/vnd.android.package-archive');
    if(mounted&&result.type!=ResultType.done){
