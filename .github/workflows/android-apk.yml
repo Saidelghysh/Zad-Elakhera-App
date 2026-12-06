@@ -25,6 +25,19 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Configure Kotlin for background downloads
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/settings.gradle.kts")
+          s = p.read_text()
+          s, count = re.subn(r'(id\\("org\\.jetbrains\\.kotlin\\.android"\\) version ")[^"]+(")', r'\\g<1>2.3.20\\g<2>', s, count=1)
+          if count == 0:
+              raise RuntimeError("Could not locate Kotlin Android plugin version in settings.gradle.kts")
+          p.write_text(s)
+          print("Configured Kotlin 2.3.20 for background_downloader.")
+          PY
       - name: Ensure Android plugin repositories
         run: |
           python3 - <<'PY'
