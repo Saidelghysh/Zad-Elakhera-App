@@ -583,17 +583,17 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  late TabController tabs;Future<List<dynamic>>? reciters,radios,surahs;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
- static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm')];
+ static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
  static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
- @override void initState(){super.initState();tabs=TabController(length:4,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+ @override void initState(){super.initState();tabs=TabController(length:5,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
  @override void dispose(){tabs.dispose();super.dispose();}
  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
  Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');final f=(jsonDecode(r.body)['files'] as List?)??[];final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')).toList();a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));return a;}
  @override Widget build(BuildContext context)=>Column(children:[
   const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
-  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'الحفلات'),Tab(text:'الابتهالات')]),
-  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح')]))
+  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي')]),
+  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
  ]);
  Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
@@ -655,6 +655,53 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    ],
   );
  }
+ Widget sharawyTab()=>ListView(
+  padding:const EdgeInsets.all(16),
+  children:[
+   Container(
+    padding:const EdgeInsets.all(20),
+    decoration:BoxDecoration(
+     borderRadius:BorderRadius.circular(22),
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF284A58),ink2]),
+     border:Border.all(color:gold.withValues(alpha:.48)),
+    ),
+    child:Column(children:[
+     const Icon(Icons.menu_book_rounded,color:gold,size:42),
+     const SizedBox(height:12),
+     const Text('خواطر الإمام محمد متولي الشعراوي',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
+     const SizedBox(height:8),
+     const Text('مكتبة صوتية ومرئية للخواطر القرآنية والدروس واللقاءات، تُفتح من المصدر مباشرة حفاظًا على نسبة المحتوى وحقوق أصحابه.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12,height:1.7)),
+     const SizedBox(height:16),
+     SizedBox(width:double.infinity,child:FilledButton.icon(
+      onPressed:()=>launchUrl(Uri.parse('https://elsharawy.com/'),mode:LaunchMode.externalApplication),
+      icon:const Icon(Icons.headphones),label:const Text('استمع إلى خواطر الشعراوي'),
+     )),
+     const SizedBox(height:8),
+     SizedBox(width:double.infinity,child:OutlinedButton.icon(
+      onPressed:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
+      icon:const Icon(Icons.radio,color:gold),label:const Text('البرنامج التراثي — إذاعة القرآن الكريم'),
+     )),
+    ]),
+   ),
+   const SizedBox(height:14),
+   section('تسجيلات موثقة المصدر','يفتح التطبيق المكتبة الأصلية بدل إعادة استضافة ملفات لا نملك حقوق توزيعها.'),
+   Card(color:ink2,child:ListTile(
+    leading:const Icon(Icons.verified_outlined,color:gold),
+    title:const Text('خواطر الشيخ الشعراوي — المكتبة الشاملة',style:TextStyle(color:pale,fontWeight:FontWeight.w600)),
+    subtitle:const Text('أكثر من ألفي مادة صوتية ومرئية بحسب فهرس الموقع',style:TextStyle(color:Colors.white54,fontSize:11)),
+    trailing:const Icon(Icons.open_in_new,color:gold),
+    onTap:()=>launchUrl(Uri.parse('https://elsharawy.com/'),mode:LaunchMode.externalApplication),
+   )),
+   const SizedBox(height:8),
+   Card(color:ink2,child:ListTile(
+    leading:const Icon(Icons.account_balance,color:gold),
+    title:const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale)),
+    subtitle:const Text('صفحة البرنامج التراثي لخواطر الشيخ',style:TextStyle(color:Colors.white54,fontSize:11)),
+    trailing:const Icon(Icons.open_in_new,color:gold),
+    onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
+   )),
+  ],
+ );
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
