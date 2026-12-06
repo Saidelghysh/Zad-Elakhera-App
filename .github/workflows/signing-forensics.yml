@@ -31,9 +31,9 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text()
           if "isCoreLibraryDesugaringEnabled" not in s:
-              s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+              s = s.replace("compileOptions {", "compileOptions {" + chr(10) + "        isCoreLibraryDesugaringEnabled = true", 1)
           if "coreLibraryDesugaring(" not in s:
-              s += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+              s += chr(10) + "dependencies {" + chr(10) + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + chr(10) + "}" + chr(10)
           p.write_text(s)
           PY
           flutter build apk --debug
