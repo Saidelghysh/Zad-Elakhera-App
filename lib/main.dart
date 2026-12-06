@@ -837,7 +837,6 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   };
   const base='https://archive.org/download/Khwater-Sharawy-mp3/';
   if(files.containsKey(surahNumber)){
-   final number=surahNumber.toString().padLeft(3,'0');
    final title=files[surahNumber]!.replaceFirst(RegExp(r'^\d+_'),'').replaceAll('.mp3','').replaceAll('_',' ');
    return [{'title':'تفسير سورة $title','url':base+files[surahNumber]!}];
   }
