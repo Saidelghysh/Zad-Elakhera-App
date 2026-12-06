@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:share_plus/share_plus.dart';
@@ -8,6 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qcf_quran/qcf_quran.dart';
@@ -238,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen>{
  }
  Future<void> _checkForUpdate() async {
   try{
-   final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:8));
+   final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:12));
    if(response.statusCode!=200)throw Exception('تعذر الوصول إلى صفحة الإصدارات');
    final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
    final latest=(release['tag_name']??'').toString();
@@ -250,21 +254,77 @@ class _HomeScreenState extends State<HomeScreen>{
    }
    final assets=(release['assets'] as List? ?? const []).whereType<Map>().toList();
    final apk=assets.where((x)=>(x['name']??'').toString().toLowerCase().endsWith('.apk')).toList();
-   final download=(apk.isNotEmpty?apk.first['browser_download_url']:release['html_url'])?.toString()??'';
+   if(apk.isEmpty)throw Exception('ملف التحديث غير موجود في الإصدار المنشور');
+   final download=(apk.first['browser_download_url']??'').toString();
+   if(download.isEmpty)throw Exception('رابط ملف التحديث غير صالح');
    if(!mounted)return;
    showDialog(context:context,builder:(ctx)=>AlertDialog(
     backgroundColor:ink2,
     title:const Text('يتوفر تحديث جديد',style:TextStyle(color:pale)),
-    content:Text('الإصدار المتاح: $latest\nيمكنك تنزيله وتثبيته. سيحتفظ ببياناتك إذا كان توقيع النسخة متوافقًا.',style:const TextStyle(color:Colors.white70,height:1.6)),
-    actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),FilledButton.icon(onPressed:(){Navigator.pop(ctx);if(download.isNotEmpty)launchUrl(Uri.parse(download),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download),label:const Text('تنزيل التحديث'))],
+    content:Text('الإصدار المتاح: $latest\nسيتم تنزيل ملف التحديث داخل التطبيق، ثم نفتح شاشة تثبيت أندرويد. بياناتك وإعداداتك ستظل محفوظة إذا كان توقيع النسخة متوافقًا.',style:const TextStyle(color:Colors.white70,height:1.6)),
+    actions:[
+     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
+     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_downloadAndInstallUpdate(download,latest);},icon:const Icon(Icons.system_update_alt),label:const Text('تنزيل وتثبيت')),
+    ],
    ));
-  }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر التحقق من التحديث الآن. حاول عند توفر الإنترنت.')));}
+  }catch(e){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
+  }
+ }
+ Future<void> _downloadAndInstallUpdate(String url,String version) async {
+  final progress=ValueNotifier<double>(0);
+  final status=ValueNotifier<String>('جارٍ تجهيز ملف التحديث...');
+  var dialogOpen=true;
+  showDialog(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
+   canPop:false,
+   child:AlertDialog(
+    backgroundColor:ink2,
+    title:const Text('تنزيل تحديث زاد الآخرة',style:TextStyle(color:pale)),
+    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+     ValueListenableBuilder<String>(valueListenable:status,builder:(c,v,_)=>Text(v,style:const TextStyle(color:Colors.white70))),
+     const SizedBox(height:14),
+     ValueListenableBuilder<double>(valueListenable:progress,builder:(c,v,_)=>Column(children:[
+      LinearProgressIndicator(value:v==0?null:v,color:gold,backgroundColor:ink3),
+      const SizedBox(height:8),
+      Align(alignment:Alignment.centerLeft,child:Text(v==0?'...':'${(v*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
+     ])),
+     const SizedBox(height:8),
+     const Text('اترك التطبيق مفتوحًا حتى يكتمل التنزيل.',style:TextStyle(color:Colors.white54,fontSize:11)),
+    ]),
+   ),
+  ));
+  try{
+   final directory=await getApplicationSupportDirectory();
+   final apkFile=File('${directory.path}/zad-elakhera-${version.replaceAll(RegExp(r'[^0-9.]'),'')}.apk');
+   if(await apkFile.exists())await apkFile.delete();
+   status.value='جارٍ تنزيل الإصدار $version...';
+   await Dio().download(
+    url,apkFile.path,
+    options:Options(followRedirects:true,receiveTimeout:const Duration(minutes:5),sendTimeout:const Duration(seconds:30),headers:const {'Accept':'application/octet-stream'}),
+    onReceiveProgress:(received,total){
+     if(total>0)progress.value=(received/total).clamp(0.0,1.0);
+     status.value=total>0?'تم تنزيل ${(received/1024/1024).toStringAsFixed(1)} من ${(total/1024/1024).toStringAsFixed(1)} ميجابايت':'جارٍ تنزيل ملف التحديث...';
+    },
+   );
+   if(!await apkFile.exists()||await apkFile.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
+   status.value='اكتمل التنزيل. جارٍ فتح مُثبّت أندرويد...';
+   if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
+   final result=await OpenFilex.open(apkFile.path,type:'application/vnd.android.package-archive');
+   if(mounted&&result.type!=ResultType.done){
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم تنزيل التحديث، لكن تعذر فتح شاشة التثبيت: ${result.message}. افتح الملف من التنزيلات أو اسمح بتثبيت التطبيقات من هذا المصدر.')));
+   }
+  }catch(e){
+   if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('فشل تنزيل التحديث: $e')));
+  }finally{
+   progress.dispose();status.dispose();
+  }
  }
  void _showAbout(){
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.2',
+   applicationVersion:'2.3.3',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
