@@ -122,7 +122,17 @@ class PrayerTimeService{
  static double longitude=fallbackLongitude;
  static String locationLabel='قطر (موقع افتراضي)';
  static bool usingDeviceLocation=false;
+ static bool manualLocation=false;
  static bool _checkedLocationThisSession=false;
+ static const Map<String,Map<String,dynamic>> qatarCities={
+  'doha':{'name':'الدوحة','lat':25.2854,'lon':51.5310},
+  'lusail':{'name':'لوسيل','lat':25.4200,'lon':51.4900},
+  'wakrah':{'name':'الوكرة','lat':25.1659,'lon':51.5976},
+  'rayyan':{'name':'الريان','lat':25.2919,'lon':51.4244},
+  'alkhor':{'name':'الخور','lat':25.6804,'lon':51.4969},
+  'dukhan':{'name':'دخان','lat':25.4240,'lon':50.7820},
+  'mesaieed':{'name':'مسيعيد','lat':24.9900,'lon':51.5500},
+ };
  static String _dateKey(DateTime d)=>'prayer_times_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
  static String _format(DateTime value){
   final local=value.toLocal();
@@ -134,9 +144,35 @@ class PrayerTimeService{
   longitude=prefs.getDouble('prayer_longitude')??fallbackLongitude;
   locationLabel=prefs.getString('prayer_location_label')??'قطر (موقع افتراضي)';
   usingDeviceLocation=prefs.getBool('prayer_device_location')??false;
+  manualLocation=prefs.getBool('prayer_manual_location')??false;
+ }
+ static Future<void> setManualCity(String key)async{
+  final city=qatarCities[key];
+  if(city==null)throw ArgumentError('مدينة غير معروفة');
+  latitude=(city['lat'] as num).toDouble();
+  longitude=(city['lon'] as num).toDouble();
+  locationLabel='قطر · '+city['name'].toString();
+  manualLocation=true;
+  usingDeviceLocation=false;
+  _checkedLocationThisSession=true;
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setDouble('prayer_latitude',latitude);
+  await prefs.setDouble('prayer_longitude',longitude);
+  await prefs.setString('prayer_location_label',locationLabel);
+  await prefs.setBool('prayer_device_location',false);
+  await prefs.setBool('prayer_manual_location',true);
+  for(final cacheKey in prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList()){await prefs.remove(cacheKey);}
+ }
+ static Future<void> useDeviceLocation()async{
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setBool('prayer_manual_location',false);
+  manualLocation=false;
+  _checkedLocationThisSession=false;
+  await ensureLocation(force:true);
  }
  static Future<void> ensureLocation({bool force=false})async{
   await _loadSavedLocation();
+  if(manualLocation){_checkedLocationThisSession=true;return;}
   if(!force && _checkedLocationThisSession)return;
   try{
    if(!await Geolocator.isLocationServiceEnabled())return;
@@ -163,6 +199,7 @@ class PrayerTimeService{
    await prefs.setDouble('prayer_longitude',longitude);
    await prefs.setString('prayer_location_label',locationLabel);
    await prefs.setBool('prayer_device_location',true);
+   await prefs.setBool('prayer_manual_location',false);
   }catch(e){
    debugPrint('Location lookup failed; using saved coordinates: $e');
   }finally{
@@ -206,6 +243,10 @@ class PrayerTimeService{
   return timings;
  }
  static Future<Map<String,dynamic>> refreshForCurrentLocation()async{
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setBool('prayer_manual_location',false);
+  manualLocation=false;
+  _checkedLocationThisSession=false;
   await ensureLocation(force:true);
   final prefs=await SharedPreferences.getInstance();
   final keys=prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList();
@@ -342,6 +383,33 @@ class _HomeScreenState extends State<HomeScreen>{
    ],
   );
  }
+ Future<void> _showCityPicker()async{
+  final selected=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(
+   backgroundColor:ink2,
+   title:const Text('اختيار المدينة',style:TextStyle(color:pale)),
+   children:[
+    ...PrayerTimeService.qatarCities.entries.map((entry)=>SimpleDialogOption(
+     onPressed:()=>Navigator.pop(ctx,entry.key),
+     child:Row(children:[const Icon(Icons.location_city,color:gold,size:19),const SizedBox(width:10),Text(entry.value['name'].toString(),style:const TextStyle(color:pale))]),
+    )),
+    const Divider(color:Colors.white24),
+    SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'__gps__'),child:const Row(children:[Icon(Icons.my_location,color:gold,size:19),SizedBox(width:10),Text('استخدام موقعي الحالي تلقائيًا',style:TextStyle(color:pale))])),
+   ],
+  ));
+  if(selected==null)return;
+  try{
+   if(selected=='__gps__'){
+    await PrayerTimeService.useDeviceLocation();
+   }else{
+    await PrayerTimeService.setManualCity(selected);
+   }
+   final times=await PrayerTimeService.loadToday();
+   if(await PrayerAlerts.isEnabled())await PrayerAlerts.schedule(times);
+   if(mounted)setState(()=>prayerTimes=Future.value(times));
+  }catch(e){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحديث المدينة ومواقيت الصلاة: $e')));
+  }
+ }
  Future<Map<String,dynamic>> _loadPrayerTimes()=>PrayerTimeService.loadToday();
  DateTime _parse(String value,{DateTime? date}){
   final p=value.split(' ').first.split(':');
@@ -378,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen>{
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:11)),
       Text(next.key,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
-      Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white38,fontSize:10)),
+      InkWell(onTap:_showCityPicker,borderRadius:BorderRadius.circular(8),child:Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(mainAxisSize:MainAxisSize.min,children:[Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white60,fontSize:10)),const SizedBox(width:4),const Icon(Icons.edit_location_alt,color:gold,size:13)]))),
      ])),
      Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
       const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
