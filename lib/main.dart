@@ -248,7 +248,6 @@ class PrayerTimeService{
   manualLocation=false;
   _checkedLocationThisSession=false;
   await ensureLocation(force:true);
-  final prefs=await SharedPreferences.getInstance();
   final keys=prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList();
   for(final key in keys){await prefs.remove(key);}
   return loadToday();
