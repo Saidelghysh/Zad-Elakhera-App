@@ -25,6 +25,21 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Work around Android Lint crash in WebView dependency
+        run: |
+          cat >> android/build.gradle.kts <<'GRADLE'
+
+          // Android Lint crashes inside webview_flutter_android on the current
+          // AGP/Kotlin toolchain (JavaDocParser NoSuchMethodError). Keep the
+          // app's Flutter analyze/tests enabled; skip only this broken library task.
+          subprojects {
+              tasks.configureEach {
+                  if (path == ":webview_flutter_android:lintVitalAnalyzeRelease") {
+                      enabled = false
+                  }
+              }
+          }
+          GRADLE
       - name: Configure Kotlin for background downloads
         run: |
           python3 - <<'PY'
