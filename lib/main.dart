@@ -19,6 +19,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
@@ -890,13 +891,16 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
            if(episodes.hasError)return Padding(
             padding:const EdgeInsets.all(14),
             child:Column(children:[
-             const Text('تعذر استخراج روابط التشغيل المباشر لهذه السورة داخل التطبيق. التسجيلات موجودة على مكتبة المصدر؛ افتح صفحة السورة للاستماع إليها بدل ظهور قائمة فارغة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.6)),
+             const Text('تعذر تجهيز روابط MP3 المباشرة لهذه السورة. يمكنك تشغيل مكتبة التسجيلات داخل زاد الآخرة دون الخروج إلى المتصفح.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.6)),
              const SizedBox(height:8),
-             OutlinedButton.icon(
-              onPressed:()=>launchUrl(Uri.parse('https://elsharawy.com/Elsharawy_Kwater_Sora_'+number.toString().padLeft(2,'0')+'.html'),mode:LaunchMode.externalApplication),
-              icon:const Icon(Icons.open_in_new,color:gold),
-              label:const Text('فتح تسجيلات السورة من المصدر الأصلي',style:TextStyle(color:pale)),
-             ),
+             SizedBox(width:double.infinity,child:FilledButton.icon(
+              onPressed:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>SharawyInAppScreen(
+               url:Uri.parse('https://elsharawy.com/Elsharawy_Kwater_Sora_'+number.toString().padLeft(2,'0')+'.html'),
+               pageTitle:'خواطر سورة '+name,
+              ))),
+              icon:const Icon(Icons.headphones),
+              label:const Text('تشغيل التسجيلات داخل التطبيق'),
+             )),
             ]),
            );
            return Column(children:episodes.data!.map((item)=>ListTile(
@@ -916,9 +920,12 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
      Card(color:ink2,child:ListTile(
       leading:const Icon(Icons.radio,color:gold),
       title:const Text('البرنامج التراثي — إذاعة القرآن الكريم',style:TextStyle(color:pale)),
-      subtitle:const Text('فتح صفحة البرنامج من المصدر الرسمي',style:TextStyle(color:Colors.white54,fontSize:10)),
-      trailing:const Icon(Icons.open_in_new,color:gold),
-      onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
+      subtitle:const Text('تشغيل صفحة البرنامج داخل زاد الآخرة',style:TextStyle(color:Colors.white54,fontSize:10)),
+      trailing:const Icon(Icons.play_circle_outline,color:gold),
+      onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>SharawyInAppScreen(
+       url:Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),
+       pageTitle:'البرنامج التراثي',
+      ))),
      )),
     ],
    );
@@ -926,6 +933,58 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  );
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
+}
+
+class SharawyInAppScreen extends StatefulWidget{
+ final Uri url;
+ final String pageTitle;
+ const SharawyInAppScreen({super.key,required this.url,required this.pageTitle});
+ @override State<SharawyInAppScreen> createState()=>_SharawyInAppScreenState();
+}
+class _SharawyInAppScreenState extends State<SharawyInAppScreen>{
+ late final WebViewController controller;
+ int progress=0;
+ String? loadError;
+ @override void initState(){
+  super.initState();
+  controller=WebViewController()
+   ..setJavaScriptMode(JavaScriptMode.unrestricted)
+   ..setBackgroundColor(const Color(0xFF071321))
+   ..setNavigationDelegate(NavigationDelegate(
+    onProgress:(value){if(mounted)setState(()=>progress=value);},
+    onWebResourceError:(error){
+     if(error.isForMainFrame&&mounted)setState(()=>loadError=error.description);
+    },
+    onNavigationRequest:(request){
+     final uri=Uri.tryParse(request.url);
+     if(uri==null)return NavigationDecision.prevent;
+     final host=uri.host.toLowerCase();
+     if(host=='elsharawy.com'||host=='www.elsharawy.com'||host=='misrquran.gov.eg'||host=='www.misrquran.gov.eg'){
+      return NavigationDecision.navigate;
+     }
+     return NavigationDecision.prevent;
+    },
+   ))
+   ..loadRequest(widget.url);
+ }
+ @override Widget build(BuildContext context)=>Scaffold(
+  backgroundColor:ink,
+  appBar:AppBar(
+   backgroundColor:ink,
+   foregroundColor:pale,
+   title:Text(widget.pageTitle,style:const TextStyle(fontSize:16)),
+   actions:[IconButton(tooltip:'إعادة تحميل',onPressed:(){setState(()=>loadError=null);controller.reload();},icon:const Icon(Icons.refresh,color:gold))],
+  ),
+  body:Stack(children:[
+   WebViewWidget(controller:controller),
+   if(progress<100)LinearProgressIndicator(value:progress==0?null:progress/100,color:gold,backgroundColor:ink2,minHeight:2),
+   if(loadError!=null)Align(alignment:Alignment.bottomCenter,child:Container(
+    margin:const EdgeInsets.all(12),padding:const EdgeInsets.all(12),
+    decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.3))),
+    child:Text('تعذر تحميل جزء من محتوى الصفحة: $loadError',style:const TextStyle(color:pale,fontSize:11)),
+   )),
+  ]),
+ );
 }
 
 class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
