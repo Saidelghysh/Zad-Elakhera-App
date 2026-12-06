@@ -26,6 +26,16 @@ jobs:
       - name: Generate platform and create runner debug key
         run: |
           flutter create . --platforms=android --org com.saidelghysh
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          if "isCoreLibraryDesugaringEnabled" not in s:
+              s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+          if "coreLibraryDesugaring(" not in s:
+              s += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+          p.write_text(s)
+          PY
           flutter build apk --debug
       - name: Compare certificate fingerprint (fingerprint only)
         shell: bash
