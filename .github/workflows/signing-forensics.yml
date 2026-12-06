@@ -1,0 +1,50 @@
+name: Signing Key Recovery Diagnostic
+
+on:
+  push:
+    branches: [offline-share-update-foundation]
+    paths:
+      - ".github/workflows/signing-forensics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-runner-debug-key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform and create runner debug key
+        run: |
+          flutter create . --platforms=android --org com.saidelghysh
+          flutter build apk --debug
+      - name: Compare certificate fingerprint (fingerprint only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$HOME/.android/debug.keystore"
+          if [ ! -f "$key" ]; then
+            echo "::error::Runner did not create the expected Android debug keystore."
+            exit 1
+          fi
+          actual="$(keytool -list -v -keystore "$key" -alias androiddebugkey -storepass android -keypass android 2>/dev/null | awk -F': ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
+          expected="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          if [ -z "$actual" ]; then
+            echo "::error::Could not read runner debug certificate fingerprint."
+            exit 1
+          fi
+          echo "Runner debug certificate SHA-256: $actual"
+          if [ "$actual" = "$expected" ]; then
+            echo "::notice::MATCH: this runner debug certificate matches the distributed 2.3.0 APK certificate."
+          else
+            echo "::warning::NO MATCH: runner debug certificate differs from the distributed 2.3.0 APK certificate."
+          fi
