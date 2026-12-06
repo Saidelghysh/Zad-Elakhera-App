@@ -720,52 +720,103 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    ],
   );
  }
- Widget sharawyTab()=>ListView(
-  padding:const EdgeInsets.all(16),
-  children:[
-   Container(
-    padding:const EdgeInsets.all(20),
-    decoration:BoxDecoration(
-     borderRadius:BorderRadius.circular(22),
-     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF284A58),ink2]),
-     border:Border.all(color:gold.withValues(alpha:.48)),
-    ),
-    child:Column(children:[
-     const Icon(Icons.menu_book_rounded,color:gold,size:42),
-     const SizedBox(height:12),
-     const Text('خواطر الإمام محمد متولي الشعراوي',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
+ Future<List<Map<String,String>>> loadSharawyEpisodes(int surahNumber) async {
+  final pageNumber=surahNumber.toString().padLeft(2,'0');
+  final pageUrl='https://elsharawy.com/Elsharawy_Kwater_Sora_'+pageNumber+'.html';
+  final response=await http.get(Uri.parse(pageUrl),headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3.4'}).timeout(const Duration(seconds:25));
+  if(response.statusCode!=200)throw StateError('صفحة هذه السورة غير متاحة في المصدر');
+  final html=utf8.decode(response.bodyBytes,allowMalformed:true);
+  final found=<Map<String,String>>[];
+  final seen=<String>{};
+  final playerLink=RegExp(r'''(?:href|src)\s*=\s*["']([^"']*mp3player\.php\?[^"']+)["']''',caseSensitive:false);
+  for(final match in playerLink.allMatches(html)){
+   try{
+    final playerUri=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!);
+    final file=playerUri.queryParameters['file'];
+    if(file==null||!file.toLowerCase().endsWith('.mp3'))continue;
+    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(file).toString();
+    if(!seen.add(audioUrl))continue;
+    var label=playerUri.queryParameters['title']??'';
+    label=label.replaceAll(RegExp(r'<[^>]*>'),'').replaceAll('&nbsp;',' ').trim();
+    if(label.isEmpty)label='التسجيل الصوتي ${found.length+1}';
+    found.add({'title':label,'url':audioUrl});
+   }catch(_){}
+  }
+  final directMp3=RegExp(r'''(?:href|src)\s*=\s*["']([^"']+\.mp3(?:\?[^"']*)?)["']''',caseSensitive:false);
+  for(final match in directMp3.allMatches(html)){
+   try{
+    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!).toString();
+    if(seen.add(audioUrl))found.add({'title':'التسجيل الصوتي ${found.length+1}','url':audioUrl});
+   }catch(_){}
+  }
+  if(found.isEmpty)throw StateError('لم يعثر المصدر على روابط MP3 لهذه السورة');
+  return found;
+ }
+ Widget sharawyTab()=>FutureBuilder<List<dynamic>>(
+  future:surahs,
+  builder:(context,s){
+   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+   if(s.hasError||!s.hasData)return retry('تعذر تحميل فهرس السور',()=>setState(()=>surahs=load('https://api.alquran.cloud/v1/surah','data')));
+   final items=s.data!.take(61).toList();
+   return ListView(
+    padding:const EdgeInsets.all(14),
+    children:[
+     Container(
+      padding:const EdgeInsets.all(18),
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF284A58),ink2]),border:Border.all(color:gold.withValues(alpha:.42))),
+      child:Column(children:[
+       const Icon(Icons.menu_book_rounded,color:gold,size:38),
+       const SizedBox(height:9),
+       const Text('خواطر الإمام محمد متولي الشعراوي',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
+       const SizedBox(height:7),
+       const Text('اختر السورة لعرض التسجيلات الصوتية وتشغيلها من داخل التطبيق. تُحمّل روابط MP3 مباشرة من المكتبة الأصلية مع حفظ نسبة المحتوى لمصدره.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
+       const SizedBox(height:8),
+       const Text('المصدر: elsharawy.com',style:TextStyle(color:gold,fontSize:10)),
+      ]),
+     ),
+     const SizedBox(height:14),
+     section('خواطر القرآن الكريم','افتح السورة لعرض الحلقات الصوتية المتاحة'),
+     ...items.map((raw){
+      final surah=Map<String,dynamic>.from(raw as Map);
+      final number=surah['number'] as int;
+      final name=surah['name'].toString();
+      return Card(
+       color:ink2,
+       margin:const EdgeInsets.only(bottom:7),
+       child:ExpansionTile(
+        leading:CircleAvatar(backgroundColor:ink3,child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:12))),
+        title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),
+        subtitle:Text('خواطر سورة '+name,style:const TextStyle(color:Colors.white54,fontSize:10)),
+        children:[
+         FutureBuilder<List<Map<String,String>>>(
+          future:loadSharawyEpisodes(number),
+          builder:(c,episodes){
+           if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
+           if(episodes.hasError)return const Padding(padding:EdgeInsets.all(14),child:Text('لا توجد تسجيلات متاحة لهذه السورة في فهرس المصدر أو تعذر تحميلها. يمكنك تجربة سورة أخرى.',style:TextStyle(color:Colors.white54,fontSize:11)));
+           return Column(children:episodes.data!.map((item)=>ListTile(
+            dense:true,
+            leading:const Icon(Icons.play_circle_fill,color:gold),
+            title:Text(item['title']!,style:const TextStyle(color:Colors.white,fontSize:12)),
+            subtitle:const Text('تشغيل داخل زاد الآخرة',style:TextStyle(color:Colors.white38,fontSize:10)),
+            onTap:()=>widget.onPlay(item['url']!,item['title']!,album:'خواطر الشيخ الشعراوي — '+name),
+           )).toList());
+          },
+         ),
+        ],
+       ),
+      );
+     }),
      const SizedBox(height:8),
-     const Text('مكتبة صوتية ومرئية للخواطر القرآنية والدروس واللقاءات، تُفتح من المصدر مباشرة حفاظًا على نسبة المحتوى وحقوق أصحابه.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12,height:1.7)),
-     const SizedBox(height:16),
-     SizedBox(width:double.infinity,child:FilledButton.icon(
-      onPressed:()=>launchUrl(Uri.parse('https://elsharawy.com/'),mode:LaunchMode.externalApplication),
-      icon:const Icon(Icons.headphones),label:const Text('استمع إلى خواطر الشعراوي'),
+     Card(color:ink2,child:ListTile(
+      leading:const Icon(Icons.radio,color:gold),
+      title:const Text('البرنامج التراثي — إذاعة القرآن الكريم',style:TextStyle(color:pale)),
+      subtitle:const Text('فتح صفحة البرنامج من المصدر الرسمي',style:TextStyle(color:Colors.white54,fontSize:10)),
+      trailing:const Icon(Icons.open_in_new,color:gold),
+      onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
      )),
-     const SizedBox(height:8),
-     SizedBox(width:double.infinity,child:OutlinedButton.icon(
-      onPressed:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
-      icon:const Icon(Icons.radio,color:gold),label:const Text('البرنامج التراثي — إذاعة القرآن الكريم'),
-     )),
-    ]),
-   ),
-   const SizedBox(height:14),
-   section('تسجيلات موثقة المصدر','يفتح التطبيق المكتبة الأصلية بدل إعادة استضافة ملفات لا نملك حقوق توزيعها.'),
-   Card(color:ink2,child:ListTile(
-    leading:const Icon(Icons.verified_outlined,color:gold),
-    title:const Text('خواطر الشيخ الشعراوي — المكتبة الشاملة',style:TextStyle(color:pale,fontWeight:FontWeight.w600)),
-    subtitle:const Text('أكثر من ألفي مادة صوتية ومرئية بحسب فهرس الموقع',style:TextStyle(color:Colors.white54,fontSize:11)),
-    trailing:const Icon(Icons.open_in_new,color:gold),
-    onTap:()=>launchUrl(Uri.parse('https://elsharawy.com/'),mode:LaunchMode.externalApplication),
-   )),
-   const SizedBox(height:8),
-   Card(color:ink2,child:ListTile(
-    leading:const Icon(Icons.account_balance,color:gold),
-    title:const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale)),
-    subtitle:const Text('صفحة البرنامج التراثي لخواطر الشيخ',style:TextStyle(color:Colors.white54,fontSize:11)),
-    trailing:const Icon(Icons.open_in_new,color:gold),
-    onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
-   )),
-  ],
+    ],
+   );
+  },
  );
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
@@ -947,6 +998,10 @@ class PrayerAlerts{
   'abdulbasit':{'name':'عبدالباسط عبدالصمد','sound':'adhan_abdulbasit'},
   'mishary':{'name':'مشاري راشد العفاسي','sound':'adhan_mishary'},
   'yasser':{'name':'ياسر الدوسري','sound':'adhan_yasser'},
+  'haram_madani':{'name':'أذان الحرم النبوي — المدينة المنورة','sound':'adhan_haram_madani'},
+  'haram_maki':{'name':'أذان الفجر من الحرم المكي','sound':'adhan_haram_maki'},
+  'ali_mala':{'name':'علي بن أحمد ملا — الحرم المكي','sound':'adhan_ali_mala'},
+  'ahmad_amade':{'name':'أحمد العمادي — قطر','sound':'adhan_ahmad_amade'},
  };
  static Future<void> init()=>_initialization??=_initialize();
  static Future<void> _initialize()async{
