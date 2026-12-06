@@ -293,7 +293,7 @@ class _HomeScreenState extends State<HomeScreen>{
     transferHints:{TransferHint.userInitiated,TransferHint.largeFile},
    );
    activeTransfer=await FileDownloader().transfers.start(task);
-   final transfer=activeTransfer!;
+   final transfer=activeTransfer;
    if(!mounted)return;
    showDialog(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
     canPop:false,
