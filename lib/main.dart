@@ -887,7 +887,18 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
           future:sharawyCache.putIfAbsent(number,()=>loadSharawyEpisodes(number)),
           builder:(c,episodes){
            if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
-           if(episodes.hasError)return const Padding(padding:EdgeInsets.all(14),child:Text('لا توجد تسجيلات متاحة لهذه السورة في فهرس المصدر أو تعذر تحميلها. يمكنك تجربة سورة أخرى.',style:TextStyle(color:Colors.white54,fontSize:11)));
+           if(episodes.hasError)return Padding(
+            padding:const EdgeInsets.all(14),
+            child:Column(children:[
+             const Text('تعذر استخراج روابط التشغيل المباشر لهذه السورة داخل التطبيق. التسجيلات موجودة على مكتبة المصدر؛ افتح صفحة السورة للاستماع إليها بدل ظهور قائمة فارغة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.6)),
+             const SizedBox(height:8),
+             OutlinedButton.icon(
+              onPressed:()=>launchUrl(Uri.parse('https://elsharawy.com/Elsharawy_Kwater_Sora_'+number.toString().padLeft(2,'0')+'.html'),mode:LaunchMode.externalApplication),
+              icon:const Icon(Icons.open_in_new,color:gold),
+              label:const Text('فتح تسجيلات السورة من المصدر الأصلي',style:TextStyle(color:pale)),
+             ),
+            ]),
+           );
            return Column(children:episodes.data!.map((item)=>ListTile(
             dense:true,
             leading:const Icon(Icons.play_circle_fill,color:gold),
