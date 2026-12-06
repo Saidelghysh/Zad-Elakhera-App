@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater]
   pull_request:
-    branches: [main]
+    branches: [main, offline-share-update-foundation]
   workflow_dispatch:
 
 permissions:
