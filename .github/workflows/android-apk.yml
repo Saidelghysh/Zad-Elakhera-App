@@ -33,8 +33,11 @@ jobs:
           // AGP/Kotlin toolchain (JavaDocParser NoSuchMethodError). Keep the
           // app's Flutter analyze/tests enabled; skip only this broken library task.
           subprojects {
-              tasks.configureEach {
-                  if (path == ":webview_flutter_android:lintVitalAnalyzeRelease") {
+              if (name == "webview_flutter_android") {
+                  // Disable all release vital-lint tasks for this plugin only.
+                  // The current Android Lint engine crashes in its generated Kotlin
+                  // source (JavaDocParser NoSuchMethodError), not in app code.
+                  tasks.matching { it.name.startsWith("lintVital") }.configureEach {
                       enabled = false
                   }
               }
