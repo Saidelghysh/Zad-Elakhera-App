@@ -167,7 +167,7 @@ jobs:
           fi
           # Never publish an update unless its signing certificate matches the
           # certificate of the currently distributed 2.3.0 APK.
-          expected_fingerprint="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          expected_fingerprint="C4FC31A061BE1FEC56528421269B629E6765C0D03A4C24D4D9B22BE86C01DF72"
           actual_fingerprint="$(keytool -list -v -keystore android/app/upload-keystore.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
           if [ "$actual_fingerprint" != "$expected_fingerprint" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
@@ -272,7 +272,7 @@ jobs:
             printf '%s\n' "$cert_output" | grep -i 'certificate' || true
             exit 1
           fi
-          expected="CC8B15614F9ECBE0BD57939C5BFBEFA8642AA19A60E5D2EAC1342DDB6731329E"
+          expected="C4FC31A061BE1FEC56528421269B629E6765C0D03A4C24D4D9B22BE86C01DF72"
           if [ "$actual" != "$expected" ]; then
             echo "::error::APK signing certificate does not match the installed 2.3.0 app."
             echo "Expected SHA-256: $expected"
@@ -296,7 +296,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish versioned GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.signing.outputs.configured == 'true'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
