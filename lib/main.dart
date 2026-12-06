@@ -891,7 +891,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
       );
      }),
      const SizedBox(height:12),
-     section('بقية التفسير — ملفات صوتية مجمعة','ملفان صوتيان لبقية سور القرآن الكريم'),
+     section('بقية التفسير — ملفات صوتية مجمعة','ملفان صوتيان مجمعان لبقية سور القرآن الكريم'),
      Card(color:ink2,child:ListTile(
       leading:const Icon(Icons.headphones,color:gold),
       title:const Text('من سورة الذاريات إلى سورة الممتحنة',style:TextStyle(color:pale)),
