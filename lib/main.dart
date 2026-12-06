@@ -227,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen>{
   await SharePlus.instance.share(ShareParams(
    title:'زاد الآخرة',
    subject:'تطبيق زاد الآخرة — صدقة جارية',
-   text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق وآخر إصدار:\nhttps://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest',
+   text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق مباشرة (آخر إصدار):\nhttps://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk',
   ));
  }
  bool _isNewerVersion(String latest,String current){
@@ -264,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.0',
+   applicationVersion:'2.3.1',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
