@@ -3,14 +3,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:background_downloader/background_downloader.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:dio/dio.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -272,52 +271,59 @@ class _HomeScreenState extends State<HomeScreen>{
   }
  }
  Future<void> _downloadAndInstallUpdate(String url,String version) async {
-  final progress=ValueNotifier<double>(0);
-  final status=ValueNotifier<String>('جارٍ تجهيز ملف التحديث...');
+  Transfer? activeTransfer;
   var dialogOpen=true;
-  showDialog(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
-   canPop:false,
-   child:AlertDialog(
-    backgroundColor:ink2,
-    title:const Text('تنزيل تحديث زاد الآخرة',style:TextStyle(color:pale)),
-    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-     ValueListenableBuilder<String>(valueListenable:status,builder:(c,v,_)=>Text(v,style:const TextStyle(color:Colors.white70))),
-     const SizedBox(height:14),
-     ValueListenableBuilder<double>(valueListenable:progress,builder:(c,v,_)=>Column(children:[
-      LinearProgressIndicator(value:v==0?null:v,color:gold,backgroundColor:ink3),
-      const SizedBox(height:8),
-      Align(alignment:Alignment.centerLeft,child:Text(v==0?'...':'${(v*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
-     ])),
-     const SizedBox(height:8),
-     const Text('اترك التطبيق مفتوحًا حتى يكتمل التنزيل.',style:TextStyle(color:Colors.white54,fontSize:11)),
-    ]),
-   ),
-  ));
   try{
-   final directory=await getApplicationSupportDirectory();
-   final apkFile=File('${directory.path}/zad-elakhera-${version.replaceAll(RegExp(r'[^0-9.]'),'')}.apk');
-   if(await apkFile.exists())await apkFile.delete();
-   status.value='جارٍ تنزيل الإصدار $version...';
-   await Dio().download(
-    url,apkFile.path,
-    options:Options(followRedirects:true,receiveTimeout:const Duration(minutes:5),sendTimeout:const Duration(seconds:30),headers:const {'Accept':'application/octet-stream'}),
-    onReceiveProgress:(received,total){
-     if(total>0)progress.value=(received/total).clamp(0.0,1.0);
-     status.value=total>0?'تم تنزيل ${(received/1024/1024).toStringAsFixed(1)} من ${(total/1024/1024).toStringAsFixed(1)} ميجابايت':'جارٍ تنزيل ملف التحديث...';
-    },
+   await FileDownloader().start(autoCleanDatabase:true);
+   FileDownloader().configureNotification(
+    running:const TaskNotification('زاد الآخرة','جارٍ تنزيل التحديث: {filename}'),
+    complete:const TaskNotification('زاد الآخرة','اكتمل تنزيل {filename} — افتح التطبيق للتثبيت'),
+    error:const TaskNotification('زاد الآخرة','تعذر تنزيل التحديث'),
+    progressBar:true,
    );
-   if(!await apkFile.exists()||await apkFile.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
-   status.value='اكتمل التنزيل. جارٍ فتح مُثبّت أندرويد...';
+   final safeVersion=version.replaceAll(RegExp(r'[^0-9.]'),'');
+   final task=DownloadTask(
+    url:url,
+    filename:'zad-elakhera-$safeVersion.apk',
+    directory:'updates',
+    baseDirectory:BaseDirectory.applicationSupport,
+    displayName:'تحديث زاد الآخرة $version',
+    retries:3,
+    allowPause:true,
+    updates:Updates.statusAndProgress,
+    transferHints:{TransferHint.userInitiated,TransferHint.largeFile},
+   );
+   activeTransfer=await FileDownloader().transfers.start(task);
+   final transfer=activeTransfer!;
+   if(!mounted)return;
+   showDialog(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
+    canPop:false,
+    child:AlertDialog(
+     backgroundColor:ink2,
+     title:const Text('تنزيل تحديث زاد الآخرة',style:TextStyle(color:pale)),
+     content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('يستمر التنزيل حتى لو انتقلت إلى تطبيق آخر.',style:TextStyle(color:Colors.white70)),
+      const SizedBox(height:14),
+      ValueListenableBuilder<double>(valueListenable:transfer.progressNotifier,builder:(c,v,_)=>Column(children:[
+       LinearProgressIndicator(value:v==0?null:v,color:gold,backgroundColor:ink3),
+       const SizedBox(height:8),
+       Align(alignment:Alignment.centerLeft,child:Text('${(v*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
+      ])),
+      const SizedBox(height:8),
+      const Text('ستصلك أيضًا رسالة عند اكتمال التنزيل.',style:TextStyle(color:Colors.white54,fontSize:11)),
+     ]),
+    ),
+   ));
+   final file=await transfer.file;
+   if(file==null||!await file.exists()||await file.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
-   final result=await OpenFilex.open(apkFile.path,type:'application/vnd.android.package-archive');
+   final result=await OpenFilex.open(file.path,type:'application/vnd.android.package-archive');
    if(mounted&&result.type!=ResultType.done){
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم تنزيل التحديث، لكن تعذر فتح شاشة التثبيت: ${result.message}. افتح الملف من التنزيلات أو اسمح بتثبيت التطبيقات من هذا المصدر.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم تنزيل التحديث، لكن تعذر فتح شاشة التثبيت: ${result.message}. اسمح بتثبيت التطبيقات من هذا المصدر ثم أعد المحاولة.')));
    }
   }catch(e){
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('فشل تنزيل التحديث: $e')));
-  }finally{
-   progress.dispose();status.dispose();
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تنزيل التحديث في الخلفية: $e')));
   }
  }
  void _showAbout(){
