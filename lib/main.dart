@@ -816,43 +816,45 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   );
  }
  Future<List<Map<String,String>>> loadSharawyEpisodes(int surahNumber) async {
-  final pageNumber=surahNumber.toString().padLeft(2,'0');
-  final pageUrl='https://elsharawy.com/Elsharawy_Kwater_Sora_'+pageNumber+'.html';
-  final response=await http.get(Uri.parse(pageUrl),headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3.4'}).timeout(const Duration(seconds:25));
-  if(response.statusCode!=200)throw StateError('صفحة هذه السورة غير متاحة في المصدر');
-  final html=utf8.decode(response.bodyBytes,allowMalformed:true);
-  final found=<Map<String,String>>[];
-  final seen=<String>{};
-  final playerLink=RegExp(r'''(?:href|src)\s*=\s*["']([^"']*mp3player\.php\?[^"']+)["']''',caseSensitive:false);
-  for(final match in playerLink.allMatches(html)){
-   try{
-    final playerUri=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!);
-    final file=playerUri.queryParameters['file'];
-    if(file==null||!file.toLowerCase().endsWith('.mp3'))continue;
-    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(file).toString();
-    if(!seen.add(audioUrl))continue;
-    var label=playerUri.queryParameters['title']??'';
-    label=label.replaceAll(RegExp(r'<[^>]*>'),'').replaceAll('&nbsp;',' ').trim();
-    if(label.isEmpty)label='التسجيل الصوتي ${found.length+1}';
-    found.add({'title':label,'url':audioUrl});
-   }catch(_){}
+  const files=<int,String>{
+   1:'001_Al-Fatihah.mp3',2:'002_Al-Baqarah.mp3',3:'003_Al-Imran.mp3',
+   4:'004_An-Nisa.mp3',5:'005_Al-Maidah.mp3',6:'006_Al-Anam.mp3',
+   7:'007_Al-Araf.mp3',8:'008_Al-Anfal.mp3',9:'009_At-Taubah.mp3',
+   10:'010_Yunus.mp3',11:'011_Hud.mp3',12:'012_Yusuf.mp3',
+   13:'013_Ar-Rad.mp3',14:'014_Ibrahim.mp3',15:'015_Al-Hijr.mp3',
+   16:'016_An-Nahl.mp3',17:'017_Al-Isra.mp3',18:'018_Al-Kahf.mp3',
+   19:'019_Maryam.mp3',20:'020_Ta-Ha.mp3',21:'021_Al-Anbiya.mp3',
+   22:'022_Al-Haj.mp3',23:'023_Al-Muminen.mp3',24:'024_An-Nur.mp3',
+   25:'025_Al-Furqan.mp3',26:'026_Ash-Shuara.mp3',27:'027_An-Naml.mp3',
+   28:'028_Al-Qasas.mp3',29:'029_Al-Ankabot.mp3',30:'030_Ar-Rum.mp3',
+   31:'031_Luqman.mp3',32:'032_As-Sajdah.mp3',33:'033_Al-Ahzab.mp3',
+   34:'034_Saba.mp3',35:'035_Fatir.mp3',36:'036_Ya-Sen.mp3',
+   37:'037_As-Saffat.mp3',38:'038_Sad.mp3',39:'039_Az-Zumar.mp3',
+   40:'040_Ghafir.mp3',41:'041_Fussilat.mp3',42:'042_Ash-Shura.mp3',
+   43:'043_Az-Zukhruf.mp3',44:'044_Ad-Dukhan.mp3',45:'045_Al-Jathiya.mp3',
+   46:'046_Al-Ahqaf.mp3',47:'047_Muhammad.mp3',48:'048_Al-Fath.mp3',
+   49:'049_Al-Hujurat.mp3',50:'050_Qaf.mp3',
+  };
+  const base='https://archive.org/download/Khwater-Sharawy-mp3/';
+  if(files.containsKey(surahNumber)){
+   final number=surahNumber.toString().padLeft(3,'0');
+   final title=files[surahNumber]!.replaceFirst(RegExp(r'^\d+_'),'').replaceAll('.mp3','').replaceAll('_',' ');
+   return [{'title':'تفسير سورة $title','url':base+files[surahNumber]!}];
   }
-  final directMp3=RegExp(r'''(?:href|src)\s*=\s*["']([^"']+\.mp3(?:\?[^"']*)?)["']''',caseSensitive:false);
-  for(final match in directMp3.allMatches(html)){
-   try{
-    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!).toString();
-    if(seen.add(audioUrl))found.add({'title':'التسجيل الصوتي ${found.length+1}','url':audioUrl});
-   }catch(_){}
+  if(surahNumber==51){
+   return [{'title':'تفسير من سورة الذاريات إلى سورة الممتحنة','url':base+'051_a_060.mp3'}];
   }
-  if(found.isEmpty)throw StateError('لم يعثر المصدر على روابط MP3 لهذه السورة');
-  return found;
+  if(surahNumber==61){
+   return [{'title':'تفسير من سورة الصف إلى سورة الناس','url':base+'061_a_114.mp3'}];
+  }
+  throw StateError('لا يوجد ملف صوتي مسجل لهذا الاختيار');
  }
  Widget sharawyTab()=>FutureBuilder<List<dynamic>>(
   future:surahs,
   builder:(context,s){
    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
    if(s.hasError||!s.hasData)return retry('تعذر تحميل فهرس السور',()=>setState(()=>surahs=load('https://api.alquran.cloud/v1/surah','data')));
-   final items=s.data!.take(61).toList();
+   final items=s.data!.take(50).toList();
    return ListView(
     padding:const EdgeInsets.all(14),
     children:[
@@ -860,17 +862,17 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
       padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF284A58),ink2]),border:Border.all(color:gold.withValues(alpha:.42))),
       child:Column(children:[
-       const Icon(Icons.menu_book_rounded,color:gold,size:38),
+       const Icon(Icons.headphones_rounded,color:gold,size:38),
        const SizedBox(height:9),
        const Text('خواطر الإمام محمد متولي الشعراوي',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
        const SizedBox(height:7),
-       const Text('اختر السورة لعرض التسجيلات الصوتية وتشغيلها من داخل التطبيق. تُحمّل روابط MP3 مباشرة من المكتبة الأصلية مع حفظ نسبة المحتوى لمصدره.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
+       const Text('مكتبة ملفات صوتية MP3 فقط. اختر السورة وسيعمل التسجيل من مشغل زاد الآخرة نفسه دون فتح أي موقع أو صفحة خارجية.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
        const SizedBox(height:8),
-       const Text('المصدر: elsharawy.com',style:TextStyle(color:gold,fontSize:10)),
+       const Text('المصدر الصوتي: Internet Archive',style:TextStyle(color:gold,fontSize:10)),
       ]),
      ),
      const SizedBox(height:14),
-     section('خواطر القرآن الكريم','افتح السورة لعرض الحلقات الصوتية المتاحة'),
+     section('تفسير السور — ملفات صوتية','50 ملفًا صوتيًا منفصلًا من الفاتحة إلى سورة ق'),
      ...items.map((raw){
       final surah=Map<String,dynamic>.from(raw as Map);
       final number=surah['number'] as int;
@@ -878,53 +880,39 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
       return Card(
        color:ink2,
        margin:const EdgeInsets.only(bottom:7),
-       child:ExpansionTile(
+       child:ListTile(
         leading:CircleAvatar(backgroundColor:ink3,child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:12))),
         title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),
-        subtitle:Text('خواطر سورة '+name,style:const TextStyle(color:Colors.white54,fontSize:10)),
-        children:[
-         FutureBuilder<List<Map<String,String>>>(
-          future:sharawyCache.putIfAbsent(number,()=>loadSharawyEpisodes(number)),
-          builder:(c,episodes){
-           if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
-           if(episodes.hasError)return Padding(
-            padding:const EdgeInsets.all(14),
-            child:Column(children:[
-             const Text('تعذر تجهيز روابط MP3 المباشرة لهذه السورة. يمكنك تشغيل مكتبة التسجيلات داخل زاد الآخرة دون الخروج إلى المتصفح.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.6)),
-             const SizedBox(height:8),
-             SizedBox(width:double.infinity,child:FilledButton.icon(
-              onPressed:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>SharawyInAppScreen(
-               url:Uri.parse('https://elsharawy.com/Elsharawy_Kwater_Sora_'+number.toString().padLeft(2,'0')+'.html'),
-               pageTitle:'خواطر سورة '+name,
-              ))),
-              icon:const Icon(Icons.headphones),
-              label:const Text('تشغيل التسجيلات داخل التطبيق'),
-             )),
-            ]),
-           );
-           return Column(children:episodes.data!.map((item)=>ListTile(
-            dense:true,
-            leading:const Icon(Icons.play_circle_fill,color:gold),
-            title:Text(item['title']!,style:const TextStyle(color:Colors.white,fontSize:12)),
-            subtitle:const Text('تشغيل داخل زاد الآخرة',style:TextStyle(color:Colors.white38,fontSize:10)),
-            onTap:()=>widget.onPlay(item['url']!,item['title']!,album:'خواطر الشيخ الشعراوي — '+name),
-           )).toList());
-          },
-         ),
-        ],
+        subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
+        trailing:const Icon(Icons.play_circle_fill,color:gold),
+        onTap:()async{
+         final audio=await loadSharawyEpisodes(number);
+         widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي — $name');
+        },
        ),
       );
      }),
-     const SizedBox(height:8),
+     const SizedBox(height:12),
+     section('بقية التفسير — ملفات صوتية مجمعة','ملفان صوتيان لبقية سور القرآن الكريم'),
      Card(color:ink2,child:ListTile(
-      leading:const Icon(Icons.radio,color:gold),
-      title:const Text('البرنامج التراثي — إذاعة القرآن الكريم',style:TextStyle(color:pale)),
-      subtitle:const Text('تشغيل صفحة البرنامج داخل زاد الآخرة',style:TextStyle(color:Colors.white54,fontSize:10)),
-      trailing:const Icon(Icons.play_circle_outline,color:gold),
-      onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>SharawyInAppScreen(
-       url:Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),
-       pageTitle:'البرنامج التراثي',
-      ))),
+      leading:const Icon(Icons.headphones,color:gold),
+      title:const Text('من سورة الذاريات إلى سورة الممتحنة',style:TextStyle(color:pale)),
+      subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
+      trailing:const Icon(Icons.play_circle_fill,color:gold),
+      onTap:()async{
+       final audio=await loadSharawyEpisodes(51);
+       widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي');
+      },
+     )),
+     Card(color:ink2,child:ListTile(
+      leading:const Icon(Icons.headphones,color:gold),
+      title:const Text('من سورة الصف إلى سورة الناس',style:TextStyle(color:pale)),
+      subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
+      trailing:const Icon(Icons.play_circle_fill,color:gold),
+      onTap:()async{
+       final audio=await loadSharawyEpisodes(61);
+       widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي');
+      },
      )),
     ],
    );
