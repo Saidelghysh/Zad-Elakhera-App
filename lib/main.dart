@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -953,7 +952,7 @@ class _SharawyInAppScreenState extends State<SharawyInAppScreen>{
    ..setNavigationDelegate(NavigationDelegate(
     onProgress:(value){if(mounted)setState(()=>progress=value);},
     onWebResourceError:(error){
-     if(error.isForMainFrame&&mounted)setState(()=>loadError=error.description);
+     if(error.isForMainFrame==true&&mounted)setState(()=>loadError=error.description);
     },
     onNavigationRequest:(request){
      final uri=Uri.tryParse(request.url);
