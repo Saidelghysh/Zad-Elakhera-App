@@ -283,8 +283,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 23 ] || [ "$name" != "2.3.1" ]; then
-            echo "::error::Release version must be newer than 2.3.0 (versionCode > 23, versionName 2.3.1)."
+          if [ -z "$code" ] || [ "$code" -le 24 ] || [ "$name" != "2.3.2" ]; then
+            echo "::error::Release version must be newer than 2.3.1 (versionCode > 24, versionName 2.3.2)."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
