@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qcf_quran/qcf_quran.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -44,7 +45,15 @@ class _ZadAppState extends State<ZadApp>{
   player=AudioPlayer();
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
   });
+  try {
+   final session=await AudioSession.instance;
+   await session.configure(const AudioSessionConfiguration.music());
+   await session.setActive(true);
+  } catch(e,st) {
+   debugPrint('Audio session configuration failed: $e $st');
+  }
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
@@ -65,6 +74,8 @@ class _ZadAppState extends State<ZadApp>{
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
   try{
    await audioReady;
+   final session=await AudioSession.instance;
+   await session.setActive(true);
    await player.stop();
    await player.setVolume(1.0);
    radio=isRadio;title=name;
@@ -1029,14 +1040,14 @@ class _PrayerScreenState extends State<PrayerScreen>{
    const SizedBox(height:12),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
    const SizedBox(height:8),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار صوت الأذان'))),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار إشعار الأذان بالصوت'))),
   ]),
  );
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
    await PrayerAlerts.testAdhan(selectedMuezzin);
-   if(mounted)setState(()=>status='تم إرسال إشعار اختبار. تحقق من صوت الإشعار وإعدادات صوت التطبيق في الهاتف.');
+   if(mounted)setState(()=>status='تم إرسال إشعار الاختبار. إذا ظهر بلا صوت، فعّل الصوت لقناة الأذان من إعدادات إشعارات زاد الآخرة.');
   }catch(e){
    if(mounted)setState(()=>status='فشل اختبار صوت الأذان: $e');
   }finally{if(mounted)setState(()=>changing=false);}
@@ -1174,7 +1185,7 @@ class PrayerAlerts{
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
    channelDescription:'اختبار صوت الأذان المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:RawResourceAndroidNotificationSound(chosen['sound']!),
@@ -1209,7 +1220,7 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:RawResourceAndroidNotificationSound(chosen['sound']!),
