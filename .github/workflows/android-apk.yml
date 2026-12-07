@@ -396,7 +396,7 @@ jobs:
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
       - name: Stage verified candidate as a private draft release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/release-2.3.9-update-audio-validation' && steps.signing.outputs.configured == 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/integration-2.3.7-audio-honor' && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
@@ -431,7 +431,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish versioned GitHub Release
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation' || github.ref == 'refs/heads/release-2.3.9-update-audio-validation') && steps.signing.outputs.configured == 'true'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation' || github.ref == 'refs/heads/release-2.3.9-update-audio-validation' || github.ref == 'refs/heads/integration-2.3.7-audio-honor') && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
