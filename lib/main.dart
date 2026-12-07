@@ -1189,6 +1189,9 @@ class PrayerAlerts{
   'haram_maki':{'name':'أذان الفجر من الحرم المكي','sound':'adhan_haram_maki'},
   'ali_mala':{'name':'علي بن أحمد ملا — الحرم المكي','sound':'adhan_ali_mala'},
   'ahmad_amade':{'name':'أحمد العمادي — قطر','sound':'adhan_ahmad_amade'},
+  'minshawi':{'name':'محمد صديق المنشاوي','sound':'adhan_minshawi'},
+  'mohamed_refaat':{'name':'محمد رفعت','sound':'adhan_mohamed_refaat'},
+  'mustafa_ismail':{'name':'مصطفى إسماعيل','sound':'adhan_mustafa_ismail'},
  };
  static Future<void> init()=>_initialization??=_initialize();
  static Future<void> _initialize()async{
