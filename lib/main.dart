@@ -47,6 +47,10 @@ class _ZadAppState extends State<ZadApp>{
    debugPrint('Audio stream error: $e');
    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
   });
+  player.errorStream.listen((error) {
+   debugPrint('Audio player error: $error');
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('مشغل الصوت: ${error.message}')));
+  });
   try {
    final session=await AudioSession.instance;
    await session.configure(const AudioSessionConfiguration.music());
@@ -88,8 +92,28 @@ class _ZadAppState extends State<ZadApp>{
    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
  }
+ Future<void> playBundledAdhan(String selected) async {
+  try {
+   await audioReady;
+   final chosen=PrayerAlerts.muezzinOptions[selected] ?? PrayerAlerts.muezzinOptions['abdulbasit']!;
+   final resource=(chosen['sound'] ?? 'adhan_abdulbasit').toString();
+   final uri=Uri.parse('android.resource://com.saidelghysh.zad_elakhera/raw/$resource');
+   final session=await AudioSession.instance;
+   await session.setActive(true);
+   await player.stop();
+   await player.setVolume(1.0);
+   radio=false;
+   title='أذان — ${chosen['name']}';
+   if(mounted)setState((){});
+   await player.setAudioSource(AudioSource.uri(uri),preload:true);
+   await player.play();
+  } catch(e,st) {
+   debugPrint('Bundled Adhan playback failed: $e\n$st');
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل ملف الأذان داخل التطبيق: $e')));
+  }
+ }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(onTestAdhan:playBundledAdhan),const AzkarScreen()];
   return MaterialApp(
    debugShowCheckedModeBanner:false,
    title:'زاد الآخرة',
@@ -983,7 +1007,11 @@ class _SharawyInAppScreenState extends State<SharawyInAppScreen>{
  );
 }
 
-class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
+class PrayerScreen extends StatefulWidget{
+ final Future<void> Function(String) onTestAdhan;
+ const PrayerScreen({super.key,required this.onTestAdhan});
+ @override State<PrayerScreen> createState()=>_PrayerScreenState();
+}
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
  @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});_restoreAlerts();}
@@ -1040,7 +1068,9 @@ class _PrayerScreenState extends State<PrayerScreen>{
    const SizedBox(height:12),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
    const SizedBox(height:8),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار إشعار الأذان بالصوت'))),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.notifications_active_outlined,color:gold),label:const Text('اختبار إشعار الأذان'))),
+   const SizedBox(height:8),
+   SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>widget.onTestAdhan(selectedMuezzin),icon:const Icon(Icons.play_circle_fill),label:const Text('تشغيل الأذان داخل التطبيق'))),
   ]),
  );
  Future<void> _testAdhan()async{
