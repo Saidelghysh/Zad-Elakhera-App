@@ -776,7 +776,20 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('محمد رفعت','Tasjilat-Mojawada_Kharijia_Mohammed_Refat_uP_bY_mUSLEm'),('كامل يوسف البهتيمي','Tasjilat-Mojawada_Kharijia_Kamel_Yusuf_Albahtemy_uP_bY_mUSLEm'),('أبو العينين شعيشع','Tasjilat-Mojawada_Kharijia_Abou_Il_Ainin_Chichaa_uP_bY_mUSLEm'),('شعبان الصياد','Tasjilat-Mojawada_Kharijia_Chaaben_Sayad-2_uP_bY_mUSLEm'),('عبدالفتاح الشعشاعي','Tasjilat-Mojawada_Kharijia_Abdul-Fatah-Alsheshai_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
  static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
- @override void initState(){super.initState();tabs=TabController(length:5,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+ static const umayyad=[
+  ('آل عمران 169-175 والطارق والفجر — محمد صديق المنشاوي','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0017-169-175_up_by_muslem.mp3'),
+  ('أواخر المؤمنون والرحمن — المنشاوي · 1960','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0034-1960_up_by_muslem.mp3'),
+  ('الانفطار 6-19 والفاتحة وأول البقرة — المنشاوي','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0116-6-19_up_by_muslem.mp3'),
+  ('الإسراء — المنشاوي · المسجد الأموي 1958','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0117--1958_up_by_muslem.mp3'),
+  ('الإسراء والتوبة — المنشاوي · دمشق 1958','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0121-1958_up_by_muslem.mp3'),
+  ('الانفطار والطارق والفجر والفاتحة والبقرة — المنشاوي','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0126-_up_by_muslem.mp3'),
+  ('الإسراء 70-87 — المنشاوي · الأموي 1958','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0168-70-871958_up_by_muslem.mp3'),
+  ('أواخر الأنفال والضحى والشرح والتين والعلق — المنشاوي · 1961','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0033-1961_up_by_muslem.mp3'),
+  ('الطور والنجم والضحى والشرح والتين — المنشاوي','https://archive.org/download/Mohammad_Seddik_Al-Minchaoui_uP_bY_mUSLEm/0670-_up_by_muslem.mp3'),
+  ('مريم 1-36 والتكوير — عبدالباسط · المسجد الأموي 1958','https://archive.org/download/00200111956/002-009-11-36-1958-.mp3'),
+  ('التوبة 18-29 والطارق والبلد والقدر — عبدالباسط · الأموي','https://ia801501.us.archive.org/17/items/00200111956/002-002-118-29-.mp3')
+ ];
+ @override void initState(){super.initState();tabs=TabController(length:6,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
  @override void dispose(){tabs.dispose();super.dispose();}
  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
@@ -784,8 +797,8 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  Future<List<dynamic>> archiveFiles(String id)=>archiveCache.putIfAbsent(id,()=>archive(id));
  @override Widget build(BuildContext context)=>Column(children:[
   const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
-  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي')]),
-  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
+  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي'),Tab(text:'المسجد الأموي')]),
+  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab(),umayyadTab()]))
  ]);
  Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
@@ -812,6 +825,26 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
   ]);
  });
+ Widget umayyadTab()=>ListView(padding:const EdgeInsets.all(14),children:[
+  Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   Text('من رحاب الجامع الأموي بدمشق',style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
+   SizedBox(height:6),
+   Text('مختارات تاريخية من تسجيلات كبار القراء في دمشق خلال خمسينيات وستينيات القرن الماضي. تُشغّل مباشرة داخل مشغل زاد الآخرة.',style:TextStyle(color:Colors.white60,fontSize:12,height:1.6))
+  ])),
+  const SizedBox(height:12),
+  ...umayyad.map((e){
+   final title=e.$1;
+   final isBasit=title.contains('عبدالباسط');
+   return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),child:ListTile(
+    leading:const CircleAvatar(backgroundColor:ink3,child:Icon(Icons.mosque,color:gold)),
+    title:Text(title,style:const TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.w600)),
+    subtitle:const Text('تسجيل تراثي من سوريا · MP3',style:TextStyle(color:Colors.white54,fontSize:10)),
+    trailing:IconButton(tooltip:'تشغيل داخل التطبيق',onPressed:()=>widget.onPlay(e.$2,title,album:'تلاوات المسجد الأموي'),icon:const Icon(Icons.play_circle_fill,color:gold,size:32))
+   ));
+  }),
+  const SizedBox(height:8),
+  const Text('المصادر الصوتية: أرشيف الإنترنت ومكتبات التلاوات التراثية. قد تختلف مدة بعض النسخ بحسب الإصدار.',style:TextStyle(color:Colors.white38,fontSize:10))
+ ]);
  Widget archiveTab(List<(String,String)> items,String heading){
   return ListView(
    padding:const EdgeInsets.all(14),
