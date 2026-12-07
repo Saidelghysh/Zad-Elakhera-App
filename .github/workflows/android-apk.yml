@@ -249,6 +249,9 @@ jobs:
               "adhan_haram_maki.mp3": "Adhan_Fajr_Al_Haram_Al_Maki_(أذان_الفجر_الحرم_المكي).mp3",
               "adhan_ali_mala.mp3": "Ali_Ibn_Ahmad_Mala_HQ.mp3",
               "adhan_ahmad_amade.mp3": "Ahmad_Al_Amade_1_-_Qatar_(أحمد_العمادي_-_قطر).mp3",
+              "adhan_minshawi.mp3": "Mohamed_Siddiq_El-Minshawi_-_Egypt_1_(محمد_صديق_المنشاوي_-_مصر).mp3",
+              "adhan_mohamed_refaat.mp3": "Muhammad_Refaat_-_Cairo_(محمد_رفعت_-_القاهرة).mp3",
+              "adhan_mustafa_ismail.mp3": "Mustafa_Ismail_-_Egypt_(مصطفى_إسماعيل_-_مصر).mp3",
           }
           for target_name, source_name in recordings.items():
               url = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/" + quote(source_name)
@@ -263,7 +266,7 @@ jobs:
           # so explicitly preserve them in release builds.
           keep = Path("android/app/src/main/res/raw/keep.xml")
           keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
+              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade,@raw/adhan_minshawi,@raw/adhan_mohamed_refaat,@raw/adhan_mustafa_ismail" />""")
           for target_name in recordings:
               target = Path("android/app/src/main/res/raw") / target_name
               if not target.is_file() or target.stat().st_size < 10000:
@@ -286,7 +289,7 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -n "$aapt"
           "$aapt" dump resources "$apk" > /tmp/apk-resources.txt
-          for name in adhan_abdulbasit adhan_mishary adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade; do
+          for name in adhan_abdulbasit adhan_mishary adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade adhan_minshawi adhan_mohamed_refaat adhan_mustafa_ismail; do
             if ! grep -Fq ":raw/$name" /tmp/apk-resources.txt; then
               echo "APK is missing Android raw resource: $name"
               exit 1
