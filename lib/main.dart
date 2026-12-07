@@ -48,7 +48,13 @@ class _ZadAppState extends State<ZadApp>{
   player=AudioPlayer();
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
+   appMessengerKey.currentState?.showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
   });
+  try {
+   final session=await AudioSession.instance;
+   await session.configure(const AudioSessionConfiguration.music());
+   await session.setActive(true);
+  } catch(e,st) { debugPrint('Audio session configuration failed: $e $st'); }
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
@@ -69,6 +75,8 @@ class _ZadAppState extends State<ZadApp>{
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
   try{
    await audioReady;
+   final session=await AudioSession.instance;
+   await session.setActive(true);
    await player.stop();
    await player.setVolume(1.0);
    radio=isRadio;title=name;
