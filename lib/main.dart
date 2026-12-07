@@ -1320,7 +1320,40 @@ class AzkarScreen extends StatefulWidget{
  @override State<AzkarScreen> createState()=>_AzkarScreenState();
 }
 class _AzkarScreenState extends State<AzkarScreen>{
- int count=0;String phrase='سبحان الله';
+ int count=0;String phrase='سبحان الله';final Map<String,int> counts={};
+ @override void initState(){super.initState();_loadCounts();}
+ Future<void> _loadCounts()async{
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   final raw=prefs.getString('azkar_tasbeeh_counts_v1');
+   if(raw==null)return;
+   final saved=Map<String,dynamic>.from(jsonDecode(raw) as Map);
+   if(!mounted)return;
+   setState((){
+    for(final entry in saved.entries){counts[entry.key]=int.tryParse(entry.value.toString())??0;}
+    count=counts[phrase]??0;
+   });
+  }catch(e){debugPrint('Could not restore tasbeeh counts: $e');}
+ }
+ Future<void> _saveCounts()async{
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('azkar_tasbeeh_counts_v1',jsonEncode(counts));
+ }
+ void _incrementCount(){
+  HapticFeedback.selectionClick();
+  setState((){
+   count++;
+   counts[phrase]=count;
+  });
+  _saveCounts();
+ }
+ void _resetCount(){
+  setState((){
+   count=0;
+   counts[phrase]=0;
+  });
+  _saveCounts();
+ }
  static const words=['سبحان الله','الحمد لله','الله أكبر','أستغفر الله','لا إله إلا الله','اللهم صل وسلم على نبينا محمد'];
  static const azkar=[
   ('أذكار الصباح','أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.'),
@@ -1336,10 +1369,10 @@ class _AzkarScreenState extends State<AzkarScreen>{
   const Text('زاد القلب',style:TextStyle(color:pale,fontSize:22,fontWeight:FontWeight.bold)),
   const Text('أذكار وأدعية وسبحة',style:TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:14),
   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(22),border:Border.all(color:gold.withValues(alpha:.3))),child:Column(children:[
-   DropdownButton<String>(value:phrase,dropdownColor:ink2,items:words.map((x)=>DropdownMenuItem(value:x,child:Text(x,style:const TextStyle(color:pale)))).toList(),onChanged:(x)=>setState(()=>phrase=x!)),
+   DropdownButton<String>(value:phrase,dropdownColor:ink2,items:words.map((x)=>DropdownMenuItem(value:x,child:Text(x,style:const TextStyle(color:pale)))).toList(),onChanged:(x){if(x==null)return;setState(()=>{phrase=x;count=counts[x]??0;});}),
    Text(count.toString(),style:const TextStyle(color:Colors.white,fontSize:60,fontWeight:FontWeight.w300)),
-   InkWell(onTap:(){HapticFeedback.selectionClick();setState(()=>count++);},borderRadius:BorderRadius.circular(100),child:Container(width:150,height:150,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFF31566A),ink2]),border:Border.all(color:gold,width:3),boxShadow:[BoxShadow(color:gold.withValues(alpha:.12),blurRadius:20)]),child:const Center(child:Text('اذكر الله',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))))),
-   TextButton.icon(onPressed:()=>setState(()=>count=0),icon:const Icon(Icons.refresh),label:const Text('تصفير العداد'))
+   InkWell(onTap:_incrementCount,borderRadius:BorderRadius.circular(100),child:Container(width:150,height:150,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFF31566A),ink2]),border:Border.all(color:gold,width:3),boxShadow:[BoxShadow(color:gold.withValues(alpha:.12),blurRadius:20)]),child:const Center(child:Text('اذكر الله',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))))),
+   TextButton.icon(onPressed:_resetCount,icon:const Icon(Icons.refresh),label:const Text('تصفير العداد'))
   ])),
   const SizedBox(height:18),
   Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withValues(alpha:.24))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
