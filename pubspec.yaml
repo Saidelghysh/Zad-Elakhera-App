@@ -1,7 +1,7 @@
 name: zad_elakhera
 description: "زاد الآخرة — صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله"
 publish_to: "none"
-version: 2.3.6+29
+version: 2.3.7+30
 environment:
   sdk: ">=3.4.0 <4.0.0"
 dependencies:
@@ -13,6 +13,7 @@ dependencies:
   background_downloader: ^9.7.1
   open_filex: ^4.7.0
   just_audio: ^0.9.42
+  audio_session: ^0.1.25
   just_audio_background: ^0.0.1-beta.17
   audio_service: ^0.18.15
   shared_preferences: ^2.3.2
