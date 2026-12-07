@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qcf_quran/qcf_quran.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -24,6 +25,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
+
+final GlobalKey<ScaffoldMessengerState> appMessengerKey=GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
@@ -75,13 +78,14 @@ class _ZadAppState extends State<ZadApp>{
    await player.play();
   }catch(e,st){
    debugPrint('Audio playback failed for $url: $e\n$st');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
+   appMessengerKey.currentState?.showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
  }
  @override Widget build(BuildContext context){
   final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
   return MaterialApp(
    debugShowCheckedModeBanner:false,
+   scaffoldMessengerKey:appMessengerKey,
    title:'زاد الآخرة',
    theme:ThemeData(
     useMaterial3:true,
@@ -983,7 +987,7 @@ class PrayerAlerts{
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
    channelDescription:'اختبار صوت الأذان المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:RawResourceAndroidNotificationSound(chosen['sound']!),
