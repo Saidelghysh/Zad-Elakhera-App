@@ -335,7 +335,7 @@ jobs:
             exit 1
           fi
           apk="build/app/outputs/flutter-apk/app-release.apk"
-          target="Saidelghy/Zad-Elakhera-Releases"
+          target="Saidelghysh/Zad-Elakhera-Releases"
           tag="v2.3.7-honor-test"
           if gh release view "$tag" --repo "$target" >/dev/null 2>&1; then
             is_draft="$(gh release view "$tag" --repo "$target" --json isDraft --jq '.isDraft')"
