@@ -319,8 +319,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 29 ] || [ "$name" != "2.3.7" ]; then
-            echo "::error::Release version must be newer than 2.3.6 (versionCode > 29, versionName 2.3.7)."
+          if [ -z "$code" ] || [ "$code" -le 30 ] || [ "$name" != "2.3.8" ]; then
+            echo "::error::Release version must be newer than 2.3.7 (versionCode > 30, versionName 2.3.8)."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -336,7 +336,7 @@ jobs:
           fi
           apk="build/app/outputs/flutter-apk/app-release.apk"
           target="Saidelghysh/Zad-Elakhera-Releases"
-          tag="v2.3.7-honor-test"
+          tag="v2.3.8-honor-test"
           if gh release view "$tag" --repo "$target" >/dev/null 2>&1; then
             is_draft="$(gh release view "$tag" --repo "$target" --json isDraft --jq '.isDraft')"
             if [ "$is_draft" != "true" ]; then
@@ -346,7 +346,7 @@ jobs:
             gh release upload "$tag" "$apk" --repo "$target" --clobber
           else
             gh release create "$tag" "$apk" --repo "$target" --draft --prerelease \
-              --title "نسخة اختبار خاصة — زاد الآخرة 2.3.7" \
+              --title "نسخة اختبار خاصة — زاد الآخرة 2.3.8" \
               --notes "نسخة اختبار غير منشورة للعامة. تم بناء APK والتحقق آليًا من توقيعه وإصداره. لا تعتمد قبل اختبار التشغيل على هاتف Honor."
           fi
           echo "Draft candidate staged: https://github.com/$target/releases/tag/$tag"
