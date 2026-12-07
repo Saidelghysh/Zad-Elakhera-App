@@ -47,10 +47,6 @@ class _ZadAppState extends State<ZadApp>{
    debugPrint('Audio stream error: $e');
    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
   });
-  player.errorStream.listen((error) {
-   debugPrint('Audio player error: $error');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('مشغل الصوت: ${error.message}')));
-  });
   try {
    final session=await AudioSession.instance;
    await session.configure(const AudioSessionConfiguration.music());
