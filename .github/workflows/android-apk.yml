@@ -290,6 +290,7 @@ jobs:
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: zad-elakhera-final-release-apk
