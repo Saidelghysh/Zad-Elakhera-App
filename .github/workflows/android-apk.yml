@@ -324,6 +324,33 @@ jobs:
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
+      - name: Stage verified candidate as a private draft release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/integration-2.3.7-audio-honor' && steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::RELEASES_TOKEN is missing; cannot stage the verified test APK."
+            exit 1
+          fi
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          target="Saidelghy/Zad-Elakhera-Releases"
+          tag="v2.3.7-honor-test"
+          if gh release view "$tag" --repo "$target" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$tag" --repo "$target" --json isDraft --jq '.isDraft')"
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Refusing to overwrite a non-draft release."
+              exit 1
+            fi
+            gh release upload "$tag" "$apk" --repo "$target" --clobber
+          else
+            gh release create "$tag" "$apk" --repo "$target" --draft --prerelease \
+              --title "نسخة اختبار خاصة — زاد الآخرة 2.3.7" \
+              --notes "نسخة اختبار غير منشورة للعامة. تم بناء APK والتحقق آليًا من توقيعه وإصداره. لا تعتمد قبل اختبار التشغيل على هاتف Honor."
+          fi
+          echo "Draft candidate staged: https://github.com/$target/releases/tag/$tag"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
