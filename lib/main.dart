@@ -1396,3 +1396,29 @@ class _AzkarScreenState extends State<AzkarScreen>{
  static const morningAudio=[
   {'name':'مشاري راشد العفاسي','edition':'إصدار 1434هـ','url':'https://d1.islamhouse.com/data/ar/ih_sounds/chain_01/Mishari_Raashid/Azkar_AlSba7_w_AlMsa/ar_1434_Azkar_AlSba7.mp3'}
  ];
+ @override Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('زاد القلب',style:TextStyle(color:pale,fontSize:22,fontWeight:FontWeight.bold)),
+  const Text('أذكار وأدعية وسبحة',style:TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:14),
+  Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(22),border:Border.all(color:gold.withValues(alpha:.3))),child:Column(children:[
+   DropdownButton<String>(value:phrase,dropdownColor:ink2,items:words.map((x)=>DropdownMenuItem(value:x,child:Text(x,style:const TextStyle(color:pale)))).toList(),onChanged:(x){if(x==null)return;setState((){phrase=x;count=counts[x]??0;});}),
+   Text(count.toString(),style:const TextStyle(color:Colors.white,fontSize:60,fontWeight:FontWeight.w300)),
+   InkWell(onTap:_incrementCount,borderRadius:BorderRadius.circular(100),child:Container(width:150,height:150,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFF31566A),ink2]),border:Border.all(color:gold,width:3),boxShadow:[BoxShadow(color:gold.withValues(alpha:.12),blurRadius:20)]),child:const Center(child:Text('اذكر الله',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))))),
+   TextButton.icon(onPressed:_resetCount,icon:const Icon(Icons.refresh),label:const Text('تصفير العداد'))
+  ])),
+  const SizedBox(height:18),
+  Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withValues(alpha:.24))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   const Text('أذكار الصباح بالصوت',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
+   const SizedBox(height:5),
+   const Text('استمع من مشغل زاد الآخرة دون فتح المتصفح أو تطبيق خارجي.',style:TextStyle(color:Colors.white60,fontSize:12)),
+   const SizedBox(height:12),
+   ...morningAudio.map((item)=>ListTile(contentPadding:EdgeInsets.zero,leading:const CircleAvatar(backgroundColor:ink3,child:Icon(Icons.record_voice_over,color:gold)),title:Text(item['name']!,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),subtitle:Text(item['edition']!,style:const TextStyle(color:Colors.white54,fontSize:11)),trailing:IconButton(tooltip:'تشغيل داخل التطبيق',onPressed:()=>widget.onPlay(item['url']!, 'أذكار الصباح — ${item['name']}',album:'أذكار الصباح'),icon:const Icon(Icons.play_circle_fill,color:gold,size:34)))),
+   const Text('ستضاف أصوات المنشاوي وعبدالباسط والحصري ومصطفى إسماعيل بعد اعتماد تسجيلات أذكار مستقلة وموثوقة لكل قارئ.',style:TextStyle(color:Colors.white54,fontSize:11,height:1.6))
+  ])),
+  const SizedBox(height:18),
+  ...azkar.map((e)=>Card(color:ink2,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.$1,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),const SizedBox(height:8),Text(e.$2,style:const TextStyle(color:Colors.white,height:1.9,fontSize:15))]))))
+ ]);
+}
+class MiniPlayer extends StatelessWidget{
+ final AudioPlayer player;final String title;final bool isRadio;const MiniPlayer({super.key,required this.player,required this.title,required this.isRadio});
+ @override Widget build(BuildContext context)=>StreamBuilder<PlayerState>(stream:player.playerStateStream,builder:(c,s){if(player.audioSource==null)return const SizedBox.shrink();final playing=s.data?.playing??false;return Container(height:60,padding:const EdgeInsets.symmetric(horizontal:14),decoration:const BoxDecoration(color:Color(0xFF132B3E),border:Border(top:BorderSide(color:gold,width:.5))),child:Row(children:[Icon(isRadio?Icons.radio:Icons.graphic_eq,color:gold),const SizedBox(width:10),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:12))),IconButton(onPressed:()=>playing?player.pause():player.play(),icon:Icon(playing?Icons.pause_circle_filled:Icons.play_circle_fill,color:gold,size:30)),IconButton(onPressed:()=>player.stop(),icon:const Icon(Icons.close,color:Colors.white54,size:20))]));});
+}
