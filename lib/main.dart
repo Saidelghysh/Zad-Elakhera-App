@@ -400,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.4',
+   applicationVersion:'2.3.9',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
