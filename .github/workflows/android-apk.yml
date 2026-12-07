@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater]
   pull_request:
-    branches: [main, offline-share-update-foundation]
+    branches: [main, offline-share-update-foundation, integration-2.3.7-audio-honor]
   workflow_dispatch:
 
 permissions:
@@ -319,8 +319,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 28 ] || [ "$name" != "2.3.6" ]; then
-            echo "::error::Release version must be newer than 2.3.5 (versionCode > 28, versionName 2.3.6)."
+          if [ -z "$code" ] || [ "$code" -le 29 ] || [ "$name" != "2.3.7" ]; then
+            echo "::error::Release version must be newer than 2.3.6 (versionCode > 29, versionName 2.3.7)."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
