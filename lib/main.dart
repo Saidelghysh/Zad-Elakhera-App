@@ -645,15 +645,15 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
  static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
- @override void initState(){super.initState();tabs=TabController(length:5,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+ @override void initState(){super.initState();tabs=TabController(length:6,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
  @override void dispose(){tabs.dispose();super.dispose();}
  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
  Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');final f=(jsonDecode(r.body)['files'] as List?)??[];final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')).toList();a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));return a;}
  @override Widget build(BuildContext context)=>Column(children:[
   const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
-  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي')]),
-  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
+  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي'),Tab(text:'الجامع الأموي')]),
+  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab(),umayyadTab()]))
  ]);
  Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
@@ -760,6 +760,44 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
     trailing:const Icon(Icons.open_in_new,color:gold),
     onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
    )),
+  ],
+ );
+ Widget umayyadTab()=>ListView(
+  padding:const EdgeInsets.all(14),
+  children:[
+   Container(
+    padding:const EdgeInsets.all(18),
+    decoration:BoxDecoration(
+     borderRadius:BorderRadius.circular(20),
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF284A58),ink2]),
+     border:Border.all(color:gold.withValues(alpha:.48)),
+    ),
+    child:const Column(children:[
+     Icon(Icons.mosque_rounded,color:gold,size:42),
+     SizedBox(height:10),
+     Text('نوادر الجامع الأموي — دمشق',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
+     SizedBox(height:7),
+     Text('تسجيلات تراثية موثقة النسبة للمسجد الأموي. اختر التلاوة لتعمل مباشرة داخل مشغل زاد الآخرة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12,height:1.7)),
+    ]),
+   ),
+   const SizedBox(height:12),
+   Card(
+    color:ink2,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.22))),
+    child:ListTile(
+     contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:8),
+     leading:const CircleAvatar(backgroundColor:ink3,child:Icon(Icons.play_arrow_rounded,color:gold)),
+     title:const Text('عبدالباسط عبدالصمد — مريم والتكوير',style:TextStyle(color:pale,fontWeight:FontWeight.w600)),
+     subtitle:const Text('المسجد الأموي بدمشق · 1958 · تسجيل كامل من أرشيف الإنترنت',style:TextStyle(color:Colors.white54,fontSize:11,height:1.5)),
+     trailing:const Icon(Icons.headphones,color:gold),
+     onTap:()=>widget.onPlay('https://archive.org/download/00200111956/002-009-11-36-1958-.mp3','عبدالباسط — مريم والتكوير · الجامع الأموي 1958',album:'نوادر الجامع الأموي'),
+    ),
+   ),
+   const SizedBox(height:8),
+   const Padding(
+    padding:EdgeInsets.all(8),
+    child:Text('نضيف بقية التسجيلات بعد التحقق من اسم القارئ ومكان التسجيل وسلامة ملف الصوت؛ لن نضع تسجيلات من إذاعة دمشق أو مساجد أخرى تحت اسم الجامع الأموي.',style:TextStyle(color:Colors.white54,fontSize:11,height:1.7)),
+   ),
   ],
  );
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
