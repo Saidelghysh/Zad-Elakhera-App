@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, integration-2.3.7-audio-honor, release-2.3.9-update-audio-validation]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, integration-2.3.7-audio-honor]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -363,7 +363,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish versioned GitHub Release
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation' || github.ref == 'refs/heads/release-2.3.9-update-audio-validation' || github.ref == 'refs/heads/integration-2.3.7-audio-honor') && steps.signing.outputs.configured == 'true'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation' || github.ref == 'refs/heads/integration-2.3.7-audio-honor') && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
