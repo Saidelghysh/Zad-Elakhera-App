@@ -24,6 +24,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
+final GlobalKey<ScaffoldMessengerState> appMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +47,9 @@ class _ZadAppState extends State<ZadApp>{
   player=AudioPlayer();
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
+   appMessengerKey.currentState
+       ?..hideCurrentSnackBar()
+       ..showSnackBar(SnackBar(content:Text('حدث خطأ في تشغيل الصوت: $e')));
   });
   try {
    final session=await AudioSession.instance;
@@ -80,12 +84,24 @@ class _ZadAppState extends State<ZadApp>{
    await player.setVolume(1.0);
    radio=isRadio;title=name;
    if(mounted)setState((){});
-   // setUrl is the simplest ExoPlayer path for both MP3 files and live streams.
+   appMessengerKey.currentState
+       ?..hideCurrentSnackBar()
+       ..showSnackBar(const SnackBar(
+        duration:Duration(seconds:30),
+        content:Text('جارٍ تحميل التلاوة أو الإذاعة...'),
+       ));
+   // setUrl validates and prepares the remote source before playback begins.
    await player.setUrl(url,headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.2'});
+   appMessengerKey.currentState?.hideCurrentSnackBar();
    await player.play();
   }catch(e,st){
    debugPrint('Audio playback failed for $url: $e\n$st');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
+   appMessengerKey.currentState
+       ?..hideCurrentSnackBar()
+       ..showSnackBar(SnackBar(
+        duration:const Duration(seconds:8),
+        content:Text('تعذر تشغيل الصوت: $e'),
+       ));
   }
  }
  Future<void> playBundledAdhan(String selected) async {
@@ -105,12 +121,15 @@ class _ZadAppState extends State<ZadApp>{
    await player.play();
   } catch(e,st) {
    debugPrint('Bundled Adhan playback failed: $e\n$st');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل ملف الأذان داخل التطبيق: $e')));
+   appMessengerKey.currentState
+       ?..hideCurrentSnackBar()
+       ..showSnackBar(SnackBar(content:Text('تعذر تشغيل ملف الأذان داخل التطبيق: $e')));
   }
  }
  @override Widget build(BuildContext context){
   final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(onTestAdhan:playBundledAdhan),AzkarScreen(onPlay:play)];
   return MaterialApp(
+   scaffoldMessengerKey:appMessengerKey,
    debugShowCheckedModeBanner:false,
    title:'زاد الآخرة',
    theme:ThemeData(
