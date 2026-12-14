@@ -15,3 +15,5 @@ void main() {
     expect(find.text('المصحف الشريف'), findsOneWidget);
   });
 }
+
+// CI re-trigger after repository made public.
