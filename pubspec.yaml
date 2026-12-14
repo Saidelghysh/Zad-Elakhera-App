@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   adhan_dart: ^2.0.2
   cupertino_icons: ^1.0.8
+  zad_icon:
+    path: packages/zad_icon
   http: ^1.2.2
   background_downloader: ^9.7.1
   open_filex: ^4.7.0
