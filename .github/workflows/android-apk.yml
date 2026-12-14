@@ -25,8 +25,8 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
-- name: Restore Zad Al-Akhira launcher icon
-  run: git checkout -- android/app/src/main/res || true
+      - name: Restore Zad Al-Akhira launcher icon
+          run: git checkout -- android/app/src/main/res || true
         
       - name: Work around Android Lint crash in WebView dependency
         run: |
