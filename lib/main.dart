@@ -498,8 +498,13 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Widget mushafPage()=>LayoutBuilder(builder:(pageContext,constraints){
   final media=MediaQuery.of(pageContext);
-  return MediaQuery(
-   data:media.copyWith(size:Size(constraints.maxWidth,constraints.maxHeight)),
+  // Fit the complete Mushaf page (approx. 1:1.55) inside the available
+  // area so no line is cropped at the bottom.
+  var pageWidth=constraints.maxWidth;
+  var pageHeight=pageWidth*1.55;
+  if(pageHeight>constraints.maxHeight){pageHeight=constraints.maxHeight;pageWidth=pageHeight/1.55;}
+  return Center(child:SizedBox(width:pageWidth,height:pageHeight,child:MediaQuery(
+   data:media.copyWith(size:Size(pageWidth,pageHeight)),
    child:PageviewQuran(
     key:ValueKey(revision),
     initialPageNumber:page,
@@ -509,7 +514,7 @@ class _MushafScreenState extends State<MushafScreen>{
     },
     theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)),
    ),
-  );
+  )));
  });
  void showIndex(){
   final search=TextEditingController();
