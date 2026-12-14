@@ -521,9 +521,9 @@ class _MushafScreenState extends State<MushafScreen>{
     itemExtent:pageHeight,
     itemBuilder:(c,i)=>Container(
      color:paper,
-     child:MediaQuery(
+     child:IgnorePointer(child:MediaQuery(
       data:media.copyWith(size:Size(pageWidth,pageHeight)),
-      child:QcfPage(pageNumber:i+1,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F))),
+      child:QcfPage(pageNumber:i+1,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)))),
      ),
     ),
    ),
