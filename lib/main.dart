@@ -438,6 +438,8 @@ class _MushafScreenState extends State<MushafScreen>{
  bool full=false;
  int? bookmark;
  String? reminderTime;
+ ScrollController? _mushafScroll;
+ int _mushafScrollRevision=-1;
  Future<List<dynamic>>? surahs;
 
  @override void initState(){
@@ -498,23 +500,34 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Widget mushafPage()=>LayoutBuilder(builder:(pageContext,constraints){
   final media=MediaQuery.of(pageContext);
-  // Fit the complete Mushaf page (approx. 1:1.55) inside the available
-  // area so no line is cropped at the bottom.
-  var pageWidth=constraints.maxWidth;
-  var pageHeight=pageWidth*1.55;
-  if(pageHeight>constraints.maxHeight){pageHeight=constraints.maxHeight;pageWidth=pageHeight/1.55;}
-  return Center(child:SizedBox(width:pageWidth,height:pageHeight,child:MediaQuery(
-   data:media.copyWith(size:Size(pageWidth,pageHeight)),
-   child:PageviewQuran(
-    key:ValueKey(revision),
-    initialPageNumber:page,
-    onPageChanged:(p){
-     setState(()=>page=p);
-     SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
-    },
-    theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)),
+  final pageWidth=constraints.maxWidth;
+  final pageHeight=pageWidth*1.55;
+  if(_mushafScroll==null||_mushafScrollRevision!=revision){
+   _mushafScroll?.dispose();
+   _mushafScroll=ScrollController(initialScrollOffset:(page-1)*pageHeight);
+   _mushafScrollRevision=revision;
+  }
+  return NotificationListener<ScrollNotification>(
+   onNotification:(n){
+    if(n is ScrollUpdateNotification){
+     final current=((n.metrics.pixels/pageHeight).round()+1).clamp(1,604).toInt();
+     if(current!=page){setState(()=>page=current);SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',current));}
+    }
+    return false;
+   },
+   child:ListView.builder(
+    controller:_mushafScroll,
+    itemCount:604,
+    itemExtent:pageHeight,
+    itemBuilder:(c,i)=>Container(
+     color:paper,
+     child:MediaQuery(
+      data:media.copyWith(size:Size(pageWidth,pageHeight)),
+      child:QcfPage(pageNumber:i+1,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F))),
+     ),
+    ),
    ),
-  )));
+  );
  });
  void showIndex(){
   final search=TextEditingController();
