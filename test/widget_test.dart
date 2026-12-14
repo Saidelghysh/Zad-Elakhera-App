@@ -17,3 +17,5 @@ void main() {
 }
 
 // CI re-trigger after repository made public.
+
+// CI re-trigger for 2.3.12 logo build.
