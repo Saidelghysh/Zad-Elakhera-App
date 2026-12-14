@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:adhan_dart/adhan_dart.dart';
@@ -223,7 +224,7 @@ class _HomeScreenState extends State<HomeScreen>{
  Future<Map<String,dynamic>>? prayerTimes;
  Timer? clock;
  DateTime now=DateTime.now();
- @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});Future.delayed(const Duration(seconds:3),(){if(mounted)_checkForUpdate(silent:true);});}
+ @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});if(!kDebugMode)Future.delayed(const Duration(seconds:3),(){if(mounted)_checkForUpdate(silent:true);});}
  @override void dispose(){clock?.cancel();super.dispose();}
  Future<void> _shareApp() async {
   await SharePlus.instance.share(ShareParams(
