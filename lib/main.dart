@@ -844,35 +844,19 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   );
  }
  Future<List<Map<String,String>>> loadSharawyEpisodes(int surahNumber) async {
-  final pageNumber=surahNumber.toString().padLeft(2,'0');
-  final pageUrl='https://elsharawy.com/Elsharawy_Kwater_Sora_'+pageNumber+'.html';
-  final response=await http.get(Uri.parse(pageUrl),headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3.4'}).timeout(const Duration(seconds:25));
-  if(response.statusCode!=200)throw StateError('صفحة هذه السورة غير متاحة في المصدر');
-  final html=utf8.decode(response.bodyBytes,allowMalformed:true);
+  // elsharawy.com now blocks automated access, so use the complete
+  // archive.org collection of the Shaykh's Khawatir recordings.
+  const collection='Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm';
+  final files=await archive(collection);
+  final prefix=surahNumber<=50?surahNumber.toString().padLeft(3,'0')+'_':(surahNumber<=60?'051_':'061_');
   final found=<Map<String,String>>[];
-  final seen=<String>{};
-  final playerLink=RegExp(r'''(?:href|src)\s*=\s*["']([^"']*mp3player\.php\?[^"']+)["']''',caseSensitive:false);
-  for(final match in playerLink.allMatches(html)){
-   try{
-    final playerUri=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!);
-    final file=playerUri.queryParameters['file'];
-    if(file==null||!file.toLowerCase().endsWith('.mp3'))continue;
-    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(file).toString();
-    if(!seen.add(audioUrl))continue;
-    var label=playerUri.queryParameters['title']??'';
-    label=label.replaceAll(RegExp(r'<[^>]*>'),'').replaceAll('&nbsp;',' ').trim();
-    if(label.isEmpty)label='التسجيل الصوتي ${found.length+1}';
-    found.add({'title':label,'url':audioUrl});
-   }catch(_){}
+  for(final raw in files){
+   final f=raw as Map;
+   final name=f['name'].toString();
+   if(!name.startsWith(prefix))continue;
+   found.add({'title':archiveTitle(f),'url':'https://archive.org/download/'+collection+'/'+Uri.encodeComponent(name)});
   }
-  final directMp3=RegExp(r'''(?:href|src)\s*=\s*["']([^"']+\.mp3(?:\?[^"']*)?)["']''',caseSensitive:false);
-  for(final match in directMp3.allMatches(html)){
-   try{
-    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!).toString();
-    if(seen.add(audioUrl))found.add({'title':'التسجيل الصوتي ${found.length+1}','url':audioUrl});
-   }catch(_){}
-  }
-  if(found.isEmpty)throw StateError('لم يعثر المصدر على روابط MP3 لهذه السورة');
+  if(found.isEmpty)throw StateError('لا توجد تسجيلات متاحة لهذه السورة');
   return found;
  }
  Widget sharawyTab()=>FutureBuilder<List<dynamic>>(
@@ -880,7 +864,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   builder:(context,s){
    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
    if(s.hasError||!s.hasData)return retry('تعذر تحميل فهرس السور',()=>setState(()=>surahs=load('https://api.alquran.cloud/v1/surah','data')));
-   final items=s.data!.take(61).toList();
+   final items=s.data!.take(114).toList();
    return ListView(
     padding:const EdgeInsets.all(14),
     children:[
@@ -894,7 +878,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
        const SizedBox(height:7),
        const Text('اختر السورة لعرض التسجيلات الصوتية وتشغيلها من داخل التطبيق. تُحمّل روابط MP3 مباشرة من المكتبة الأصلية مع حفظ نسبة المحتوى لمصدره.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
        const SizedBox(height:8),
-       const Text('المصدر: elsharawy.com',style:TextStyle(color:gold,fontSize:10)),
+       const Text('المصدر: أرشيف خواطر الشيخ الشعراوي',style:TextStyle(color:gold,fontSize:10)),
       ]),
      ),
      const SizedBox(height:14),
