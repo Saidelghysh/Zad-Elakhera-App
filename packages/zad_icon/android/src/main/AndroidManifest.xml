@@ -2,6 +2,5 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application
         android:icon="@drawable/zad_launcher"
-        android:roundIcon="@drawable/zad_launcher"
-        tools:replace="android:icon,android:roundIcon" />
+        tools:replace="android:icon" />
 </manifest>
