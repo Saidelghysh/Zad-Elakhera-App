@@ -425,13 +425,16 @@ class MushafScreen extends StatefulWidget{
 class _MushafScreenState extends State<MushafScreen>{
  int page=1;
  int revision=0;
+ bool full=false;
+ int? bookmark;
+ String? reminderTime;
  Future<List<dynamic>>? surahs;
 
  @override void initState(){
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt());
+   if(mounted)setState((){page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();bookmark=p.getInt('mushaf_bookmark_page');reminderTime=p.getString('mushaf_reminder_time');});
   });
  }
 
@@ -455,6 +458,49 @@ class _MushafScreenState extends State<MushafScreen>{
   await prefs.setInt('last_mushaf_page',targetPage);
  }
 
+ Future<void> saveBookmark() async {
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setInt('mushaf_bookmark_page',page);
+  if(mounted){setState(()=>bookmark=page);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم حفظ مرجعك عند صفحة $page')));}
+ }
+ Future<void> goBookmark() async {
+  final b=bookmark;if(b==null)return;
+  setState((){page=b;revision++;});
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setInt('last_mushaf_page',b);
+ }
+ Future<void> setReminder() async {
+  final picked=await showTimePicker(context:context,initialTime:const TimeOfDay(hour:20,minute:0),helpText:'تذكير يومي بالتلاوة');
+  if(picked==null)return;
+  await PrayerAlerts.init();
+  final android=PrayerAlerts.plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final granted=await android?.requestNotificationsPermission();
+  if(granted==false){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('إذن الإشعارات غير مسموح به')));return;}
+  final now=tz.TZDateTime.now(tz.local);
+  var when=tz.TZDateTime(tz.local,now.year,now.month,now.day,picked.hour,picked.minute);
+  if(when.isBefore(now))when=when.add(const Duration(days:1));
+  const details=NotificationDetails(android:AndroidNotificationDetails('reading_reminder','تذكير التلاوة',channelDescription:'تذكير يومي بمواصلة قراءة المصحف',importance:Importance.high,priority:Priority.high));
+  await PrayerAlerts.plugin.zonedSchedule(7777,'زاد الآخرة','حان وقت وردك من القرآن، مرجعك محفوظ في التطبيق',when,details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle,matchDateTimeComponents:DateTimeComponents.time);
+  final label=picked.format(context);
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('mushaf_reminder_time',label);
+  if(mounted){setState(()=>reminderTime=label);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('سيصلك تذكير يومي بالتلاوة الساعة $label')));}
+ }
+ Widget mushafPage()=>LayoutBuilder(builder:(pageContext,constraints){
+  final media=MediaQuery.of(pageContext);
+  return MediaQuery(
+   data:media.copyWith(size:Size(constraints.maxWidth,constraints.maxHeight)),
+   child:PageviewQuran(
+    key:ValueKey(revision),
+    initialPageNumber:page,
+    onPageChanged:(p){
+     setState(()=>page=p);
+     SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
+    },
+    theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)),
+   ),
+  );
+ });
  void showIndex(){
   final search=TextEditingController();
   showModalBottomSheet(
@@ -562,7 +608,16 @@ class _MushafScreenState extends State<MushafScreen>{
   ).whenComplete(c.dispose);
  }
 
- @override Widget build(BuildContext context)=>Column(children:[
+ @override Widget build(BuildContext context){
+  if(full){
+   return Stack(children:[
+    Positioned.fill(child:Container(color:paper,child:mushafPage())),
+    Positioned(top:10,right:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:()=>setState(()=>full=false),tooltip:'خروج من ملء الشاشة',icon:const Icon(Icons.fullscreen_exit,color:pale)))),
+    Positioned(top:10,left:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)))),
+    Positioned(bottom:12,left:0,right:0,child:Center(child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),decoration:BoxDecoration(color:ink.withValues(alpha:.72),borderRadius:BorderRadius.circular(20)),child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600))))),
+   ]);
+  }
+  return Column(children:[
   Container(
    margin:const EdgeInsets.fromLTRB(14,8,14,10),
    padding:const EdgeInsets.symmetric(horizontal:14,vertical:11),
@@ -570,7 +625,6 @@ class _MushafScreenState extends State<MushafScreen>{
     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF1B3B50),ink2]),
     borderRadius:BorderRadius.circular(18),
     border:Border.all(color:gold.withValues(alpha:.42)),
-    boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.16),blurRadius:12,offset:const Offset(0,4))],
    ),
    child:Row(children:[
     Container(width:38,height:38,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.6)),color:gold.withValues(alpha:.10)),child:const Icon(Icons.menu_book_rounded,color:gold,size:21)),
@@ -579,53 +633,22 @@ class _MushafScreenState extends State<MushafScreen>{
      Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
      Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white60,fontSize:10)),
     ])),
+    IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
    ]),
   ),
-  Expanded(
-   child:Container(
-    margin:const EdgeInsets.fromLTRB(9,0,9,5),
-    padding:const EdgeInsets.all(4),
-    decoration:BoxDecoration(
-     color:const Color(0xFF102A3A),
-     borderRadius:BorderRadius.circular(15),
-     border:Border.all(color:gold.withValues(alpha:.72),width:1.2),
-     boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.22),blurRadius:14,offset:const Offset(0,4))],
-    ),
-    child:Container(
-     decoration:BoxDecoration(
-      color:paper,
-      borderRadius:BorderRadius.circular(10),
-      border:Border.all(color:const Color(0xFFB99A58).withValues(alpha:.65)),
-     ),
-     clipBehavior:Clip.antiAlias,
-     child:LayoutBuilder(builder:(pageContext,constraints){
-     final media=MediaQuery.of(pageContext);
-     return MediaQuery(
-      data:media.copyWith(size:Size(constraints.maxWidth,constraints.maxHeight)),
-      child:PageviewQuran(
-       key:ValueKey(revision),
-       initialPageNumber:page,
-       onPageChanged:(p){
-        setState(()=>page=p);
-        SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
-       },
-       theme:const QcfThemeData(
-        pageBackgroundColor:paper,
-        verseTextColor:Color(0xFF28251F),
-       ),
-      ),
-     );
-    }),
-    ),
-   ),
-  ),
+  if(bookmark!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,8),child:Row(children:[
+   Expanded(child:OutlinedButton.icon(onPressed:goBookmark,icon:const Icon(Icons.bookmark,color:gold,size:18),label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2))),
+  ])),
+  Expanded(child:Container(color:paper,child:mushafPage())),
   Padding(
    padding:const EdgeInsets.fromLTRB(12,3,12,6),
    child:Row(
     mainAxisAlignment:MainAxisAlignment.center,
     children:[
+     IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
+     IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
      IconButton(onPressed:page>1?()=>setPage(page-1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
      Container(
       padding:const EdgeInsets.symmetric(horizontal:20,vertical:7),
@@ -636,7 +659,8 @@ class _MushafScreenState extends State<MushafScreen>{
     ],
    ),
   ),
- ]);
+  ]);
+ }
 }
 
 class AudioScreen extends StatefulWidget{
