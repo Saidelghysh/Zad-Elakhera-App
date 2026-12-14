@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -18,7 +19,6 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 const ink=Color(0xFF071321), ink2=Color(0xFF10243A), ink3=Color(0xFF18334C);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
@@ -122,17 +122,7 @@ class PrayerTimeService{
  static double longitude=fallbackLongitude;
  static String locationLabel='قطر (موقع افتراضي)';
  static bool usingDeviceLocation=false;
- static bool manualLocation=false;
  static bool _checkedLocationThisSession=false;
- static const Map<String,Map<String,dynamic>> qatarCities={
-  'doha':{'name':'الدوحة','lat':25.2854,'lon':51.5310},
-  'lusail':{'name':'لوسيل','lat':25.4200,'lon':51.4900},
-  'wakrah':{'name':'الوكرة','lat':25.1659,'lon':51.5976},
-  'rayyan':{'name':'الريان','lat':25.2919,'lon':51.4244},
-  'alkhor':{'name':'الخور','lat':25.6804,'lon':51.4969},
-  'dukhan':{'name':'دخان','lat':25.4240,'lon':50.7820},
-  'mesaieed':{'name':'مسيعيد','lat':24.9900,'lon':51.5500},
- };
  static String _dateKey(DateTime d)=>'prayer_times_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
  static String _format(DateTime value){
   final local=value.toLocal();
@@ -144,35 +134,9 @@ class PrayerTimeService{
   longitude=prefs.getDouble('prayer_longitude')??fallbackLongitude;
   locationLabel=prefs.getString('prayer_location_label')??'قطر (موقع افتراضي)';
   usingDeviceLocation=prefs.getBool('prayer_device_location')??false;
-  manualLocation=prefs.getBool('prayer_manual_location')??false;
- }
- static Future<void> setManualCity(String key)async{
-  final city=qatarCities[key];
-  if(city==null)throw ArgumentError('مدينة غير معروفة');
-  latitude=(city['lat'] as num).toDouble();
-  longitude=(city['lon'] as num).toDouble();
-  locationLabel='قطر · '+city['name'].toString();
-  manualLocation=true;
-  usingDeviceLocation=false;
-  _checkedLocationThisSession=true;
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setDouble('prayer_latitude',latitude);
-  await prefs.setDouble('prayer_longitude',longitude);
-  await prefs.setString('prayer_location_label',locationLabel);
-  await prefs.setBool('prayer_device_location',false);
-  await prefs.setBool('prayer_manual_location',true);
-  for(final cacheKey in prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList()){await prefs.remove(cacheKey);}
- }
- static Future<void> useDeviceLocation()async{
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setBool('prayer_manual_location',false);
-  manualLocation=false;
-  _checkedLocationThisSession=false;
-  await ensureLocation(force:true);
  }
  static Future<void> ensureLocation({bool force=false})async{
   await _loadSavedLocation();
-  if(manualLocation){_checkedLocationThisSession=true;return;}
   if(!force && _checkedLocationThisSession)return;
   try{
    if(!await Geolocator.isLocationServiceEnabled())return;
@@ -199,7 +163,6 @@ class PrayerTimeService{
    await prefs.setDouble('prayer_longitude',longitude);
    await prefs.setString('prayer_location_label',locationLabel);
    await prefs.setBool('prayer_device_location',true);
-   await prefs.setBool('prayer_manual_location',false);
   }catch(e){
    debugPrint('Location lookup failed; using saved coordinates: $e');
   }finally{
@@ -243,11 +206,8 @@ class PrayerTimeService{
   return timings;
  }
  static Future<Map<String,dynamic>> refreshForCurrentLocation()async{
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setBool('prayer_manual_location',false);
-  manualLocation=false;
-  _checkedLocationThisSession=false;
   await ensureLocation(force:true);
+  final prefs=await SharedPreferences.getInstance();
   final keys=prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList();
   for(final key in keys){await prefs.remove(key);}
   return loadToday();
@@ -369,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.4',
+   applicationVersion:'2.3.10',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -381,33 +341,6 @@ class _HomeScreenState extends State<HomeScreen>{
     Text('نسأل الله القبول والنفع والأجر لكل من ساهم في نشره.'),
    ],
   );
- }
- Future<void> _showCityPicker()async{
-  final selected=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(
-   backgroundColor:ink2,
-   title:const Text('اختيار المدينة',style:TextStyle(color:pale)),
-   children:[
-    ...PrayerTimeService.qatarCities.entries.map((entry)=>SimpleDialogOption(
-     onPressed:()=>Navigator.pop(ctx,entry.key),
-     child:Row(children:[const Icon(Icons.location_city,color:gold,size:19),const SizedBox(width:10),Text(entry.value['name'].toString(),style:const TextStyle(color:pale))]),
-    )),
-    const Divider(color:Colors.white24),
-    SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'__gps__'),child:const Row(children:[Icon(Icons.my_location,color:gold,size:19),SizedBox(width:10),Text('استخدام موقعي الحالي تلقائيًا',style:TextStyle(color:pale))])),
-   ],
-  ));
-  if(selected==null)return;
-  try{
-   if(selected=='__gps__'){
-    await PrayerTimeService.useDeviceLocation();
-   }else{
-    await PrayerTimeService.setManualCity(selected);
-   }
-   final times=await PrayerTimeService.loadToday();
-   if(await PrayerAlerts.isEnabled())await PrayerAlerts.schedule(times);
-   if(mounted)setState(()=>prayerTimes=Future.value(times));
-  }catch(e){
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحديث المدينة ومواقيت الصلاة: $e')));
-  }
  }
  Future<Map<String,dynamic>> _loadPrayerTimes()=>PrayerTimeService.loadToday();
  DateTime _parse(String value,{DateTime? date}){
@@ -445,7 +378,7 @@ class _HomeScreenState extends State<HomeScreen>{
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:11)),
       Text(next.key,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
-      InkWell(onTap:_showCityPicker,borderRadius:BorderRadius.circular(8),child:Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(mainAxisSize:MainAxisSize.min,children:[Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white60,fontSize:10)),const SizedBox(width:4),const Icon(Icons.edit_location_alt,color:gold,size:13)]))),
+      Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white38,fontSize:10)),
      ])),
      Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
       const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
@@ -492,17 +425,13 @@ class MushafScreen extends StatefulWidget{
 class _MushafScreenState extends State<MushafScreen>{
  int page=1;
  int revision=0;
- String mushafAppearance='madani';
  Future<List<dynamic>>? surahs;
 
  @override void initState(){
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState((){
-    page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
-    mushafAppearance=p.getString('mushaf_appearance')??'madani';
-   });
+   if(mounted)setState(()=>page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt());
   });
  }
 
@@ -512,21 +441,6 @@ class _MushafScreenState extends State<MushafScreen>{
   return (jsonDecode(r.body)['data'] as List);
  }
 
- Future<void> setAppearance(String value) async {
-  setState(()=>mushafAppearance=value);
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setString('mushaf_appearance',value);
- }
- QcfThemeData get currentMushafTheme {
-  switch(mushafAppearance){
-   case 'sepia': return QcfThemeData.sepia();
-   case 'night': return QcfThemeData.dark();
-   default: return const QcfThemeData(
-    pageBackgroundColor:paper,
-    verseTextColor:Color(0xFF28251F),
-   );
-  }
- }
  Future<void> setPage(int value) async {
   final next=value.clamp(1,604).toInt();
   setState(()=>page=next);
@@ -665,17 +579,6 @@ class _MushafScreenState extends State<MushafScreen>{
      Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
      Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white60,fontSize:10)),
     ])),
-    PopupMenuButton<String>(
-     tooltip:'مظهر المصحف',
-     icon:const Icon(Icons.palette_outlined,color:gold),
-     color:ink2,
-     onSelected:setAppearance,
-     itemBuilder:(_)=>const [
-      PopupMenuItem(value:'madani',child:Text('مصحف المدينة — الورقي')),
-      PopupMenuItem(value:'sepia',child:Text('المصحف — لون دافئ')),
-      PopupMenuItem(value:'night',child:Text('المصحف — الوضع الليلي')),
-     ],
-    ),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
    ]),
@@ -708,7 +611,10 @@ class _MushafScreenState extends State<MushafScreen>{
         setState(()=>page=p);
         SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',p));
        },
-       theme:currentMushafTheme,
+       theme:const QcfThemeData(
+        pageBackgroundColor:paper,
+        verseTextColor:Color(0xFF28251F),
+       ),
       ),
      );
     }),
@@ -740,6 +646,7 @@ class AudioScreen extends StatefulWidget{
 }
 class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStateMixin{
  late TabController tabs;Future<List<dynamic>>? reciters,radios,surahs;
+ final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel_Baset_Abd-Samad_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
@@ -752,7 +659,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  @override Widget build(BuildContext context)=>Column(children:[
   const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
   TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي')]),
-  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),archiveTab(haflas,'حفلات وتسجيلات خارجية نادرة'),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
+  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),rareTab(),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
  ]);
  Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
@@ -779,6 +686,75 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
   ]);
  });
+
+ // تلاوات موثقة من المسجد الأموي بدمشق (مصدرها archive.org، تم التحقق من كل ملف)
+ static const umayyad=<String,List<(String,String,String)>>{
+  'محمد صديق المنشاوي':[
+   ('الصف والقصار — الأموي','433-mp-3_202203','433 نادرة المسجد الأموي بدمشق ♦ الصف والقصار ♦ لقارئ القلوب ♥ محمد صديق المنشاوي   صوتي mp3.mp3'),
+   ('الإسراء 70-87 — الأموي 1958','khaled_alridwany_20170723','الاسراء من الاية 70 الى الاية 87 من المسجد الاموى سنة 1958 وهى تلاوة نادرة مع المقدمة.mp3'),
+   ('الروم 17-40 — الأموي 1960','khaled_alridwany_20170723','الروم من الاية 17 الى الاية 40 الجامع الأموي دمشق1960 تلاوة 1.mp3'),
+   ('الصف كاملة والعلق والقارعة والنصر — الأموي','khaled_alridwany_20170723','الصف كاملة والعلق أولها والقارعة والنصر بجودة عالية الاموى بدمشق.mp3'),
+   ('الطور 17-49 والحديد 1-6 — الأموي','khaled_alridwany_20170723','الطور من الاية 17 الى الاية 49 والحديد من أولها الى الاية 6 الجامع الأموي دمشق.mp3'),
+   ('الحشر 18-آخرها والعلق والتكاثر — الأموي','khaled_alridwany_20170723','الحشر من الاية 18 الى آخرها  والعلق والتكاثر الجامع الأموي دمشق.mp3'),
+   ('الشعراء 72-89 والفجر والعلق والقارعة — الأموي','khaled_alridwany_20170723','الشعراء من الاية 72 الى الاية 89 والفجر والعلق والقارعة والهمزة والاخلاص الجامع الأموي دمشق نسخة الاخ.mp3'),
+   ('الانفطار والفاتحة وأول البقرة — الأموي','khaled_alridwany_20170723','الأنفطار من الاية 6 الى آخرها والفاتحة وأول البقرة الجامع الأموي دمشق.mp3'),
+   ('العلق والقارعة والنصر — الأموي 1958','khaled_alridwany_20170723','العلق و القارعة و النصر نادر من المسجد الاموى سنة 1958.mp3'),
+   ('أذان المنشاوي من المسجد الأموي','Athanlelmenshawy','أذان الشيخ محمد صديق المنشاوي.mp3'),
+  ],
+  'عبد الباسط عبد الصمد':[
+   ('مريم والتكوير — الأموي 1958','QamerRahmanQesarHalabhighQualityAbdulbasset.com','مريم والتكوير - المسجد الاموي 1958(افضل نسخة) maryam takwier -syria 1958 - abdulbaset.mp4'),
+   ('الكهف وقصار السور — الأموي 1952/58','QamerRahmanQesarHalabhighQualityAbdulbasset.com','الكهف وقصار السور -المسجد الاموي 1952  58(نسخة1 طويل) kahf qesar -syria copy1 abdulbasset.com.mp3'),
+   ('التوبة والطارق والبلد والقدر — الأموي 1957','QamerRahmanQesarHalabhighQualityAbdulbasset.com','التوبة والطارق والبلد والقدر -المسجد الاموي1957(نسخة3 -الشاملة) topa tariq balad qadr -syria copy3.mp4'),
+   ('الحج والبلد — الأموي 1958','1958_20240228','النسخه الاصليه للشيخ عبدالباسط عبدالصمد من الحج والبلد من مسجد الأموي 1958.mp3'),
+   ('الفتح وقصار السور — الأموي','20240227_20240227_0522','الشيخ عبدالباسط عبدالصمد سورة الفتح  وقصار السور من رحاب المسجد الأموي بسوريا .mp3'),
+   ('الفرقان وعبس والطارق — الأموي 1955','QamerRahmanQesarHalabhighQualityAbdulbasset.com','الفرقان وعبس والطارق -المسجد الاموي 1955(2 -ابوهيمو) forkan abas tairq -syria copy2 abdulbasset.com.mp3'),
+   ('المدثر والقيامة — الأموي 1958','QamerRahmanQesarHalabhighQualityAbdulbasset.com','المدثر والقيامة -المسجد الاموي 1958(نسخة 5) عبدالباسط moddather qiama -syria -copy5 abdulbasset.com.mp3'),
+   ('آل عمران والحاقة — الأموي','QamerRahmanQesarHalabhighQualityAbdulbasset.com','ال عمران والحاقة -المسجد الاموي(نسخة2-كاملة -طويل) al imran haqa -syria copy2 abdulbasset.com.mp4'),
+  ],
+  'عبد الفتاح الشعشاعي':[
+   ('الفتح والحجرات وقريش — الأموي 1956','1955_20250611','الفتح 27-29 الحجرات 1-8 وقريش (مبتورة الحجرات والبينة) من المسجد الأموي 1956م.mp3'),
+   ('الفتح والبينة وقريش — الأموي 1956','1955_20250611','الفتح 27-29 والبينة وقريش من المسجد الاموي عام 1956م.mp3'),
+  ],
+  'مصطفى إسماعيل':[
+   ('آل عمران — الأموي بدمشق','20240105_20240105_0501','سورة آل عمران من المسجد الأموي بدمشق.mp3'),
+   ('الكهف — الأموي 1958','1958_20240122','سورة الكهف المسجد الاموي 1958.mp3'),
+   ('الصلاة على النبي والأذان — الأموي 1957','1957_20231227','الصلاة علي النبي والاذان بالمسجد الاموي 1957 ذكري الشيخ مصطفي اسماعيل.mp3'),
+  ],
+  'محمود علي البنا':[
+   ('آل عمران 185-200 — من تلاوات سوريا','5-185-200-mp-3','5  ال عمران 185-200 من تلاوات سوريا mp3 محمود علي البنا تلاوة خاشعة.mp3'),
+  ],
+ };
+ Widget rareTab(){
+  return ListView(padding:const EdgeInsets.all(14),children:[
+   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF284A58),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.mosque,color:gold,size:38),const SizedBox(height:8),const Text('من المسجد الأموي بدمشق',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('تلاوات العظماء من رحاب الجامع الأموي، موثقة المصدر',style:TextStyle(color:Colors.white60,fontSize:11))])),
+   const SizedBox(height:12),
+   ...umayyad.entries.map((e)=>Card(color:ink2,child:ExpansionTile(
+    leading:const Icon(Icons.library_music,color:gold),
+    title:Text(e.key,style:const TextStyle(color:pale)),
+    subtitle:Text(e.value.length.toString()+' تلاوة من الأموي',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    children:e.value.map((t){
+     final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
+     return ListTile(dense:true,title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.key+' — '+t.$1,album:'من المسجد الأموي بدمشق'));
+    }).toList(),
+   ))),
+   const SizedBox(height:16),
+   section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
+   ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
+    leading:const Icon(Icons.library_music,color:gold),
+    title:Text(e.$1,style:const TextStyle(color:pale)),
+    subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
+    children:[FutureBuilder<List<dynamic>>(future:archive(e.$2),builder:(c,s){
+     if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
+     if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
+     return Column(children:(s.data??[]).map((f){
+      final name=(f as Map)['name'].toString();
+      final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
+      return ListTile(dense:true,title:Text(name,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+name,album:'حفلات وتسجيلات خارجية نادرة'));
+     }).toList());
+    })],
+   ))),
+  ]);
+ }
  Widget archiveTab(List<(String,String)> items,String heading){
   return ListView(
    padding:const EdgeInsets.all(14),
@@ -815,44 +791,43 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
   );
  }
  Future<List<Map<String,String>>> loadSharawyEpisodes(int surahNumber) async {
-  const files=<int,String>{
-   1:'001_Al-Fatihah.mp3',2:'002_Al-Baqarah.mp3',3:'003_Al-Imran.mp3',
-   4:'004_An-Nisa.mp3',5:'005_Al-Maidah.mp3',6:'006_Al-Anam.mp3',
-   7:'007_Al-Araf.mp3',8:'008_Al-Anfal.mp3',9:'009_At-Taubah.mp3',
-   10:'010_Yunus.mp3',11:'011_Hud.mp3',12:'012_Yusuf.mp3',
-   13:'013_Ar-Rad.mp3',14:'014_Ibrahim.mp3',15:'015_Al-Hijr.mp3',
-   16:'016_An-Nahl.mp3',17:'017_Al-Isra.mp3',18:'018_Al-Kahf.mp3',
-   19:'019_Maryam.mp3',20:'020_Ta-Ha.mp3',21:'021_Al-Anbiya.mp3',
-   22:'022_Al-Haj.mp3',23:'023_Al-Muminen.mp3',24:'024_An-Nur.mp3',
-   25:'025_Al-Furqan.mp3',26:'026_Ash-Shuara.mp3',27:'027_An-Naml.mp3',
-   28:'028_Al-Qasas.mp3',29:'029_Al-Ankabot.mp3',30:'030_Ar-Rum.mp3',
-   31:'031_Luqman.mp3',32:'032_As-Sajdah.mp3',33:'033_Al-Ahzab.mp3',
-   34:'034_Saba.mp3',35:'035_Fatir.mp3',36:'036_Ya-Sen.mp3',
-   37:'037_As-Saffat.mp3',38:'038_Sad.mp3',39:'039_Az-Zumar.mp3',
-   40:'040_Ghafir.mp3',41:'041_Fussilat.mp3',42:'042_Ash-Shura.mp3',
-   43:'043_Az-Zukhruf.mp3',44:'044_Ad-Dukhan.mp3',45:'045_Al-Jathiya.mp3',
-   46:'046_Al-Ahqaf.mp3',47:'047_Muhammad.mp3',48:'048_Al-Fath.mp3',
-   49:'049_Al-Hujurat.mp3',50:'050_Qaf.mp3',
-  };
-  const base='https://archive.org/download/Khwater-Sharawy-mp3/';
-  if(files.containsKey(surahNumber)){
-   final title=files[surahNumber]!.replaceFirst(RegExp(r'^\d+_'),'').replaceAll('.mp3','').replaceAll('_',' ');
-   return [{'title':'تفسير سورة $title','url':base+files[surahNumber]!}];
+  final pageNumber=surahNumber.toString().padLeft(2,'0');
+  final pageUrl='https://elsharawy.com/Elsharawy_Kwater_Sora_'+pageNumber+'.html';
+  final response=await http.get(Uri.parse(pageUrl),headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3.4'}).timeout(const Duration(seconds:25));
+  if(response.statusCode!=200)throw StateError('صفحة هذه السورة غير متاحة في المصدر');
+  final html=utf8.decode(response.bodyBytes,allowMalformed:true);
+  final found=<Map<String,String>>[];
+  final seen=<String>{};
+  final playerLink=RegExp(r'''(?:href|src)\s*=\s*["']([^"']*mp3player\.php\?[^"']+)["']''',caseSensitive:false);
+  for(final match in playerLink.allMatches(html)){
+   try{
+    final playerUri=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!);
+    final file=playerUri.queryParameters['file'];
+    if(file==null||!file.toLowerCase().endsWith('.mp3'))continue;
+    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(file).toString();
+    if(!seen.add(audioUrl))continue;
+    var label=playerUri.queryParameters['title']??'';
+    label=label.replaceAll(RegExp(r'<[^>]*>'),'').replaceAll('&nbsp;',' ').trim();
+    if(label.isEmpty)label='التسجيل الصوتي ${found.length+1}';
+    found.add({'title':label,'url':audioUrl});
+   }catch(_){}
   }
-  if(surahNumber==51){
-   return [{'title':'تفسير من سورة الذاريات إلى سورة الممتحنة','url':base+'051_a_060.mp3'}];
+  final directMp3=RegExp(r'''(?:href|src)\s*=\s*["']([^"']+\.mp3(?:\?[^"']*)?)["']''',caseSensitive:false);
+  for(final match in directMp3.allMatches(html)){
+   try{
+    final audioUrl=Uri.parse('https://elsharawy.com/').resolve(match.group(1)!).toString();
+    if(seen.add(audioUrl))found.add({'title':'التسجيل الصوتي ${found.length+1}','url':audioUrl});
+   }catch(_){}
   }
-  if(surahNumber==61){
-   return [{'title':'تفسير من سورة الصف إلى سورة الناس','url':base+'061_a_114.mp3'}];
-  }
-  throw StateError('لا يوجد ملف صوتي مسجل لهذا الاختيار');
+  if(found.isEmpty)throw StateError('لم يعثر المصدر على روابط MP3 لهذه السورة');
+  return found;
  }
  Widget sharawyTab()=>FutureBuilder<List<dynamic>>(
   future:surahs,
   builder:(context,s){
    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
    if(s.hasError||!s.hasData)return retry('تعذر تحميل فهرس السور',()=>setState(()=>surahs=load('https://api.alquran.cloud/v1/surah','data')));
-   final items=s.data!.take(50).toList();
+   final items=s.data!.take(61).toList();
    return ListView(
     padding:const EdgeInsets.all(14),
     children:[
@@ -860,17 +835,17 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
       padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF284A58),ink2]),border:Border.all(color:gold.withValues(alpha:.42))),
       child:Column(children:[
-       const Icon(Icons.headphones_rounded,color:gold,size:38),
+       const Icon(Icons.menu_book_rounded,color:gold,size:38),
        const SizedBox(height:9),
        const Text('خواطر الإمام محمد متولي الشعراوي',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
        const SizedBox(height:7),
-       const Text('مكتبة ملفات صوتية MP3 فقط. اختر السورة وسيعمل التسجيل من مشغل زاد الآخرة نفسه دون فتح أي موقع أو صفحة خارجية.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
+       const Text('اختر السورة لعرض التسجيلات الصوتية وتشغيلها من داخل التطبيق. تُحمّل روابط MP3 مباشرة من المكتبة الأصلية مع حفظ نسبة المحتوى لمصدره.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:11,height:1.7)),
        const SizedBox(height:8),
-       const Text('المصدر الصوتي: Internet Archive',style:TextStyle(color:gold,fontSize:10)),
+       const Text('المصدر: elsharawy.com',style:TextStyle(color:gold,fontSize:10)),
       ]),
      ),
      const SizedBox(height:14),
-     section('تفسير السور — ملفات صوتية','50 ملفًا صوتيًا منفصلًا من الفاتحة إلى سورة ق'),
+     section('خواطر القرآن الكريم','افتح السورة لعرض الحلقات الصوتية المتاحة'),
      ...items.map((raw){
       final surah=Map<String,dynamic>.from(raw as Map);
       final number=surah['number'] as int;
@@ -878,39 +853,36 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
       return Card(
        color:ink2,
        margin:const EdgeInsets.only(bottom:7),
-       child:ListTile(
+       child:ExpansionTile(
         leading:CircleAvatar(backgroundColor:ink3,child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:12))),
         title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),
-        subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
-        trailing:const Icon(Icons.play_circle_fill,color:gold),
-        onTap:()async{
-         final audio=await loadSharawyEpisodes(number);
-         widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي — $name');
-        },
+        subtitle:Text('خواطر سورة '+name,style:const TextStyle(color:Colors.white54,fontSize:10)),
+        children:[
+         FutureBuilder<List<Map<String,String>>>(
+          future:sharawyCache.putIfAbsent(number,()=>loadSharawyEpisodes(number)),
+          builder:(c,episodes){
+           if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
+           if(episodes.hasError)return const Padding(padding:EdgeInsets.all(14),child:Text('لا توجد تسجيلات متاحة لهذه السورة في فهرس المصدر أو تعذر تحميلها. يمكنك تجربة سورة أخرى.',style:TextStyle(color:Colors.white54,fontSize:11)));
+           return Column(children:episodes.data!.map((item)=>ListTile(
+            dense:true,
+            leading:const Icon(Icons.play_circle_fill,color:gold),
+            title:Text(item['title']!,style:const TextStyle(color:Colors.white,fontSize:12)),
+            subtitle:const Text('تشغيل داخل زاد الآخرة',style:TextStyle(color:Colors.white38,fontSize:10)),
+            onTap:()=>widget.onPlay(item['url']!,item['title']!,album:'خواطر الشيخ الشعراوي — '+name),
+           )).toList());
+          },
+         ),
+        ],
        ),
       );
      }),
-     const SizedBox(height:12),
-     section('بقية التفسير — ملفات صوتية مجمعة','ملفان صوتيان مجمعان لبقية سور القرآن الكريم'),
+     const SizedBox(height:8),
      Card(color:ink2,child:ListTile(
-      leading:const Icon(Icons.headphones,color:gold),
-      title:const Text('من سورة الذاريات إلى سورة الممتحنة',style:TextStyle(color:pale)),
-      subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
-      trailing:const Icon(Icons.play_circle_fill,color:gold),
-      onTap:()async{
-       final audio=await loadSharawyEpisodes(51);
-       widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي');
-      },
-     )),
-     Card(color:ink2,child:ListTile(
-      leading:const Icon(Icons.headphones,color:gold),
-      title:const Text('من سورة الصف إلى سورة الناس',style:TextStyle(color:pale)),
-      subtitle:const Text('ملف MP3 — تشغيل داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:10)),
-      trailing:const Icon(Icons.play_circle_fill,color:gold),
-      onTap:()async{
-       final audio=await loadSharawyEpisodes(61);
-       widget.onPlay(audio.first['url']!,audio.first['title']!,album:'خواطر الشيخ الشعراوي');
-      },
+      leading:const Icon(Icons.radio,color:gold),
+      title:const Text('البرنامج التراثي — إذاعة القرآن الكريم',style:TextStyle(color:pale)),
+      subtitle:const Text('فتح صفحة البرنامج من المصدر الرسمي',style:TextStyle(color:Colors.white54,fontSize:10)),
+      trailing:const Icon(Icons.open_in_new,color:gold),
+      onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
      )),
     ],
    );
@@ -918,58 +890,6 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
  );
  Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
-}
-
-class SharawyInAppScreen extends StatefulWidget{
- final Uri url;
- final String pageTitle;
- const SharawyInAppScreen({super.key,required this.url,required this.pageTitle});
- @override State<SharawyInAppScreen> createState()=>_SharawyInAppScreenState();
-}
-class _SharawyInAppScreenState extends State<SharawyInAppScreen>{
- late final WebViewController controller;
- int progress=0;
- String? loadError;
- @override void initState(){
-  super.initState();
-  controller=WebViewController()
-   ..setJavaScriptMode(JavaScriptMode.unrestricted)
-   ..setBackgroundColor(const Color(0xFF071321))
-   ..setNavigationDelegate(NavigationDelegate(
-    onProgress:(value){if(mounted)setState(()=>progress=value);},
-    onWebResourceError:(error){
-     if(error.isForMainFrame==true&&mounted)setState(()=>loadError=error.description);
-    },
-    onNavigationRequest:(request){
-     final uri=Uri.tryParse(request.url);
-     if(uri==null)return NavigationDecision.prevent;
-     final host=uri.host.toLowerCase();
-     if(host=='elsharawy.com'||host=='www.elsharawy.com'||host=='misrquran.gov.eg'||host=='www.misrquran.gov.eg'){
-      return NavigationDecision.navigate;
-     }
-     return NavigationDecision.prevent;
-    },
-   ))
-   ..loadRequest(widget.url);
- }
- @override Widget build(BuildContext context)=>Scaffold(
-  backgroundColor:ink,
-  appBar:AppBar(
-   backgroundColor:ink,
-   foregroundColor:pale,
-   title:Text(widget.pageTitle,style:const TextStyle(fontSize:16)),
-   actions:[IconButton(tooltip:'إعادة تحميل',onPressed:(){setState(()=>loadError=null);controller.reload();},icon:const Icon(Icons.refresh,color:gold))],
-  ),
-  body:Stack(children:[
-   WebViewWidget(controller:controller),
-   if(progress<100)LinearProgressIndicator(value:progress==0?null:progress/100,color:gold,backgroundColor:ink2,minHeight:2),
-   if(loadError!=null)Align(alignment:Alignment.bottomCenter,child:Container(
-    margin:const EdgeInsets.all(12),padding:const EdgeInsets.all(12),
-    decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.3))),
-    child:Text('تعذر تحميل جزء من محتوى الصفحة: $loadError',style:const TextStyle(color:pale,fontSize:11)),
-   )),
-  ]),
- );
 }
 
 class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
