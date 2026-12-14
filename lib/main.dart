@@ -480,7 +480,7 @@ class _MushafScreenState extends State<MushafScreen>{
   var when=tz.TZDateTime(tz.local,now.year,now.month,now.day,picked.hour,picked.minute);
   if(when.isBefore(now))when=when.add(const Duration(days:1));
   const details=NotificationDetails(android:AndroidNotificationDetails('reading_reminder','تذكير التلاوة',channelDescription:'تذكير يومي بمواصلة قراءة المصحف',importance:Importance.high,priority:Priority.high));
-  await PrayerAlerts.plugin.zonedSchedule(7777,'زاد الآخرة','حان وقت وردك من القرآن، مرجعك محفوظ في التطبيق',when,details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle,matchDateTimeComponents:DateTimeComponents.time);
+  await PrayerAlerts.plugin.zonedSchedule(7777,'زاد الآخرة','حان وقت وردك من القرآن، مرجعك محفوظ في التطبيق',when,details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle,matchDateTimeComponents:DateTimeComponents.time,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
   final label=picked.format(context);
   final prefs=await SharedPreferences.getInstance();
   await prefs.setString('mushaf_reminder_time',label);
