@@ -435,6 +435,10 @@ class MushafScreen extends StatefulWidget{
 class _MushafScreenState extends State<MushafScreen>{
  int page=1;
  int revision=0;
+ int surahNumber=1;
+ String surahName='سورة الفاتحة';
+ int surahStart=1;
+ int surahEnd=1;
  bool full=false;
  int? bookmark;
  String? reminderTime;
@@ -446,7 +450,7 @@ class _MushafScreenState extends State<MushafScreen>{
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState((){page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();bookmark=p.getInt('mushaf_bookmark_page');reminderTime=p.getString('mushaf_reminder_time');});
+   if(mounted)setState((){page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();try{setSurahRange(int.parse(getPageData(page).first['surah'].toString()));}catch(_){}bookmark=p.getInt('mushaf_bookmark_page');reminderTime=p.getString('mushaf_reminder_time');});
   });
  }
 
@@ -463,9 +467,15 @@ class _MushafScreenState extends State<MushafScreen>{
   await prefs.setInt('last_mushaf_page',next);
  }
 
- Future<void> openSurah(int number) async {
+ void setSurahRange(int number){
+  surahNumber=number;
+  surahStart=getPageNumber(number,1);
+  surahEnd=number<114?getPageNumber(number+1,1):604;
+  if(surahEnd<surahStart)surahEnd=surahStart;
+ }
+ Future<void> openSurah(int number,[String? name]) async {
   final targetPage=getPageNumber(number,1);
-  setState((){page=targetPage;revision++;});
+  setState((){setSurahRange(number);if(name!=null)surahName=name;page=targetPage;revision++;});
   final prefs=await SharedPreferences.getInstance();
   await prefs.setInt('last_mushaf_page',targetPage);
  }
@@ -477,7 +487,7 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Future<void> goBookmark() async {
   final b=bookmark;if(b==null)return;
-  setState((){page=b;revision++;});
+  setState((){page=b;try{setSurahRange(int.parse(getPageData(b).first['surah'].toString()));}catch(_){}revision++;});
   final prefs=await SharedPreferences.getInstance();
   await prefs.setInt('last_mushaf_page',b);
  }
@@ -504,26 +514,27 @@ class _MushafScreenState extends State<MushafScreen>{
   final pageHeight=pageWidth*1.55;
   if(_mushafScroll==null||_mushafScrollRevision!=revision){
    _mushafScroll?.dispose();
-   _mushafScroll=ScrollController(initialScrollOffset:(page-1)*pageHeight);
+   _mushafScroll=ScrollController(initialScrollOffset:(page-surahStart)*pageHeight);
    _mushafScrollRevision=revision;
   }
   return NotificationListener<ScrollNotification>(
    onNotification:(n){
     if(n is ScrollUpdateNotification){
-     final current=((n.metrics.pixels/pageHeight).round()+1).clamp(1,604).toInt();
+     final current=(surahStart+(n.metrics.pixels/pageHeight).round()).clamp(surahStart,surahEnd).toInt();
      if(current!=page){setState(()=>page=current);SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',current));}
     }
     return false;
    },
    child:ListView.builder(
+    key:ValueKey(revision),
     controller:_mushafScroll,
-    itemCount:604,
+    itemCount:surahEnd-surahStart+1,
     itemExtent:pageHeight,
     itemBuilder:(c,i)=>Container(
      color:paper,
      child:IgnorePointer(child:MediaQuery(
       data:media.copyWith(size:Size(pageWidth,pageHeight)),
-      child:QcfPage(pageNumber:i+1,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)))),
+      child:QcfPage(pageNumber:surahStart+i,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)))),
      ),
     ),
    ),
@@ -600,7 +611,7 @@ class _MushafScreenState extends State<MushafScreen>{
             title:Text(x['name'].toString(),style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),
             subtitle:Text('${isMeccan?'مكية':'مدنية'} · ${x['numberOfAyahs']} آية',style:const TextStyle(color:Colors.white54,fontSize:11)),
             trailing:const Icon(Icons.chevron_left,color:gold,size:20),
-            onTap:(){Navigator.pop(ctx);openSurah(number);},
+            onTap:(){Navigator.pop(ctx);openSurah(number,x['name'].toString());},
            );
           },
          );
@@ -657,9 +668,9 @@ class _MushafScreenState extends State<MushafScreen>{
    child:Row(children:[
     Container(width:38,height:38,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.6)),color:gold.withValues(alpha:.10)),child:const Icon(Icons.menu_book_rounded,color:gold,size:21)),
     const SizedBox(width:10),
-    const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Text('المصحف الشريف',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
-     Text('مصحف المدينة المنورة · 604 صفحات',style:TextStyle(color:Colors.white60,fontSize:10)),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text(surahName,style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
+     const Text('اسحب لفوق لقراءة السورة · الفهرس لاختيار سورة أخرى',style:TextStyle(color:Colors.white60,fontSize:10)),
     ])),
     IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
