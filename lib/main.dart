@@ -223,7 +223,7 @@ class _HomeScreenState extends State<HomeScreen>{
  Future<Map<String,dynamic>>? prayerTimes;
  Timer? clock;
  DateTime now=DateTime.now();
- @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});}
+ @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});Future.delayed(const Duration(seconds:3),(){if(mounted)_checkForUpdate(silent:true);});}
  @override void dispose(){clock?.cancel();super.dispose();}
  Future<void> _shareApp() async {
   await SharePlus.instance.share(ShareParams(
@@ -238,7 +238,7 @@ class _HomeScreenState extends State<HomeScreen>{
   for(var i=0;i<3;i++){final x=i<a.length?a[i]:0,y=i<b.length?b[i]:0;if(x!=y)return x>y;}
   return false;
  }
- Future<void> _checkForUpdate() async {
+ Future<void> _checkForUpdate({bool silent=false}) async {
   try{
    final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:12));
    if(response.statusCode!=200)throw Exception('تعذر الوصول إلى صفحة الإصدارات');
@@ -247,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen>{
    if(latest.isEmpty)throw Exception('لا يوجد إصدار منشور بعد');
    final installed=await PackageInfo.fromPlatform();
    if(!_isNewerVersion(latest,installed.version)){
-    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أنت تستخدم أحدث إصدار من زاد الآخرة.')));
+    if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أنت تستخدم أحدث إصدار من زاد الآخرة.')));
     return;
    }
    final assets=(release['assets'] as List? ?? const []).whereType<Map>().toList();
@@ -266,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen>{
     ],
    ));
   }catch(e){
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
+   if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
   }
  }
  Future<void> _downloadAndInstallUpdate(String url,String version) async {
@@ -339,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.10',
+   applicationVersion:'2.3.11',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
