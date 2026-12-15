@@ -51,7 +51,7 @@ class _ZadAppState extends State<ZadApp>{
  late final AudioPlayer player;
  late final Future<void> audioReady;
  bool audioReadyState=false;
- int tab=0;String title='';bool radio=false;
+ int tab=0;String title='';String subtitle='';bool radio=false;
  @override void initState(){super.initState();audioReady=_initializeAudio();}
  Future<void> _initializeAudio() async {
   // Create the player immediately; do not block playback on the optional
@@ -82,7 +82,7 @@ class _ZadAppState extends State<ZadApp>{
    await audioReady;
    await player.stop();
    await player.setVolume(1.0);
-   radio=isRadio;title=name;
+   radio=isRadio;title=name;subtitle=album;
    if(mounted)setState((){});
    // setUrl is the simplest ExoPlayer path for both MP3 files and live streams.
    await player.setAudioSource(AudioSource.uri(Uri.parse(url),
@@ -111,7 +111,7 @@ class _ZadAppState extends State<ZadApp>{
    home:Scaffold(
     body:SafeArea(child:Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState)MiniPlayer(player:player,title:title,isRadio:radio),
+     if(audioReadyState)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio),
     ])),
     bottomNavigationBar:tab==1?null:NavigationBar(
      height:66,
@@ -1338,7 +1338,94 @@ class _AzkarScreenState extends State<AzkarScreen>{
  ]);
 }
 
-class MiniPlayer extends StatelessWidget{
- final AudioPlayer player;final String title;final bool isRadio;const MiniPlayer({super.key,required this.player,required this.title,required this.isRadio});
- @override Widget build(BuildContext context)=>StreamBuilder<PlayerState>(stream:player.playerStateStream,builder:(c,s){if(player.audioSource==null)return const SizedBox.shrink();final playing=s.data?.playing??false;return Container(height:60,padding:const EdgeInsets.symmetric(horizontal:14),decoration:const BoxDecoration(color:Color(0xFF073B2A),border:Border(top:BorderSide(color:gold,width:.5))),child:Row(children:[Icon(isRadio?Icons.radio:Icons.graphic_eq,color:gold),const SizedBox(width:10),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:12))),IconButton(onPressed:()=>playing?player.pause():player.play(),icon:Icon(playing?Icons.pause_circle_filled:Icons.play_circle_fill,color:gold,size:30)),IconButton(onPressed:()=>player.stop(),icon:const Icon(Icons.close,color:Colors.white54,size:20))]));});
+class MiniPlayer extends StatefulWidget{
+ final AudioPlayer player;final String title;final String subtitle;final bool isRadio;
+ const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio});
+ @override State<MiniPlayer> createState()=>_MiniPlayerState();
+}
+class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin{
+ late final AnimationController _eq;
+ @override void initState(){super.initState();_eq=AnimationController(vsync:this,duration:const Duration(milliseconds:900))..repeat(reverse:true);}
+ @override void dispose(){_eq.dispose();super.dispose();}
+ String _fmt(Duration d){String two(int n)=>n.toString().padLeft(2,'0');final h=d.inHours;final m=two(d.inMinutes.remainder(60));final sec=two(d.inSeconds.remainder(60));return h>0?'$h:$m:$sec':'$m:$sec';}
+ Future<void> _seekBy(int seconds) async {
+  final dur=widget.player.duration;if(dur==null)return;
+  var target=widget.player.position+Duration(seconds:seconds);
+  if(target<Duration.zero)target=Duration.zero;
+  if(target>dur)target=dur;
+  await widget.player.seek(target);
+ }
+ Widget _seekButton(int seconds,IconData icon,bool enabled)=>IconButton(
+  onPressed:enabled?()=>_seekBy(seconds):null,
+  tooltip:seconds<0?'رجوع 15 ثانية':'تقديم 15 ثانية',
+  icon:Stack(alignment:Alignment.center,children:[
+   Icon(icon,color:enabled?gold:gold.withValues(alpha:.3),size:30),
+   Padding(padding:const EdgeInsets.only(top:2),child:Text('15',style:TextStyle(color:enabled?gold:gold.withValues(alpha:.3),fontSize:8,fontWeight:FontWeight.bold))),
+  ]),
+ );
+ @override Widget build(BuildContext context)=>StreamBuilder<PlayerState>(
+  stream:widget.player.playerStateStream,
+  builder:(c,s){
+   if(widget.player.audioSource==null)return const SizedBox.shrink();
+   final playing=s.data?.playing??false;
+   if(playing&&!_eq.isAnimating)_eq.repeat(reverse:true);
+   if(!playing&&_eq.isAnimating)_eq.stop();
+   return Container(
+    margin:const EdgeInsets.fromLTRB(10,6,10,8),
+    padding:const EdgeInsets.fromLTRB(12,10,12,8),
+    decoration:BoxDecoration(
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0A4A33),Color(0xFF04231A)]),
+     borderRadius:BorderRadius.circular(24),
+     border:Border.all(color:gold.withValues(alpha:.65)),
+     boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.35),blurRadius:14,offset:const Offset(0,4))],
+    ),
+    child:Column(mainAxisSize:MainAxisSize.min,children:[
+     Row(children:[
+      zadLogo(46),
+      const SizedBox(width:10),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Row(children:[
+        Flexible(child:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:15,fontWeight:FontWeight.bold))),
+        if(widget.isRadio)...[
+         const SizedBox(width:8),
+         Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),decoration:BoxDecoration(color:Colors.red.withValues(alpha:.18),borderRadius:BorderRadius.circular(10),border:Border.all(color:Colors.redAccent.withValues(alpha:.7))),child:const Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.circle,color:Colors.redAccent,size:7),SizedBox(width:4),Text('مباشر LIVE',style:TextStyle(color:Colors.redAccent,fontSize:9,fontWeight:FontWeight.bold))])),
+        ],
+       ]),
+       const SizedBox(height:2),
+       Text(widget.isRadio?'إذاعة القرآن الكريم • بث مباشر':widget.subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white60,fontSize:11)),
+      ])),
+      _seekButton(-15,Icons.replay, !widget.isRadio),
+      Container(
+       width:54,height:54,
+       decoration:const BoxDecoration(shape:BoxShape.circle,gradient:LinearGradient(colors:[Color(0xFFF0DDAA),gold])),
+       child:IconButton(onPressed:()=>playing?widget.player.pause():widget.player.play(),icon:Icon(playing?Icons.pause:Icons.play_arrow,color:ink,size:30)),
+      ),
+      _seekButton(15,Icons.forward, !widget.isRadio),
+      IconButton(onPressed:()=>widget.player.stop(),tooltip:'إيقاف',icon:const Icon(Icons.close,color:Colors.white54,size:19)),
+     ]),
+     const SizedBox(height:6),
+     AnimatedBuilder(animation:_eq,builder:(c,_)=>SizedBox(height:26,child:Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.center,children:[
+      for(int i=0;i<36;i++)...[
+       Container(width:2.6,height:playing?5+20*(0.25+0.75*((math.sin(_eq.value*math.pi*2+i*0.7)+1)/2))*(1-(i-18).abs()/24):4,decoration:BoxDecoration(color:gold.withValues(alpha:.9),borderRadius:BorderRadius.circular(2))),
+       const SizedBox(width:2.4),
+      ],
+     ]))),
+     StreamBuilder<Duration>(stream:widget.player.positionStream,builder:(c,posSnap){
+      final pos=posSnap.data??Duration.zero;
+      final dur=widget.player.duration;
+      final seekable=!widget.isRadio&&dur!=null&&dur>Duration.zero;
+      final value=seekable?(pos.inMilliseconds/dur.inMilliseconds).clamp(0.0,1.0):0.0;
+      return Row(children:[
+       Text(_fmt(pos),style:const TextStyle(color:pale,fontSize:10)),
+       Expanded(child:SliderTheme(
+        data:SliderTheme.of(context).copyWith(trackHeight:3,thumbShape:const RoundSliderThumbShape(enabledThumbRadius:6),overlayShape:const RoundSliderOverlayShape(overlayRadius:12),activeTrackColor:gold,inactiveTrackColor:gold.withValues(alpha:.25),thumbColor:gold),
+        child:Slider(value:value,onChanged:seekable?(v)=>widget.player.seek(Duration(milliseconds:(v*dur.inMilliseconds).round())):null),
+       )),
+       Text(widget.isRadio?'مباشر':(dur==null?'--:--':_fmt(dur)),style:const TextStyle(color:pale,fontSize:10)),
+      ]);
+     }),
+    ]),
+   );
+  },
+ );
 }
