@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.15',
+   applicationVersion:'2.3.16',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -548,28 +548,57 @@ class _MushafScreenState extends State<MushafScreen>{
   }catch(_){}
   return h;
  }
- // Large-font fix (retry build): QCF lines are ~404 design units wide at the package
- // font size, so the old 400x880 canvas wasted most of the screen when
- // scaled down. Tighten line height (2.2 -> 1.82, still clear of the
- // glyphs) so all 15 lines + surah header/basmala fit a 404x700 canvas,
- // then FittedBox scales the whole page to fill the available box.
- // Worst case: 15 lines x 23.7 x 1.82 = 647 + header/basmala allowance
- // fits 700 with margin; opening pages use a shorter canvas so they
- // scale by width instead of height. No line can clip or merge.
+ // Fill-screen fix: QcfPage multiplies verseHeight by h, so the old
+ // h:0.83 silently tightened lines to 1.51 and left ~25% empty cream
+ // below the last line. Now line spacing is computed from the actual
+ // available height: the 15 printed lines are distributed over the
+ // full page area (like the printed mushaf), font fills the width,
+ // and nothing clips. Canvas height = available height / width scale,
+ // so FittedBox scaling is uniform (no glyph distortion).
+ // Said phone ~412x730 page area: scale 1.02, canvas 404x716,
+ // verseHeight ~2.0, content ~700 design units = full height.
+ // Widths 360-430 / heights 640-800 give verseHeight 1.9-2.2.
  Widget qcfPage(int p,BuildContext c){
-  final designHeight=p<=2?560.0:700.0;
   return Container(
    color:paper,
-   child:Center(child:FittedBox(
-    fit:BoxFit.contain,
-    child:SizedBox(
-     width:404,height:designHeight,
-     child:IgnorePointer(child:MediaQuery(
-      data:MediaQuery.of(c).copyWith(size:Size(404,designHeight),textScaler:TextScaler.linear(1)),
-      child:QcfPage(pageNumber:p,h:0.83,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F),verseNumberColor:Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink,verseHeight:1.82)),
-     )),
-    ),
-   )),
+   child:LayoutBuilder(builder:(ctx,constraints){
+    final availW=constraints.maxWidth;
+    final availH=constraints.maxHeight;
+    const designW=404.0;
+    final scale=availW/designW;
+    final designH=availH/scale;
+    var starts=0;
+    try{for(final r in getPageData(p)){if(int.parse(r['start'].toString())==1)starts++;}}catch(_){}
+    double verseHeight;
+    double h=1.0;
+    double topPad=0;
+    if(p<=2){
+     // Opening pages: fewer lines, package adds a 17.5% top spacer and
+     // fixes line height at 2.2*h. Loosen spacing and centre the block.
+     h=1.18;
+     final est=designH*0.175+starts*42+8*25*2.2*h;
+     topPad=((designH-est)/2).clamp(0.0,120.0).toDouble();
+     verseHeight=2.2;
+    }else{
+     // 15 lines at up to ~23.4 font; each surah header banner adds ~42.
+     verseHeight=((designH-starts*42-6)/(15*23.4)).clamp(1.78,2.35).toDouble();
+    }
+    final contentH=p<=2?designH:15*23.7*verseHeight+starts*42;
+    final canvasH=contentH>designH?contentH:designH;
+    return Center(child:FittedBox(
+     fit:BoxFit.contain,
+     child:SizedBox(
+      width:designW,height:canvasH,
+      child:Padding(
+       padding:EdgeInsets.only(top:topPad),
+       child:IgnorePointer(child:MediaQuery(
+        data:MediaQuery.of(c).copyWith(size:Size(designW,canvasH),textScaler:TextScaler.linear(1)),
+        child:QcfPage(pageNumber:p,h:h,theme:QcfThemeData(pageBackgroundColor:paper,verseTextColor:const Color(0xFF28251F),verseNumberColor:const Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink,verseHeight:verseHeight)),
+       )),
+      ),
+     ),
+    ));
+   }),
   );
  }
  Widget mushafBody(){
