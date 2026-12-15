@@ -118,7 +118,17 @@ class _ZadAppState extends State<ZadApp>{
  bool audioReadyState=false;
  int tab=0;String title='';String subtitle='';bool radio=false;
  String _curUrl='';bool _wantPlay=false;bool _wasPlaying=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
- @override void initState(){super.initState();audioReady=_initializeAudio();}
+ @override void initState(){super.initState();audioReady=_initializeAudio();_playStartupVerse();}
+ Future<void> _playStartupVerse()async{
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   if(!(prefs.getBool('startup_verse_enabled')??true))return;
+   await Future.delayed(const Duration(seconds:1));
+   if(!mounted||_curUrl.isNotEmpty)return;
+   // Al-Ahzab 56 complete, Saad Al-Ghamdi (everyayah exact-verse file, verified).
+   await play('https://everyayah.com/data/Ghamadi_40kbps/033056.mp3','إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ۚ يَا أَيُّهَا الَّذِينَ آمَنُوا صَلُّوا عَلَيْهِ وَسَلِّمُوا تَسْلِيمًا',album:'الأحزاب 56 — سعد الغامدي',silentFail:true);
+  }catch(e){debugPrint('Startup verse skipped: $e');}
+ }
  Future<void> _initializeAudio() async {
   // Create the player immediately; do not block playback on the optional
   // background-media service starting successfully.
@@ -169,13 +179,13 @@ class _ZadAppState extends State<ZadApp>{
    await play('https://stream.radiojar.com/8s5u5tpdtwzuv','إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
   }
  }
- Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
+ Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false})async{
   _retryTimer?.cancel();_stallTimer?.cancel();_retryCount=0;
   _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;
   if(mounted)setState((){});
-  await _loadAndPlay(first:true);
+  await _loadAndPlay(first:true,silentFail:silentFail);
  }
- Future<void> _loadAndPlay({bool first=false})async{
+ Future<void> _loadAndPlay({bool first=false,bool silentFail=false})async{
   try{
    await audioReady;
    await player.stop();
@@ -187,7 +197,7 @@ class _ZadAppState extends State<ZadApp>{
   }catch(e,st){
    debugPrint('Audio playback failed for $_curUrl: $e\n$st');
    if(radio&&_wantPlay){_scheduleReconnect();}
-   else if(first&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
+   else if(first&&!silentFail&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
  }
  void _scheduleReconnect(){
@@ -496,13 +506,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     ));
   }
  }
- void _showSettings(){
+ void _showSettings()async{
+  final prefs=await SharedPreferences.getInstance();
+  var startupVerse=prefs.getBool('startup_verse_enabled')??true;
+  if(!mounted)return;
   showModalBottomSheet(context:context,backgroundColor:ink2,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(ctx)=>Padding(padding:const EdgeInsets.fromLTRB(18,18,18,28),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
    const Row(children:[Icon(Icons.settings,color:gold),SizedBox(width:8),Text('إعدادات التطبيق',style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold))]),
    const SizedBox(height:14),
    ListTile(leading:const Icon(Icons.system_update_alt_rounded,color:gold),title:const Text('التحقق من التحديث',style:TextStyle(color:pale)),subtitle:const Text('تنزيل أحدث إصدار داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_checkForUpdate();}),
    ListTile(leading:const Icon(Icons.share_rounded,color:gold),title:const Text('نشر التطبيق ومشاركته',style:TextStyle(color:pale)),subtitle:const Text('شارك رابط التحميل صدقة جارية',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_shareApp();}),
    ListTile(leading:const Icon(Icons.my_location,color:gold),title:const Text('تحديد الموقع',style:TextStyle(color:pale)),subtitle:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11)),onTap:()async{Navigator.pop(ctx);await PrayerTimeService.ensureLocation(force:true);if(mounted){setState((){});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('الموقع الحالي: ${PrayerTimeService.locationLabel}')));}}),
+   StatefulBuilder(builder:(ctx,setSheetState)=>SwitchListTile(
+    secondary:const Icon(Icons.play_circle_outline,color:gold),
+    title:const Text('آية بدء التشغيل',style:TextStyle(color:pale)),
+    subtitle:const Text('تشغيل آية الصلاة على النبي ﷺ بصوت سعد الغامدي عند فتح التطبيق',style:TextStyle(color:Colors.white54,fontSize:11)),
+    value:startupVerse,activeThumbColor:gold,
+    onChanged:(v)async{startupVerse=v;setSheetState((){});await prefs.setBool('startup_verse_enabled',v);},
+   )),
    ListTile(leading:const Icon(Icons.info_outline_rounded,color:gold),title:const Text('حول التطبيق',style:TextStyle(color:pale)),subtitle:const Text('الإصدار والصدقة الجارية',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_showAbout();}),
   ])));
  }
