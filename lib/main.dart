@@ -52,18 +52,45 @@ class _ZadAppState extends State<ZadApp>{
  late final Future<void> audioReady;
  bool audioReadyState=false;
  int tab=0;String title='';String subtitle='';bool radio=false;
+ String _curUrl='';bool _wantPlay=false;bool _wasPlaying=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
  @override void initState(){super.initState();audioReady=_initializeAudio();}
  Future<void> _initializeAudio() async {
   // Create the player immediately; do not block playback on the optional
   // background-media service starting successfully.
-  player=AudioPlayer();
+  player=AudioPlayer(audioLoadConfiguration:const AudioLoadConfiguration(
+   androidLoadControl:AndroidLoadControl(
+    minBufferDuration:Duration(seconds:60),
+    maxBufferDuration:Duration(seconds:120),
+    bufferForPlaybackDuration:Duration(seconds:5),
+    bufferForPlaybackAfterRebufferDuration:Duration(seconds:10),
+    prioritizeTimeOverSizeThresholds:true,
+   ),
+   darwinLoadControl:DarwinLoadControl(preferredForwardBufferDuration:Duration(seconds:60)),
+  ));
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
+   _scheduleReconnect();
+  });
+  player.playerStateStream.listen((state){
+   final wasPlaying=_wasPlaying;_wasPlaying=state.playing;
+   if(state.processingState==ProcessingState.ready){
+    _retryCount=0;_stallTimer?.cancel();
+    if(!state.playing&&wasPlaying){_wantPlay=false;_retryTimer?.cancel();}
+   } else if(state.playing&&state.processingState==ProcessingState.buffering){
+    // Stall watchdog: a live stream stuck buffering is reconnected fresh
+    // (new redirect token) instead of cutting forever.
+    _stallTimer?.cancel();
+    _stallTimer=Timer(const Duration(seconds:25),_scheduleReconnect);
+   } else if(state.processingState==ProcessingState.completed&&radio&&_wantPlay){
+    _scheduleReconnect();
+   } else if(state.processingState==ProcessingState.idle&&!state.playing){
+    _stallTimer?.cancel();
+   }
   });
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
- @override void dispose(){if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
+ @override void dispose(){_retryTimer?.cancel();_stallTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
   try {
    final response=await http.get(Uri.parse(api+'/radios?language=ar')).timeout(const Duration(seconds:20));
@@ -78,21 +105,33 @@ class _ZadAppState extends State<ZadApp>{
   }
  }
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false})async{
+  _retryTimer?.cancel();_stallTimer?.cancel();_retryCount=0;
+  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;
+  if(mounted)setState((){});
+  await _loadAndPlay(first:true);
+ }
+ Future<void> _loadAndPlay({bool first=false})async{
   try{
    await audioReady;
    await player.stop();
    await player.setVolume(1.0);
-   radio=isRadio;title=name;subtitle=album;
-   if(mounted)setState((){});
-   // setUrl is the simplest ExoPlayer path for both MP3 files and live streams.
-   await player.setAudioSource(AudioSource.uri(Uri.parse(url),
-    headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.2'},
-    tag:MediaItem(id:url,title:name,album:album,artist:'زاد الآخرة',displayTitle:name,displaySubtitle:album)));
+   await player.setAudioSource(AudioSource.uri(Uri.parse(_curUrl),
+    headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3','Icy-MetaData':'1'},
+    tag:MediaItem(id:_curUrl,title:title,album:subtitle,artist:'زاد الآخرة',displayTitle:title,displaySubtitle:subtitle)));
    await player.play();
   }catch(e,st){
-   debugPrint('Audio playback failed for $url: $e\n$st');
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
+   debugPrint('Audio playback failed for $_curUrl: $e\n$st');
+   if(radio&&_wantPlay){_scheduleReconnect();}
+   else if(first&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
+ }
+ void _scheduleReconnect(){
+  if(!radio||!_wantPlay||_curUrl.isEmpty)return;
+  if(_retryTimer?.isActive??false)return;
+  _retryCount++;
+  final delay=Duration(seconds:math.min(30,2<<math.min(_retryCount,4)));
+  debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
+  _retryTimer=Timer(delay,(){if(_wantPlay&&radio)_loadAndPlay();});
  }
  @override Widget build(BuildContext context){
   final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(onHome:()=>setState(()=>tab=0)),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
@@ -356,7 +395,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.18',
+   applicationVersion:'2.3.19',
    applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
