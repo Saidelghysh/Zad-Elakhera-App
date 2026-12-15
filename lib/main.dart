@@ -548,7 +548,7 @@ class _MushafScreenState extends State<MushafScreen>{
   }catch(_){}
   return h;
  }
- // Large-font fix: QCF lines are ~404 design units wide at the package
+ // Large-font fix (retry build): QCF lines are ~404 design units wide at the package
  // font size, so the old 400x880 canvas wasted most of the screen when
  // scaled down. Tighten line height (2.2 -> 1.82, still clear of the
  // glyphs) so all 15 lines + surah header/basmala fit a 404x700 canvas,
