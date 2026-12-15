@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.12',
+   applicationVersion:'2.3.13',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -441,19 +441,31 @@ class _MushafScreenState extends State<MushafScreen>{
  int surahStart=1;
  int surahEnd=1;
  bool full=false;
+ bool scrollMode=false;
  int? bookmark;
  String? reminderTime;
- ScrollController? _mushafScroll;
- int _mushafScrollRevision=-1;
+ ScrollController? _scrollCtl;
+ PageController? _pageCtl;
+ int _ctlRevision=-1;
  Future<List<dynamic>>? surahs;
+ static const surahNames=['سورة الفاتحة','سورة البقرة','سورة آل عمران','سورة النساء','سورة المائدة','سورة الأنعام','سورة الأعراف','سورة الأنفال','سورة التوبة','سورة يونس','سورة هود','سورة يوسف','سورة الرعد','سورة إبراهيم','سورة الحجر','سورة النحل','سورة الإسراء','سورة الكهف','سورة مريم','سورة طه','سورة الأنبياء','سورة الحج','سورة المؤمنون','سورة النور','سورة الفرقان','سورة الشعراء','سورة النمل','سورة القصص','سورة العنكبوت','سورة الروم','سورة لقمان','سورة السجدة','سورة الأحزاب','سورة سبأ','سورة فاطر','سورة يس','سورة الصافات','سورة ص','سورة الزمر','سورة غافر','سورة فصلت','سورة الشورى','سورة الزخرف','سورة الدخان','سورة الجاثية','سورة الأحقاف','سورة محمد','سورة الفتح','سورة الحجرات','سورة ق','سورة الذاريات','سورة الطور','سورة النجم','سورة القمر','سورة الرحمن','سورة الواقعة','سورة الحديد','سورة المجادلة','سورة الحشر','سورة الممتحنة','سورة الصف','سورة الجمعة','سورة المنافقون','سورة التغابن','سورة الطلاق','سورة التحريم','سورة الملك','سورة القلم','سورة الحاقة','سورة المعارج','سورة نوح','سورة الجن','سورة المزمل','سورة المدثر','سورة القيامة','سورة الإنسان','سورة المرسلات','سورة النبأ','سورة النازعات','سورة عبس','سورة التكوير','سورة الانفطار','سورة المطففين','سورة الانشقاق','سورة البروج','سورة الطارق','سورة الأعلى','سورة الغاشية','سورة الفجر','سورة البلد','سورة الشمس','سورة الليل','سورة الضحى','سورة الشرح','سورة التين','سورة العلق','سورة القدر','سورة البينة','سورة الزلزلة','سورة العاديات','سورة القارعة','سورة التكاثر','سورة العصر','سورة الهمزة','سورة الفيل','سورة قريش','سورة الماعون','سورة الكوثر','سورة الكافرون','سورة النصر','سورة المسد','سورة الإخلاص','سورة الفلق','سورة الناس'];
 
  @override void initState(){
   super.initState();
   surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
-   if(mounted)setState((){page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();try{setSurahRange(int.parse(getPageData(page).first['surah'].toString()));}catch(_){}bookmark=p.getInt('mushaf_bookmark_page');reminderTime=p.getString('mushaf_reminder_time');});
+   if(!mounted)return;
+   setState((){
+    page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
+    scrollMode=p.getBool('mushaf_scroll_mode')??false;
+    bookmark=p.getInt('mushaf_bookmark_page');
+    reminderTime=p.getString('mushaf_reminder_time');
+    syncSurahFromPage(page);
+    revision++;
+   });
   });
  }
+ @override void dispose(){_scrollCtl?.dispose();_pageCtl?.dispose();super.dispose();}
 
  Future<List<dynamic>> loadSurahs() async {
   final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
@@ -461,37 +473,55 @@ class _MushafScreenState extends State<MushafScreen>{
   return (jsonDecode(r.body)['data'] as List);
  }
 
- Future<void> setPage(int value) async {
-  final next=value.clamp(1,604).toInt();
-  setState(()=>page=next);
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setInt('last_mushaf_page',next);
- }
-
  void setSurahRange(int number){
-  surahNumber=number;
-  surahStart=getPageNumber(number,1);
-  surahEnd=number<114?getPageNumber(number+1,1):604;
+  surahNumber=number.clamp(1,114).toInt();
+  surahStart=getPageNumber(surahNumber,1);
+  if(surahNumber>=114){surahEnd=604;}
+  else{
+   final nextStart=getPageNumber(surahNumber+1,1);
+   // If the next surah starts at the top of its first page, this surah
+   // ended on the previous page; otherwise they share that page.
+   var firstOnNext=surahNumber+1;
+   try{firstOnNext=int.parse(getPageData(nextStart).first['surah'].toString());}catch(_){}
+   surahEnd=firstOnNext==surahNumber+1?nextStart-1:nextStart;
+  }
   if(surahEnd<surahStart)surahEnd=surahStart;
+  surahName=surahNames[surahNumber-1];
+ }
+ void syncSurahFromPage(int p){
+  try{setSurahRange(int.parse(getPageData(p).first['surah'].toString()));}catch(_){}
+ }
+ Future<void> savePage(int v) async {
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setInt('last_mushaf_page',v);
+ }
+ void goToPage(int value){
+  final next=value.clamp(1,604).toInt();
+  setState((){page=next;syncSurahFromPage(next);revision++;});
+  savePage(next);
+ }
+ void onPageSwiped(int index){
+  final next=index+1;
+  if(next==page)return;
+  setState((){page=next;syncSurahFromPage(next);});
+  savePage(next);
  }
  Future<void> openSurah(int number,[String? name]) async {
   final targetPage=getPageNumber(number,1);
   setState((){setSurahRange(number);if(name!=null)surahName=name;page=targetPage;revision++;});
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setInt('last_mushaf_page',targetPage);
+  savePage(targetPage);
  }
-
+ Future<void> toggleMode() async {
+  setState((){scrollMode=!scrollMode;revision++;});
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setBool('mushaf_scroll_mode',scrollMode);
+ }
  Future<void> saveBookmark() async {
   final prefs=await SharedPreferences.getInstance();
   await prefs.setInt('mushaf_bookmark_page',page);
   if(mounted){setState(()=>bookmark=page);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم حفظ مرجعك عند صفحة $page')));}
  }
- Future<void> goBookmark() async {
-  final b=bookmark;if(b==null)return;
-  setState((){page=b;try{setSurahRange(int.parse(getPageData(b).first['surah'].toString()));}catch(_){}revision++;});
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setInt('last_mushaf_page',b);
- }
+ void goBookmark(){final b=bookmark;if(b!=null)goToPage(b);}
  Future<void> setReminder() async {
   final picked=await showTimePicker(context:context,initialTime:const TimeOfDay(hour:20,minute:0),helpText:'تذكير يومي بالتلاوة');
   if(picked==null)return;
@@ -509,38 +539,78 @@ class _MushafScreenState extends State<MushafScreen>{
   await prefs.setString('mushaf_reminder_time',label);
   if(mounted){setState(()=>reminderTime=label);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('سيصلك تذكير يومي بالتلاوة الساعة $label')));}
  }
- Widget mushafPage()=>LayoutBuilder(builder:(pageContext,constraints){
-  final media=MediaQuery.of(pageContext);
-  final pageWidth=constraints.maxWidth;
-  final pageHeight=pageWidth*1.55;
-  if(_mushafScroll==null||_mushafScrollRevision!=revision){
-   _mushafScroll?.dispose();
-   _mushafScroll=ScrollController(initialScrollOffset:(page-surahStart)*pageHeight);
-   _mushafScrollRevision=revision;
+ double pageContentHeight(int p,double width){
+  // QcfPage uses a fixed font per width class: 15 lines of text plus
+  // surah header / basmala allowance. Never clip the page bottom.
+  final lines=width<360?660.0:(width<600?762.0:495.0);
+  var h=lines+150;
+  if(p<=2)h+=260; // opening pages have top spacing and a larger font
+  return h;
+ }
+ Widget qcf(int p)=>QcfPage(pageNumber:p,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)));
+ Widget mushafBody(){
+  if(_ctlRevision!=revision){
+   _scrollCtl?.dispose();_pageCtl?.dispose();
+   _pageCtl=PageController(initialPage:page-1);
+   _scrollCtl=null; // created in scroll layout where width is known
+   _ctlRevision=revision;
   }
-  return NotificationListener<ScrollNotification>(
-   onNotification:(n){
-    if(n is ScrollUpdateNotification){
-     final current=(surahStart+(n.metrics.pixels/pageHeight).round()).clamp(surahStart,surahEnd).toInt();
-     if(current!=page){setState(()=>page=current);SharedPreferences.getInstance().then((x)=>x.setInt('last_mushaf_page',current));}
-    }
-    return false;
-   },
-   child:ListView.builder(
-    key:ValueKey(revision),
-    controller:_mushafScroll,
-    itemCount:surahEnd-surahStart+1,
-    itemExtent:pageHeight,
-    itemBuilder:(c,i)=>Container(
-     color:paper,
-     child:IgnorePointer(child:MediaQuery(
-      data:media.copyWith(size:Size(pageWidth,pageHeight)),
-      child:QcfPage(pageNumber:surahStart+i,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)))),
-     ),
+  if(!scrollMode){
+   // Default: one complete page filling the screen, as QcfPage is
+   // designed. RTL PageView: swipe right-to-left direction of a
+   // printed mushaf (next page revealed by swiping rightwards).
+   return PageView.builder(
+    key:ValueKey('pages$revision'),
+    controller:_pageCtl,
+    itemCount:604,
+    onPageChanged:onPageSwiped,
+    itemBuilder:(c,i)=>Container(color:paper,child:MediaQuery(
+     data:MediaQuery.of(c).copyWith(textScaler:TextScaler.linear(1)),
+     child:qcf(i+1),
+    )),
+   );
+  }
+  return LayoutBuilder(builder:(ctx,constraints){
+   final media=MediaQuery.of(ctx);
+   final width=constraints.maxWidth;
+   if(_scrollCtl==null){
+    var offset=0.0;
+    for(var p=surahStart;p<page;p++)offset+=pageContentHeight(p,width);
+    _scrollCtl=ScrollController(initialScrollOffset:offset);
+   }
+   return NotificationListener<ScrollNotification>(
+    onNotification:(n){
+     if(n is ScrollUpdateNotification){
+      var acc=0.0;var current=surahEnd;
+      for(var p=surahStart;p<=surahEnd;p++){
+       final h=pageContentHeight(p,width);
+       if(n.metrics.pixels<acc+h*0.5){current=p;break;}
+       acc+=h;
+      }
+      if(current!=page){setState((){page=current;syncSurahFromPage(current);});savePage(current);}
+     }
+     return false;
+    },
+    child:ListView.builder(
+     key:ValueKey('scroll$revision'),
+     controller:_scrollCtl,
+     itemCount:surahEnd-surahStart+1,
+     itemBuilder:(c,i){
+      final p=surahStart+i;
+      final h=pageContentHeight(p,width);
+      return Container(
+       height:h,
+       color:paper,
+       child:IgnorePointer(child:MediaQuery(
+        data:media.copyWith(size:Size(width,h),textScaler:TextScaler.linear(1)),
+        child:qcf(p),
+       )),
+      );
+     },
     ),
-   ),
-  );
- });
+   );
+  });
+ }
  void showIndex(){
   final search=TextEditingController();
   showModalBottomSheet(
@@ -624,7 +694,6 @@ class _MushafScreenState extends State<MushafScreen>{
    ),
   ).whenComplete(search.dispose);
  }
-
  void jump(){
   final c=TextEditingController(text:page.toString());
   showDialog(
@@ -638,7 +707,7 @@ class _MushafScreenState extends State<MushafScreen>{
      FilledButton(
       onPressed:(){
        final v=int.tryParse(c.text);
-       if(v!=null&&v>=1&&v<=604){setPage(v).then((_){if(mounted)setState(()=>revision++);});}
+       if(v!=null&&v>=1&&v<=604)goToPage(v);
        Navigator.pop(ctx);
       },
       child:const Text('انتقال'),
@@ -651,7 +720,7 @@ class _MushafScreenState extends State<MushafScreen>{
  @override Widget build(BuildContext context){
   if(full){
    return Stack(children:[
-    Positioned.fill(child:Container(color:paper,child:mushafPage())),
+    Positioned.fill(child:Container(color:paper,child:mushafBody())),
     Positioned(top:10,right:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:()=>setState(()=>full=false),tooltip:'خروج من ملء الشاشة',icon:const Icon(Icons.fullscreen_exit,color:pale)))),
     Positioned(top:10,left:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)))),
     Positioned(bottom:12,left:0,right:0,child:Center(child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),decoration:BoxDecoration(color:ink.withValues(alpha:.72),borderRadius:BorderRadius.circular(20)),child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600))))),
@@ -671,8 +740,9 @@ class _MushafScreenState extends State<MushafScreen>{
     const SizedBox(width:10),
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text(surahName,style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
-     const Text('اسحب لفوق لقراءة السورة · الفهرس لاختيار سورة أخرى',style:TextStyle(color:Colors.white60,fontSize:10)),
+     Text(scrollMode?'اسحب لفوق لقراءة السورة · الفهرس لاختيار سورة أخرى':'اسحب لليمين للصفحة التالية · الفهرس لاختيار سورة',style:const TextStyle(color:Colors.white60,fontSize:10)),
     ])),
+    IconButton(onPressed:toggleMode,tooltip:scrollMode?'عرض صفحة كاملة':'سكرول لأعلى داخل السورة',icon:Icon(scrollMode?Icons.menu_book_rounded:Icons.swap_vert_rounded,color:gold)),
     IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
@@ -681,7 +751,7 @@ class _MushafScreenState extends State<MushafScreen>{
   if(bookmark!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,8),child:Row(children:[
    Expanded(child:OutlinedButton.icon(onPressed:goBookmark,icon:const Icon(Icons.bookmark,color:gold,size:18),label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2))),
   ])),
-  Expanded(child:Container(color:paper,child:mushafPage())),
+  Expanded(child:Container(color:paper,child:mushafBody())),
   Padding(
    padding:const EdgeInsets.fromLTRB(12,3,12,6),
    child:Row(
@@ -689,13 +759,13 @@ class _MushafScreenState extends State<MushafScreen>{
     children:[
      IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
      IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
-     IconButton(onPressed:page>1?()=>setPage(page-1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
+     IconButton(onPressed:page>1?()=>goToPage(page-1):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
      Container(
       padding:const EdgeInsets.symmetric(horizontal:20,vertical:7),
       decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),
       child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600)),
      ),
-     IconButton(onPressed:page<604?()=>setPage(page+1).then((_){if(mounted)setState(()=>revision++);}):null,icon:const Icon(Icons.chevron_left_rounded,color:gold,size:28)),
+     IconButton(onPressed:page<604?()=>goToPage(page+1):null,icon:const Icon(Icons.chevron_left_rounded,color:gold,size:28)),
     ],
    ),
   ),
