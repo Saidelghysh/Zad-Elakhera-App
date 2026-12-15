@@ -88,6 +88,7 @@ Future<void> main() async {
    androidNotificationChannelId:'com.saidelghysh.zad_elakhera.audio',
    androidNotificationChannelName:'زاد الآخرة — الصوت',
    androidNotificationOngoing:true,
+   androidNotificationIcon:'mipmap/ic_launcher_zad',
    androidStopForegroundOnPause:true,
   ).timeout(const Duration(seconds:5));
  } catch (e) {
