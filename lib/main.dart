@@ -79,7 +79,7 @@ class _ZadAppState extends State<ZadApp>{
   }
  }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(onHome:()=>setState(()=>tab=0)),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
   return MaterialApp(
    debugShowCheckedModeBanner:false,
    title:'زاد الآخرة',
@@ -97,7 +97,7 @@ class _ZadAppState extends State<ZadApp>{
      Expanded(child:IndexedStack(index:tab,children:pages)),
      if(audioReadyState)MiniPlayer(player:player,title:title,isRadio:radio),
     ])),
-    bottomNavigationBar:NavigationBar(
+    bottomNavigationBar:tab==1?null:NavigationBar(
      height:66,
      backgroundColor:const Color(0xFF052A1F),
      indicatorColor:gold.withValues(alpha:.18),
@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.14',
+   applicationVersion:'2.3.15',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -430,7 +430,8 @@ class HomeTile extends StatelessWidget{
 }
 
 class MushafScreen extends StatefulWidget{
- const MushafScreen({super.key});
+ final VoidCallback? onHome;
+ const MushafScreen({super.key,this.onHome});
  @override State<MushafScreen> createState()=>_MushafScreenState();
 }
 class _MushafScreenState extends State<MushafScreen>{
@@ -547,23 +548,25 @@ class _MushafScreenState extends State<MushafScreen>{
   }catch(_){}
   return h;
  }
- // Radical fix: render every page on a fixed design canvas (400 wide,
- // tall enough for all 15 lines + surah headers/basmala at the package
- // font size) and scale the WHOLE page uniformly with FittedBox to fit
- // the available box. Embedded QCF line breaks are preserved, no line
- // can be clipped or merged on any phone height, and there are no
- // separators between ayahs. Scroll mode was removed for this reason.
+ // Large-font fix: QCF lines are ~404 design units wide at the package
+ // font size, so the old 400x880 canvas wasted most of the screen when
+ // scaled down. Tighten line height (2.2 -> 1.82, still clear of the
+ // glyphs) so all 15 lines + surah header/basmala fit a 404x700 canvas,
+ // then FittedBox scales the whole page to fill the available box.
+ // Worst case: 15 lines x 23.7 x 1.82 = 647 + header/basmala allowance
+ // fits 700 with margin; opening pages use a shorter canvas so they
+ // scale by width instead of height. No line can clip or merge.
  Widget qcfPage(int p,BuildContext c){
-  final designHeight=p<=2?780.0:880.0;
+  final designHeight=p<=2?560.0:700.0;
   return Container(
    color:paper,
    child:Center(child:FittedBox(
     fit:BoxFit.contain,
     child:SizedBox(
-     width:400,height:designHeight,
+     width:404,height:designHeight,
      child:IgnorePointer(child:MediaQuery(
-      data:MediaQuery.of(c).copyWith(size:Size(400,designHeight),textScaler:TextScaler.linear(1)),
-      child:QcfPage(pageNumber:p,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F),verseNumberColor:Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink)),
+      data:MediaQuery.of(c).copyWith(size:Size(404,designHeight),textScaler:TextScaler.linear(1)),
+      child:QcfPage(pageNumber:p,h:0.83,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F),verseNumberColor:Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink,verseHeight:1.82)),
      )),
     ),
    )),
@@ -700,16 +703,17 @@ class _MushafScreenState extends State<MushafScreen>{
   }
   return Column(children:[
   Container(
-   padding:const EdgeInsets.symmetric(horizontal:14,vertical:8),
+   padding:const EdgeInsets.symmetric(horizontal:10,vertical:2),
    decoration:BoxDecoration(
     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
     border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
    ),
    child:Row(children:[
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Text(surahName,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
+     Text(surahName,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
     ])),
+    IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',icon:const Icon(Icons.home_outlined,color:gold)),
     IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
     IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
     IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
@@ -722,7 +726,7 @@ class _MushafScreenState extends State<MushafScreen>{
   ])),
   Expanded(child:Container(color:paper,child:mushafBody())),
   Container(
-   padding:const EdgeInsets.fromLTRB(10,2,10,4),
+   padding:const EdgeInsets.fromLTRB(10,0,10,0),
    decoration:BoxDecoration(
     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
     border:Border(top:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
