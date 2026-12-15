@@ -38,11 +38,24 @@ jobs:
               os.makedirs(f'{res}/mipmap-{d}',exist_ok=True)
               open(f'{res}/mipmap-{d}/ic_launcher.png','wb').write(data)
               open(f'{res}/mipmap-{d}/ic_launcher_round.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad_round.png','wb').write(data)
           data=base64.b64decode(open('tools/icon/foreground.b64').read())
           os.makedirs(f'{res}/drawable-xxxhdpi',exist_ok=True)
           open(f'{res}/drawable-xxxhdpi/ic_launcher_foreground.png','wb').write(data)
           for f in [f'{res}/drawable/ic_launcher_foreground.xml',f'{res}/drawable-v21/ic_launcher_foreground.xml']:
               if os.path.exists(f): os.remove(f)
+          import pathlib, glob
+          mf=pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s=mf.read_text()
+          s=s.replace('android:icon="@mipmap/ic_launcher"','android:icon="@mipmap/ic_launcher_zad" android:roundIcon="@mipmap/ic_launcher_zad_round"')
+          assert 'ic_launcher_zad' in s
+          mf.write_text(s)
+          for f in glob.glob('android/app/src/main/kotlin/**/MainActivity.kt',recursive=True):
+              t=pathlib.Path(f).read_text()
+              t=t.replace('import io.flutter.embedding.android.FlutterActivity','import com.ryanheise.audioservice.AudioServiceActivity')
+              t=t.replace(': FlutterActivity()',': AudioServiceActivity()')
+              pathlib.Path(f).write_text(t)
           PY
         
       - name: Work around Android Lint crash in WebView dependency
