@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qcf_quran/qcf_quran.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -30,8 +31,18 @@ Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
- // Start the interface immediately. Audio and prayer services initialize
- // asynchronously inside their owners so a plugin cannot hold the splash screen.
+ // Background audio: foreground media service + notification so live radio
+ // and recitations keep playing when the app is minimized.
+ try {
+  await JustAudioBackground.init(
+   androidNotificationChannelId:'com.saidelghysh.zad_elakhera.audio',
+   androidNotificationChannelName:'زاد الآخرة — الصوت',
+   androidNotificationOngoing:true,
+   androidStopForegroundOnPause:true,
+  ).timeout(const Duration(seconds:5));
+ } catch (e) {
+  debugPrint('Background audio init failed: $e');
+ }
  runApp(const ZadApp());
 }
 
@@ -74,7 +85,9 @@ class _ZadAppState extends State<ZadApp>{
    radio=isRadio;title=name;
    if(mounted)setState((){});
    // setUrl is the simplest ExoPlayer path for both MP3 files and live streams.
-   await player.setUrl(url,headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.2'});
+   await player.setAudioSource(AudioSource.uri(Uri.parse(url),
+    headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.2'},
+    tag:MediaItem(id:url,title:name,album:album,artist:'زاد الآخرة',displayTitle:name,displaySubtitle:album)));
    await player.play();
   }catch(e,st){
    debugPrint('Audio playback failed for $url: $e\n$st');
