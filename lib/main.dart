@@ -1058,7 +1058,7 @@ class _AudioScreenState extends State<AudioScreen>{
    return Card(color:ink2,child:ListTile(leading:const Icon(Icons.play_circle_fill,color:gold,size:32),title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:14,fontWeight:FontWeight.w600)),onTap:()=>widget.onPlay(url,t.$1,album:heading)));
   }),
  ]);
- Widget reciterTab Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
+ Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return retry('تعذر تحميل القراء',()=>setState(()=>reciters=load(api+'/reciters?language=ar','reciters')));
   final matches=<Map<String,dynamic>>[];final all=s.data!;
