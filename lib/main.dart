@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.13',
+   applicationVersion:'2.3.14',
    applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -441,10 +441,8 @@ class _MushafScreenState extends State<MushafScreen>{
  int surahStart=1;
  int surahEnd=1;
  bool full=false;
- bool scrollMode=false;
  int? bookmark;
  String? reminderTime;
- ScrollController? _scrollCtl;
  PageController? _pageCtl;
  int _ctlRevision=-1;
  Future<List<dynamic>>? surahs;
@@ -457,7 +455,6 @@ class _MushafScreenState extends State<MushafScreen>{
    if(!mounted)return;
    setState((){
     page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
-    scrollMode=p.getBool('mushaf_scroll_mode')??false;
     bookmark=p.getInt('mushaf_bookmark_page');
     reminderTime=p.getString('mushaf_reminder_time');
     syncSurahFromPage(page);
@@ -465,7 +462,7 @@ class _MushafScreenState extends State<MushafScreen>{
    });
   });
  }
- @override void dispose(){_scrollCtl?.dispose();_pageCtl?.dispose();super.dispose();}
+ @override void dispose(){_pageCtl?.dispose();super.dispose();}
 
  Future<List<dynamic>> loadSurahs() async {
   final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
@@ -511,11 +508,6 @@ class _MushafScreenState extends State<MushafScreen>{
   setState((){setSurahRange(number);if(name!=null)surahName=name;page=targetPage;revision++;});
   savePage(targetPage);
  }
- Future<void> toggleMode() async {
-  setState((){scrollMode=!scrollMode;revision++;});
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setBool('mushaf_scroll_mode',scrollMode);
- }
  Future<void> saveBookmark() async {
   final prefs=await SharedPreferences.getInstance();
   await prefs.setInt('mushaf_bookmark_page',page);
@@ -539,77 +531,57 @@ class _MushafScreenState extends State<MushafScreen>{
   await prefs.setString('mushaf_reminder_time',label);
   if(mounted){setState(()=>reminderTime=label);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('سيصلك تذكير يومي بالتلاوة الساعة $label')));}
  }
- double pageContentHeight(int p,double width){
-  // QcfPage uses a fixed font per width class: 15 lines of text plus
-  // surah header / basmala allowance. Never clip the page bottom.
-  final lines=width<360?660.0:(width<600?762.0:495.0);
-  var h=lines+150;
-  if(p<=2)h+=260; // opening pages have top spacing and a larger font
+ static const hizbStarts=[[1,1],[2,75],[2,142],[2,203],[2,253],[3,15],[3,93],[3,171],[4,24],[4,88],[4,148],[5,27],[5,82],[6,36],[6,111],[7,1],[7,88],[7,171],[8,41],[9,34],[9,93],[10,26],[11,6],[11,84],[12,53],[13,19],[15,1],[16,51],[17,1],[17,99],[18,75],[20,1],[21,1],[22,1],[23,1],[24,21],[25,21],[26,111],[27,56],[28,51],[29,46],[31,22],[33,31],[34,24],[36,28],[37,145],[39,32],[40,41],[41,47],[43,24],[46,1],[48,18],[51,31],[55,1],[58,1],[62,1],[67,1],[72,1],[78,1],[87,1]];
+ int get juzNumber{
+  try{final r=getPageData(page).first;return getJuzNumber(int.parse(r['surah'].toString()),int.parse(r['start'].toString()));}catch(_){return 1;}
+ }
+ int get hizbNumber{
+  var h=1;
+  try{
+   final r=getPageData(page).first;
+   final surah=int.parse(r['surah'].toString()),verse=int.parse(r['start'].toString());
+   for(var i=0;i<hizbStarts.length;i++){
+    final st=hizbStarts[i];
+    if(surah>st[0]||(surah==st[0]&&verse>=st[1]))h=i+1;
+   }
+  }catch(_){}
   return h;
  }
- Widget qcf(int p)=>QcfPage(pageNumber:p,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F)));
+ // Radical fix: render every page on a fixed design canvas (400 wide,
+ // tall enough for all 15 lines + surah headers/basmala at the package
+ // font size) and scale the WHOLE page uniformly with FittedBox to fit
+ // the available box. Embedded QCF line breaks are preserved, no line
+ // can be clipped or merged on any phone height, and there are no
+ // separators between ayahs. Scroll mode was removed for this reason.
+ Widget qcfPage(int p,BuildContext c){
+  final designHeight=p<=2?780.0:880.0;
+  return Container(
+   color:paper,
+   child:Center(child:FittedBox(
+    fit:BoxFit.contain,
+    child:SizedBox(
+     width:400,height:designHeight,
+     child:IgnorePointer(child:MediaQuery(
+      data:MediaQuery.of(c).copyWith(size:Size(400,designHeight),textScaler:TextScaler.linear(1)),
+      child:QcfPage(pageNumber:p,theme:const QcfThemeData(pageBackgroundColor:paper,verseTextColor:Color(0xFF28251F),verseNumberColor:Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink)),
+     )),
+    ),
+   )),
+  );
+ }
  Widget mushafBody(){
   if(_ctlRevision!=revision){
-   _scrollCtl?.dispose();_pageCtl?.dispose();
+   _pageCtl?.dispose();
    _pageCtl=PageController(initialPage:page-1);
-   _scrollCtl=null; // created in scroll layout where width is known
    _ctlRevision=revision;
   }
-  if(!scrollMode){
-   // Default: one complete page filling the screen, as QcfPage is
-   // designed. RTL PageView: swipe right-to-left direction of a
-   // printed mushaf (next page revealed by swiping rightwards).
-   return PageView.builder(
-    key:ValueKey('pages$revision'),
-    controller:_pageCtl,
-    itemCount:604,
-    onPageChanged:onPageSwiped,
-    itemBuilder:(c,i)=>Container(color:paper,child:MediaQuery(
-     data:MediaQuery.of(c).copyWith(textScaler:TextScaler.linear(1)),
-     child:qcf(i+1),
-    )),
-   );
-  }
-  return LayoutBuilder(builder:(ctx,constraints){
-   final media=MediaQuery.of(ctx);
-   final width=constraints.maxWidth;
-   if(_scrollCtl==null){
-    var offset=0.0;
-    for(var p=surahStart;p<page;p++)offset+=pageContentHeight(p,width);
-    _scrollCtl=ScrollController(initialScrollOffset:offset);
-   }
-   return NotificationListener<ScrollNotification>(
-    onNotification:(n){
-     if(n is ScrollUpdateNotification){
-      var acc=0.0;var current=surahEnd;
-      for(var p=surahStart;p<=surahEnd;p++){
-       final h=pageContentHeight(p,width);
-       if(n.metrics.pixels<acc+h*0.5){current=p;break;}
-       acc+=h;
-      }
-      if(current!=page){setState((){page=current;syncSurahFromPage(current);});savePage(current);}
-     }
-     return false;
-    },
-    child:ListView.builder(
-     key:ValueKey('scroll$revision'),
-     controller:_scrollCtl,
-     itemCount:surahEnd-surahStart+1,
-     itemBuilder:(c,i){
-      final p=surahStart+i;
-      final h=pageContentHeight(p,width);
-      return Container(
-       height:h,
-       color:paper,
-       child:IgnorePointer(child:MediaQuery(
-        data:media.copyWith(size:Size(width,h),textScaler:TextScaler.linear(1)),
-        child:qcf(p),
-       )),
-      );
-     },
-    ),
-   );
-  });
+  return PageView.builder(
+   key:ValueKey('pages$revision'),
+   controller:_pageCtl,
+   itemCount:604,
+   onPageChanged:onPageSwiped,
+   itemBuilder:(c,i)=>qcfPage(i+1,c),
+  );
  }
  void showIndex(){
   final search=TextEditingController();
@@ -728,21 +700,18 @@ class _MushafScreenState extends State<MushafScreen>{
   }
   return Column(children:[
   Container(
-   margin:const EdgeInsets.fromLTRB(14,8,14,10),
-   padding:const EdgeInsets.symmetric(horizontal:14,vertical:11),
+   padding:const EdgeInsets.symmetric(horizontal:14,vertical:8),
    decoration:BoxDecoration(
-    gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0A4A33),ink2]),
-    borderRadius:BorderRadius.circular(18),
-    border:Border.all(color:gold.withValues(alpha:.42)),
+    gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
+    border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
    ),
    child:Row(children:[
-    Container(width:38,height:38,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.6)),color:gold.withValues(alpha:.10)),child:const Icon(Icons.menu_book_rounded,color:gold,size:21)),
-    const SizedBox(width:10),
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Text(surahName,style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),
-     Text(scrollMode?'اسحب لفوق لقراءة السورة · الفهرس لاختيار سورة أخرى':'اسحب لليمين للصفحة التالية · الفهرس لاختيار سورة',style:const TextStyle(color:Colors.white60,fontSize:10)),
+     Text(surahName,style:const TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
+     Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
     ])),
-    IconButton(onPressed:toggleMode,tooltip:scrollMode?'عرض صفحة كاملة':'سكرول لأعلى داخل السورة',icon:Icon(scrollMode?Icons.menu_book_rounded:Icons.swap_vert_rounded,color:gold)),
+    IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
+    IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
     IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
@@ -752,22 +721,20 @@ class _MushafScreenState extends State<MushafScreen>{
    Expanded(child:OutlinedButton.icon(onPressed:goBookmark,icon:const Icon(Icons.bookmark,color:gold,size:18),label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2))),
   ])),
   Expanded(child:Container(color:paper,child:mushafBody())),
-  Padding(
-   padding:const EdgeInsets.fromLTRB(12,3,12,6),
-   child:Row(
-    mainAxisAlignment:MainAxisAlignment.center,
-    children:[
-     IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
-     IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
-     IconButton(onPressed:page>1?()=>goToPage(page-1):null,icon:const Icon(Icons.chevron_right_rounded,color:gold,size:28)),
-     Container(
-      padding:const EdgeInsets.symmetric(horizontal:20,vertical:7),
-      decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.35))),
-      child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600)),
-     ),
-     IconButton(onPressed:page<604?()=>goToPage(page+1):null,icon:const Icon(Icons.chevron_left_rounded,color:gold,size:28)),
-    ],
+  Container(
+   padding:const EdgeInsets.fromLTRB(10,2,10,4),
+   decoration:BoxDecoration(
+    gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
+    border:Border(top:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
    ),
+   child:Row(children:[
+    TextButton(onPressed:page>1?()=>goToPage(page-1):null,child:const Text('السابق',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+    Expanded(child:SliderTheme(
+     data:SliderTheme.of(context).copyWith(activeTrackColor:gold,inactiveTrackColor:Colors.white24,thumbColor:gold,overlayColor:gold.withValues(alpha:.2),trackHeight:3),
+     child:Slider(min:1,max:604,divisions:603,value:page.toDouble(),label:'صفحة $page',onChanged:(_){},onChangeEnd:(v)=>goToPage(v.round())),
+    )),
+    TextButton(onPressed:page<604?()=>goToPage(page+1):null,child:const Text('التالي',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+   ]),
   ),
   ]);
  }
