@@ -94,13 +94,13 @@ Future<void> main() async {
   debugPrint('Background audio init failed: $e');
  }
  try {
-  await Workmanager().initialize(zadUpdateCallbackDispatcher,isInDebugMode:false);
+  await Workmanager().initialize(zadUpdateCallbackDispatcher);
   await Workmanager().registerPeriodicTask(
    'zad-update-check-periodic',zadUpdateTask,
    frequency:const Duration(hours:12),
    initialDelay:const Duration(minutes:15),
    constraints:Constraints(networkType:NetworkType.connected),
-   existingWorkPolicy:ExistingWorkPolicy.keep,
+   existingWorkPolicy:ExistingPeriodicWorkPolicy.keep,
    backoffPolicy:BackoffPolicy.linear,
    backoffPolicyDelay:const Duration(minutes:30),
   );
