@@ -949,7 +949,7 @@ class AudioScreen extends StatefulWidget{
  @override State<AudioScreen> createState()=>_AudioScreenState();
 }
 class _AudioScreenState extends State<AudioScreen>{
- int? section;Future<List<dynamic>>? reciters,radios,surahs;
+ int? librarySection;Future<List<dynamic>>? reciters,radios,surahs;
  final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
@@ -980,7 +980,7 @@ class _AudioScreenState extends State<AudioScreen>{
  int get umayyadCount=>umayyad.values.fold(0,(a,e)=>a+e.length);
  Widget libraryCard(IconData icon,String title,String subtitle,int index)=>Material(
   color:const Color(0xFF063F27),borderRadius:BorderRadius.circular(18),
-  child:InkWell(onTap:()=>setState(()=>section=index),borderRadius:BorderRadius.circular(18),
+  child:InkWell(onTap:()=>setState(()=>librarySection=index),borderRadius:BorderRadius.circular(18),
    child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold,width:1.2),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF0A5233),Color(0xFF04301F)])),
     child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
      Icon(icon,color:gold,size:54),
@@ -991,15 +991,15 @@ class _AudioScreenState extends State<AudioScreen>{
     ]))));
  @override Widget build(BuildContext context){
   final titles=['المسجد الأموي','تلاوات نادرة','بث الإذاعة','خواطر الشيخ الشعراوي','أذكار الصباح والمساء','المصحف المرتل','الرقية الشرعية'];
-  if(section!=null){
+  if(librarySection!=null){
    final bodies=[umayyadTab(),rareHaflasTab(),radioTab(),sharawyTab(),staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),reciterTab(),staticAudioTab(ruqyahAudio,'الرقية الشرعية')];
    return Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(10,10,10,4),child:Row(children:[
-     IconButton(onPressed:()=>setState(()=>section=null),icon:const Icon(Icons.arrow_forward,color:gold,size:28)),
-     Expanded(child:Text(titles[section!],textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:22,fontWeight:FontWeight.bold))),
+     IconButton(onPressed:()=>setState(()=>librarySection=null),icon:const Icon(Icons.arrow_forward,color:gold,size:28)),
+     Expanded(child:Text(titles[librarySection!],textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:22,fontWeight:FontWeight.bold))),
      const SizedBox(width:48),
     ])),
-    Expanded(child:bodies[section!]),
+    Expanded(child:bodies[librarySection!]),
    ]);
   }
   return Container(color:const Color(0xFF075233),child:ListView(padding:const EdgeInsets.fromLTRB(16,14,16,18),children:[
