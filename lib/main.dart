@@ -20,10 +20,13 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'logo_data.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
+final zadLogoBytes=base64Decode(zadLogoPngBase64);
+Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover));
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
@@ -340,8 +343,8 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.17',
-   applicationIcon:const Icon(Icons.nightlight_round,color:gold,size:42),
+   applicationVersion:'2.3.18',
+   applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
     SizedBox(height:12),
@@ -403,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen>{
   SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink,Color(0xFF031A12)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
    Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold),color:Colors.white.withValues(alpha:.04)),child:const Icon(Icons.nightlight_round,color:gold)),const SizedBox(width:12),const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]),const Spacer(),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,icon:const Icon(Icons.settings,color:gold))]),
+    Row(children:[Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(48)),const SizedBox(width:12),const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]),const Spacer(),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,icon:const Icon(Icons.settings,color:gold))]),
     const SizedBox(height:26),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
     const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
