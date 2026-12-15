@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:workmanager/workmanager.dart';
 import 'logo_data.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
@@ -28,6 +30,54 @@ const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover));
+
+const zadUpdateTask='zad_update_check';
+bool zadIsNewerVersion(String latest,String current){
+ List<int> parts(String v)=>v.replaceFirst(RegExp(r'^[vV]'),'').split('+').first.split('.').map((x)=>int.tryParse(x.replaceAll(RegExp(r'[^0-9].*$'),'').trim())??0).toList();
+ final a=parts(latest),b=parts(current);
+ for(var i=0;i<3;i++){final x=i<a.length?a[i]:0,y=i<b.length?b[i]:0;if(x!=y)return x>y;}
+ return false;
+}
+// Background/periodic update check: no server needed, GitHub latest release is
+// the source of truth. Silent on errors, one notification per new version.
+Future<void> zadCheckUpdateAndNotify({bool throttle=false})async{
+ try{
+  final prefs=await SharedPreferences.getInstance();
+  final nowMs=DateTime.now().millisecondsSinceEpoch;
+  if(throttle){
+   final last=prefs.getInt('update_last_check_ms')??0;
+   if(nowMs-last<6*60*60*1000)return;
+  }
+  await prefs.setInt('update_last_check_ms',nowMs);
+  final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:15));
+  if(response.statusCode!=200)return;
+  final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
+  final latest=(release['tag_name']??'').toString();
+  if(latest.isEmpty)return;
+  final installed=await PackageInfo.fromPlatform();
+  if(!zadIsNewerVersion(latest,installed.version))return;
+  if(prefs.getString('update_last_notified_version')==latest)return;
+  final plugin=FlutterLocalNotificationsPlugin();
+  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
+  const details=NotificationDetails(android:AndroidNotificationDetails(
+   'app_updates','تحديثات التطبيق',
+   channelDescription:'إشعار عند توفر إصدار جديد من زاد الآخرة',
+   importance:Importance.high,priority:Priority.high,playSound:true,
+   styleInformation:BigTextStyleInformation('صدر إصدار جديد من تطبيق زاد الآخرة. اضغط هنا لتنزيل التحديث وتثبيته.'),
+  ));
+  await plugin.show(8801,'تحديث جديد لزاد الآخرة','الإصدار $latest متاح الآن — اضغط للتنزيل والتثبيت',details,payload:'zad_update');
+  await prefs.setString('update_last_notified_version',latest);
+ }catch(e){
+  debugPrint('Update check failed silently: $e');
+ }
+}
+@pragma('vm:entry-point')
+void zadUpdateCallbackDispatcher(){
+ Workmanager().executeTask((task,inputData)async{
+  if(task==zadUpdateTask)await zadCheckUpdateAndNotify();
+  return true;
+ });
+}
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +92,20 @@ Future<void> main() async {
   ).timeout(const Duration(seconds:5));
  } catch (e) {
   debugPrint('Background audio init failed: $e');
+ }
+ try {
+  await Workmanager().initialize(zadUpdateCallbackDispatcher,isInDebugMode:false);
+  await Workmanager().registerPeriodicTask(
+   'zad-update-check-periodic',zadUpdateTask,
+   frequency:const Duration(hours:12),
+   initialDelay:const Duration(minutes:15),
+   constraints:Constraints(networkType:NetworkType.connected),
+   existingWorkPolicy:ExistingWorkPolicy.keep,
+   backoffPolicy:BackoffPolicy.linear,
+   backoffPolicyDelay:const Duration(minutes:30),
+  );
+ } catch (e) {
+  debugPrint('Update background check registration failed: $e');
  }
  runApp(const ZadApp());
 }
@@ -275,12 +339,32 @@ class HomeScreen extends StatefulWidget{
  const HomeScreen({super.key,required this.go,required this.onRadio});
  @override State<HomeScreen> createState()=>_HomeScreenState();
 }
-class _HomeScreenState extends State<HomeScreen>{
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
  Future<Map<String,dynamic>>? prayerTimes;
  Timer? clock;
  DateTime now=DateTime.now();
- @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});if(!kDebugMode)Future.delayed(const Duration(seconds:3),(){if(mounted)_checkForUpdate(silent:true);});}
- @override void dispose(){clock?.cancel();super.dispose();}
+ @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});WidgetsBinding.instance.addObserver(this);
+  if(!kDebugMode)Future.delayed(const Duration(seconds:3),()async{
+   if(!mounted)return;
+   // Ask once for notification permission so update alerts can reach the user.
+   try{
+    await PrayerAlerts.init();
+    final android=PrayerAlerts.plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+    final launch=await PrayerAlerts.plugin.getNotificationAppLaunchDetails();
+    if(launch?.didNotificationLaunchApp==true&&launch?.notificationResponse?.payload=='zad_update'){
+     if(mounted)_checkForUpdate();
+     return;
+    }
+   }catch(e){debugPrint('Notification permission request failed: $e');}
+   if(mounted)_checkForUpdate(silent:true);
+  });}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){
+  if(state==AppLifecycleState.resumed&&!kDebugMode){
+   zadCheckUpdateAndNotify(throttle:true);
+  }
+ }
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);clock?.cancel();super.dispose();}
  Future<void> _shareApp() async {
   await SharePlus.instance.share(ShareParams(
    title:'زاد الآخرة',
@@ -288,12 +372,7 @@ class _HomeScreenState extends State<HomeScreen>{
    text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق مباشرة (آخر إصدار):\nhttps://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk',
   ));
  }
- bool _isNewerVersion(String latest,String current){
-  List<int> parts(String v)=>v.replaceFirst(RegExp(r'^[vV]'),'').split('+').first.split('.').map((x)=>int.tryParse(x.replaceAll(RegExp(r'[^0-9].*$'),'').trim())??0).toList();
-  final a=parts(latest),b=parts(current);
-  for(var i=0;i<3;i++){final x=i<a.length?a[i]:0,y=i<b.length?b[i]:0;if(x!=y)return x>y;}
-  return false;
- }
+ bool _isNewerVersion(String latest,String current)=>zadIsNewerVersion(latest,current);
  Future<void> _checkForUpdate({bool silent=false}) async {
   try{
    final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:12));
@@ -307,7 +386,8 @@ class _HomeScreenState extends State<HomeScreen>{
     return;
    }
    final assets=(release['assets'] as List? ?? const []).whereType<Map>().toList();
-   final apk=assets.where((x)=>(x['name']??'').toString().toLowerCase().endsWith('.apk')).toList();
+   final apk=assets.where((x)=>(x['name']??'').toString()=='app-release.apk').toList();
+   if(apk.isEmpty)apk.addAll(assets.where((x)=>(x['name']??'').toString().toLowerCase().endsWith('.apk')));
    if(apk.isEmpty)throw Exception('ملف التحديث غير موجود في الإصدار المنشور');
    final download=(apk.first['browser_download_url']??'').toString();
    if(download.isEmpty)throw Exception('رابط ملف التحديث غير صالح');
@@ -315,17 +395,42 @@ class _HomeScreenState extends State<HomeScreen>{
    showDialog(context:context,builder:(ctx)=>AlertDialog(
     backgroundColor:ink2,
     title:const Text('يتوفر تحديث جديد',style:TextStyle(color:pale)),
-    content:Text('الإصدار المتاح: $latest\nسيتم تنزيل ملف التحديث داخل التطبيق، ثم نفتح شاشة تثبيت أندرويد. بياناتك وإعداداتك ستظل محفوظة إذا كان توقيع النسخة متوافقًا.',style:const TextStyle(color:Colors.white70,height:1.6)),
+    content:Text('الإصدار المتاح: $latest\nاضغط «تحديث الآن» وسيتم التنزيل داخل التطبيق مباشرة مع شريط تقدم، ثم تظهر شاشة تثبيت أندرويد — بدون متصفح وبدون البحث عن ملفات. بياناتك وإعداداتك ستظل محفوظة.',style:const TextStyle(color:Colors.white70,height:1.6)),
     actions:[
      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
-     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_downloadAndInstallUpdate(download,latest);},icon:const Icon(Icons.system_update_alt),label:const Text('تنزيل وتثبيت')),
+     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_downloadAndInstallUpdate(download,latest);},icon:const Icon(Icons.system_update_alt),label:const Text('تحديث الآن')),
     ],
    ));
   }catch(e){
    if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
   }
  }
+ Future<void> _installDownloadedApk(String path,String version)async{
+  final result=await OpenFilex.open(path,type:'application/vnd.android.package-archive');
+  if(!mounted||result.type==ResultType.done)return;
+  showDialog(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,
+   title:const Text('السماح بالتثبيت',style:TextStyle(color:pale)),
+   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق، لكن أندرويد يحتاج إذنك للتثبيت.\n\nإذا ظهرت شاشة «تثبيت تطبيقات غير معروفة» فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
+    FilledButton.icon(onPressed:(){Navigator.pop(ctx);_installDownloadedApk(path,version);},icon:const Icon(Icons.system_update_alt),label:const Text('تثبيت الآن')),
+   ],
+  ));
+ }
  Future<void> _downloadAndInstallUpdate(String url,String version) async {
+  // Reuse an already-downloaded APK for this version: no re-download, no browser.
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   final savedPath=prefs.getString('update_downloaded_path');
+   if(prefs.getString('update_downloaded_version')==version&&savedPath!=null){
+    final saved=File(savedPath);
+    if(await saved.exists()&&await saved.length()>1024*1024){
+     await _installDownloadedApk(savedPath,version);
+     return;
+    }
+   }
+  }catch(e){debugPrint('Saved update check failed: $e');}
   Transfer? activeTransfer;
   var dialogOpen=true;
   try{
@@ -357,7 +462,7 @@ class _HomeScreenState extends State<HomeScreen>{
      backgroundColor:ink2,
      title:const Text('تنزيل تحديث زاد الآخرة',style:TextStyle(color:pale)),
      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('يستمر التنزيل حتى لو انتقلت إلى تطبيق آخر.',style:TextStyle(color:Colors.white70)),
+      const Text('جارٍ التنزيل داخل التطبيق مباشرة، ويستمر حتى لو انتقلت إلى تطبيق آخر. عند الاكتمال ستظهر شاشة التثبيت تلقائيًا.',style:TextStyle(color:Colors.white70,height:1.5)),
       const SizedBox(height:14),
       ValueListenableBuilder<double?>(valueListenable:transfer.progressNotifier,builder:(c,v,_)=>Column(children:[
        LinearProgressIndicator(value:(v??0)==0?null:v,color:gold,backgroundColor:ink3),
@@ -372,10 +477,10 @@ class _HomeScreenState extends State<HomeScreen>{
    final file=await transfer.file;
    if(!await file.exists()||await file.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
-   final result=await OpenFilex.open(file.path,type:'application/vnd.android.package-archive');
-   if(mounted&&result.type!=ResultType.done){
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم تنزيل التحديث، لكن تعذر فتح شاشة التثبيت: ${result.message}. اسمح بتثبيت التطبيقات من هذا المصدر ثم أعد المحاولة.')));
-   }
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setString('update_downloaded_path',file.path);
+   await prefs.setString('update_downloaded_version',version);
+   await _installDownloadedApk(file.path,version);
   }catch(e){
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تنزيل التحديث في الخلفية: $e')));
@@ -395,7 +500,7 @@ class _HomeScreenState extends State<HomeScreen>{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.19',
+   applicationVersion:'2.3.20',
    applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -458,7 +563,7 @@ class _HomeScreenState extends State<HomeScreen>{
   SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink,Color(0xFF031A12)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
    Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(48)),const SizedBox(width:12),const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]),const Spacer(),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,icon:const Icon(Icons.settings,color:gold))]),
+    Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]))),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
     const SizedBox(height:26),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
     const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
@@ -1252,12 +1357,21 @@ class PrayerAlerts{
   tzdata.initializeTimeZones();
   final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
   tz.setLocalLocation(tz.getLocation(deviceTimeZone));
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
+  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
  }
  static Future<bool> isEnabled()async{final p=await SharedPreferences.getInstance();return p.getBool(_preferenceKey)??false;}
+ static Future<void> cancelPrayerAlerts()async{
+  for(var dayOffset=0;dayOffset<30;dayOffset++){
+   for(var i=0;i<5;i++){
+    await plugin.cancel(1000+dayOffset*10+i);
+    await plugin.cancel(2000+dayOffset*10+i);
+    await plugin.cancel(3000+dayOffset*10+i);
+   }
+  }
+ }
  static Future<void> disable()async{
   await init();
-  await plugin.cancelAll();
+  await cancelPrayerAlerts();
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
  }
@@ -1299,7 +1413,7 @@ class PrayerAlerts{
   final scheduleMode=exactGranted==true
       ?AndroidScheduleMode.exactAllowWhileIdle
       :AndroidScheduleMode.inexactAllowWhileIdle;
-  await plugin.cancelAll();
+  await cancelPrayerAlerts();
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
