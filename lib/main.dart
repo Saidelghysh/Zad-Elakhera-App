@@ -948,25 +948,97 @@ class AudioScreen extends StatefulWidget{
  const AudioScreen({super.key,required this.onPlay});
  @override State<AudioScreen> createState()=>_AudioScreenState();
 }
-class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStateMixin{
- late TabController tabs;Future<List<dynamic>>? reciters,radios,surahs;
+class _AudioScreenState extends State<AudioScreen>{
+ int? section;Future<List<dynamic>>? reciters,radios,surahs;
  final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
  static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
- @override void initState(){super.initState();tabs=TabController(length:5,vsync:this);reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
- @override void dispose(){tabs.dispose();super.dispose();}
- Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
+ @override void initState(){super.initState();reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
  String archiveTitle(Map f){var t=(f['title']??'').toString().trim();t=t.replaceFirst(RegExp(r'^\d+\s*-\s*'),'');if(t.isEmpty||t=='المنشاوي')t=(f['name']??'').toString().replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');return t;}
  Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');final f=(jsonDecode(r.body)['files'] as List?)??[];final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')&&(x['name']??'').toString().toLowerCase()!='muslem.mp3').toList();a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));return a;}
- @override Widget build(BuildContext context)=>Column(children:[
-  const Padding(padding:EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المكتبة الصوتية',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),Text('أصوات من نور وذاكرة التلاوة',style:TextStyle(color:Colors.white54,fontSize:11))])),Icon(Icons.graphic_eq,color:gold,size:30)])),
-  TabBar(controller:tabs,isScrollable:true,tabAlignment:TabAlignment.start,labelColor:pale,unselectedLabelColor:Colors.white54,indicatorColor:gold,tabs:const[Tab(text:'القراء'),Tab(text:'الإذاعات'),Tab(text:'التلاوات النادرة'),Tab(text:'الابتهالات'),Tab(text:'خواطر الشعراوي')]),
-  Expanded(child:TabBarView(controller:tabs,children:[reciterTab(),radioTab(),rareTab(),archiveTab(ibtihalat,'ابتهالات وتواشيح'),sharawyTab()]))
+ static const adhkarAudio=<(String,String,String)>[
+  ('أذكار الصباح — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_assaba7.mp3'),
+  ('أذكار المساء — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_lmasae.mp3'),
+  ('أذكار الصباح — رامي محمد','azkar-alsaba7-Ramy-mohamed-qurancloud','azkar-alsaba7-Ramy-mohamed-qurancloud.mp3'),
+  ('أذكار الصباح — ماهر المعيقلي','adkar-sabah-maher-moaiqly','أذكار الصباح بصوت الشيخ ماهر المعيقلي Adkar sabah Maher Moaiqly.mp3'),
+  ('أذكار الصباح — فارس عباد','adhkar-alsabah-walmasa-faris-abaad','أذكار الصباح.mp3'),
+  ('أذكار المساء — فارس عباد','adhkar-alsabah-walmasa-faris-abaad','أذكار المساء.mp3'),
+  ('أذكار الصباح والمساء — إدريس أبكر','Athka2472472472422dreesAbkar','Athkar Idrees Abkar.mp3'),
+  ('أذكار الصباح والمساء — هاني الرفاعي','AthkarHani247247247247245242aei','Athkar Hani Alrefaei.mp3'),
+ ];
+ static const ruqyahAudio=<(String,String,String)>[
+  ('الرقية الشرعية (آيات السحر) — مشاري راشد العفاسي','e3fasi-Rokia','e3fasi-seher.mp3'),
+  ('الرقية الشرعية (آيات السحر) — ماهر المعيقلي','Maher-Al-Meaqli-Roqia2','maher-seher.mp3'),
+  ('الرقية الشرعية — أحمد بن علي العجمي','014-alroqyah-al-3gmy_202208','014-Alroqyah_Al3gmy.mp3'),
+  ('الرقية الشرعية — سعود الفايز','alrqa_hh','alrqa_hh.mp3'),
+  ('الرقية الشرعية — خالد الجريسي','rogia-Khalid','الرقية الشرعية.mp3'),
+ ];
+ int get umayyadCount=>umayyad.values.fold(0,(a,e)=>a+e.length);
+ Widget libraryCard(IconData icon,String title,String subtitle,int index)=>Material(
+  color:const Color(0xFF063F27),borderRadius:BorderRadius.circular(18),
+  child:InkWell(onTap:()=>setState(()=>section=index),borderRadius:BorderRadius.circular(18),
+   child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold,width:1.2),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF0A5233),Color(0xFF04301F)])),
+    child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+     Icon(icon,color:gold,size:54),
+     const SizedBox(height:14),
+     Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:Text(title,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold,height:1.3))),
+     const SizedBox(height:6),
+     Text(subtitle,style:const TextStyle(color:gold,fontSize:13,fontWeight:FontWeight.w600)),
+    ]))));
+ @override Widget build(BuildContext context){
+  final titles=['المسجد الأموي','تلاوات نادرة','بث الإذاعة','خواطر الشيخ الشعراوي','أذكار الصباح والمساء','المصحف المرتل','الرقية الشرعية'];
+  if(section!=null){
+   final bodies=[umayyadTab(),rareHaflasTab(),radioTab(),sharawyTab(),staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),reciterTab(),staticAudioTab(ruqyahAudio,'الرقية الشرعية')];
+   return Column(children:[
+    Padding(padding:const EdgeInsets.fromLTRB(10,10,10,4),child:Row(children:[
+     IconButton(onPressed:()=>setState(()=>section=null),icon:const Icon(Icons.arrow_forward,color:gold,size:28)),
+     Expanded(child:Text(titles[section!],textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:22,fontWeight:FontWeight.bold))),
+     const SizedBox(width:48),
+    ])),
+    Expanded(child:bodies[section!]),
+   ]);
+  }
+  return Container(color:const Color(0xFF075233),child:ListView(padding:const EdgeInsets.fromLTRB(16,14,16,18),children:[
+   const Row(children:[
+    Icon(Icons.search,color:gold,size:28),
+    Expanded(child:Text('المكتبة الصوتية',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:26,fontWeight:FontWeight.bold))),
+    SizedBox(width:28),
+   ]),
+   const SizedBox(height:14),
+   Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:10),decoration:BoxDecoration(color:const Color(0xFF063F27),borderRadius:BorderRadius.circular(14),border:Border.all(color:gold,width:1.2)),
+    child:Row(children:[
+     zadLogo(42),const SizedBox(width:12),
+     const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('زاد الآخرة',style:TextStyle(color:gold,fontSize:19,fontWeight:FontWeight.bold)),
+      Text('المكتبة الصوتية — محتوى صوتي إسلامي',style:TextStyle(color:pale,fontSize:11)),
+     ]),
+    ])),
+   const SizedBox(height:26),
+   GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:16,crossAxisSpacing:16,childAspectRatio:1.02,children:[
+    libraryCard(Icons.mosque,'المسجد الأموي','$umayyadCount مقطع',0),
+    libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length+ibtihalat.length} مجموعات أرشيفية',1),
+    libraryCard(Icons.radio,'بث الإذاعة','مباشر الآن',2),
+    libraryCard(Icons.lightbulb_outline,'خواطر الشيخ الشعراوي','114 سورة',3),
+    libraryCard(Icons.volunteer_activism,'أذكار الصباح والمساء','${adhkarAudio.length} ذكر',4),
+    libraryCard(Icons.menu_book,'المصحف المرتل','114 سورة',5),
+   ]),
+   const SizedBox(height:16),
+   Center(child:SizedBox(width:MediaQuery.of(context).size.width*0.46,height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6))),
+  ]));
+ }
+ Widget staticAudioTab(List<(String,String,String)> items,String heading)=>ListView(padding:const EdgeInsets.all(14),children:[
+  Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.volunteer_activism,color:gold,size:38),const SizedBox(height:8),Text(heading,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('تسجيلات موثقة المصدر من الأرشيف',style:TextStyle(color:Colors.white60,fontSize:11))])),
+  const SizedBox(height:12),
+  ...items.map((t){
+   final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
+   return Card(color:ink2,child:ListTile(leading:const Icon(Icons.play_circle_fill,color:gold,size:32),title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:14,fontWeight:FontWeight.w600)),onTap:()=>widget.onPlay(url,t.$1,album:heading)));
+  }),
  ]);
- Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
+ Widget reciterTab Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return retry('تعذر تحميل القراء',()=>setState(()=>reciters=load(api+'/reciters?language=ar','reciters')));
   final matches=<Map<String,dynamic>>[];final all=s.data!;
@@ -1029,7 +1101,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    ('آل عمران 185-200 — من تلاوات سوريا','5-185-200-mp-3','5  ال عمران 185-200 من تلاوات سوريا mp3 محمود علي البنا تلاوة خاشعة.mp3'),
   ],
  };
- Widget rareTab(){
+ Widget umayyadTab(){
   return ListView(padding:const EdgeInsets.all(14),children:[
    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.mosque,color:gold,size:38),const SizedBox(height:8),const Text('من المسجد الأموي بدمشق',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('تلاوات العظماء من رحاب الجامع الأموي، موثقة المصدر',style:TextStyle(color:Colors.white60,fontSize:11))])),
    const SizedBox(height:12),
@@ -1042,9 +1114,12 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
      return ListTile(dense:true,title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.key+' — '+t.$1,album:'من المسجد الأموي بدمشق'));
     }).toList(),
    ))),
-   const SizedBox(height:16),
+  ]);
+ }
+ Widget rareHaflasTab(){
+  return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
-   ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
+   ...[...haflas,...ibtihalat].map((e)=>Card(color:ink2,child:ExpansionTile(
     leading:const Icon(Icons.library_music,color:gold),
     title:Text(e.$1,style:const TextStyle(color:pale)),
     subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
@@ -1060,6 +1135,7 @@ class _AudioScreenState extends State<AudioScreen> with SingleTickerProviderStat
    ))),
   ]);
  }
+ Widget ibtihalatSection()=>archiveTab(ibtihalat,'ابتهالات وتواشيح');
  Widget archiveTab(List<(String,String)> items,String heading){
   return ListView(
    padding:const EdgeInsets.all(14),
