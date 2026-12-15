@@ -117,6 +117,9 @@ class _ZadAppState extends State<ZadApp>{
  late final Future<void> audioReady;
  bool audioReadyState=false;
  int tab=0;String title='';String subtitle='';bool radio=false;
+ // Startup verse plays with no on-screen player bar (Said: it shrinks the
+ // Mushaf). Any user-started audio/radio clears this and shows the bar.
+ bool _hidePlayerBar=false;
  String _curUrl='';bool _wantPlay=false;bool _wasPlaying=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
  @override void initState(){super.initState();audioReady=_initializeAudio();_playStartupVerse();}
  Future<void> _playStartupVerse()async{
@@ -126,7 +129,7 @@ class _ZadAppState extends State<ZadApp>{
    await Future.delayed(const Duration(seconds:1));
    if(!mounted||_curUrl.isNotEmpty)return;
    // Al-Ahzab 56 complete, Saad Al-Ghamdi (everyayah exact-verse file, verified).
-   await play('https://everyayah.com/data/Ghamadi_40kbps/033056.mp3','إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ۚ يَا أَيُّهَا الَّذِينَ آمَنُوا صَلُّوا عَلَيْهِ وَسَلِّمُوا تَسْلِيمًا',album:'الأحزاب 56 — سعد الغامدي',silentFail:true);
+   await play('https://everyayah.com/data/Ghamadi_40kbps/033056.mp3','إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ۚ يَا أَيُّهَا الَّذِينَ آمَنُوا صَلُّوا عَلَيْهِ وَسَلِّمُوا تَسْلِيمًا',album:'الأحزاب 56 — سعد الغامدي',silentFail:true,hideBar:true);
   }catch(e){debugPrint('Startup verse skipped: $e');}
  }
  Future<void> _initializeAudio() async {
@@ -158,6 +161,12 @@ class _ZadAppState extends State<ZadApp>{
     _stallTimer=Timer(const Duration(seconds:25),_scheduleReconnect);
    } else if(state.processingState==ProcessingState.completed&&radio&&_wantPlay){
     _scheduleReconnect();
+   } else if(state.processingState==ProcessingState.completed){
+    // Finished track: hide the player bar instead of leaving it fixed on
+    // screen shrinking the Mushaf (Said). Live radio never completes, so
+    // its bar stays until closed manually.
+    _wantPlay=false;_stallTimer?.cancel();
+    if(mounted&&!_hidePlayerBar)setState(()=>_hidePlayerBar=true);
    } else if(state.processingState==ProcessingState.idle&&!state.playing){
     _stallTimer?.cancel();
    }
@@ -179,9 +188,9 @@ class _ZadAppState extends State<ZadApp>{
    await play('https://stream.radiojar.com/8s5u5tpdtwzuv','إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
   }
  }
- Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false})async{
+ Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false,bool hideBar=false})async{
   _retryTimer?.cancel();_stallTimer?.cancel();_retryCount=0;
-  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;
+  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;
   if(mounted)setState((){});
   await _loadAndPlay(first:true,silentFail:silentFail);
  }
@@ -199,6 +208,13 @@ class _ZadAppState extends State<ZadApp>{
    if(radio&&_wantPlay){_scheduleReconnect();}
    else if(first&&!silentFail&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
   }
+ }
+ // Close button: stop playback (and radio reconnect) and hide the bar
+ // completely; playing anything new shows it again via play().
+ Future<void> _closePlayer()async{
+  _wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();
+  if(mounted)setState(()=>_hidePlayerBar=true);
+  await player.stop();
  }
  void _scheduleReconnect(){
   if(!radio||!_wantPlay||_curUrl.isEmpty)return;
@@ -225,7 +241,7 @@ class _ZadAppState extends State<ZadApp>{
    home:Scaffold(
     body:SafeArea(child:Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio),
+     if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer),
     ])),
     bottomNavigationBar:tab==1?null:NavigationBar(
      height:66,
@@ -1562,8 +1578,8 @@ class _AzkarScreenState extends State<AzkarScreen>{
 }
 
 class MiniPlayer extends StatefulWidget{
- final AudioPlayer player;final String title;final String subtitle;final bool isRadio;
- const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio});
+ final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;
+ const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose});
  @override State<MiniPlayer> createState()=>_MiniPlayerState();
 }
 class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin{
@@ -1624,7 +1640,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
        child:IconButton(onPressed:()=>playing?widget.player.pause():widget.player.play(),icon:Icon(playing?Icons.pause:Icons.play_arrow,color:ink,size:30)),
       ),
       _seekButton(15,Icons.forward, !widget.isRadio),
-      IconButton(onPressed:()=>widget.player.stop(),tooltip:'إيقاف',icon:const Icon(Icons.close,color:Colors.white54,size:19)),
+      IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',icon:const Icon(Icons.close,color:Colors.white54,size:19)),
      ]),
      const SizedBox(height:6),
      AnimatedBuilder(animation:_eq,builder:(c,_)=>SizedBox(height:26,child:Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.center,children:[
