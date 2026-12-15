@@ -1155,42 +1155,6 @@ class _AudioScreenState extends State<AudioScreen>{
    ))),
   ]);
  }
- Widget ibtihalatSection()=>archiveTab(ibtihalat,'ابتهالات وتواشيح');
- Widget archiveTab(List<(String,String)> items,String heading){
-  return ListView(
-   padding:const EdgeInsets.all(14),
-   children:[
-    Text(heading,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
-    const SizedBox(height:5),
-    const Text('تُعرض الملفات المتاحة من الأرشيف وتُشغّل داخل التطبيق.',style:TextStyle(color:Colors.white54,fontSize:11)),
-    const SizedBox(height:12),
-    ...items.map((e){
-     return Card(
-      color:ink2,
-      child:ExpansionTile(
-       leading:const Icon(Icons.library_music,color:gold),
-       title:Text(e.$1,style:const TextStyle(color:pale)),
-       subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
-       children:[
-        FutureBuilder<List<dynamic>>(
-         future:archive(e.$2),
-         builder:(c,s){
-          if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
-          if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
-          return Column(children:(s.data??[]).map((f){
-           final name=(f as Map)['name'].toString();
-           final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
-           return ListTile(dense:true,title:Text(name,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+name,album:heading));
-          }).toList());
-         },
-        ),
-       ],
-      ),
-     );
-    }),
-   ],
-  );
- }
  Future<List<Map<String,String>>> loadSharawyEpisodes(int surahNumber) async {
   // elsharawy.com now blocks automated access, so use the complete
   // archive.org collection of the Shaykh's Khawatir recordings.
