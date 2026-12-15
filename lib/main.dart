@@ -395,7 +395,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    showDialog(context:context,builder:(ctx)=>AlertDialog(
     backgroundColor:ink2,
     title:const Text('يتوفر تحديث جديد',style:TextStyle(color:pale)),
-    content:Text('الإصدار المتاح: $latest\nاضغط «تحديث الآن» وسيتم التنزيل داخل التطبيق مباشرة مع شريط تقدم، ثم تظهر شاشة تثبيت أندرويد — بدون متصفح وبدون البحث عن ملفات. بياناتك وإعداداتك ستظل محفوظة.',style:const TextStyle(color:Colors.white70,height:1.6)),
+    content:Text('الإصدار المتاح: $latest\nاضغط «تحديث الآن» وسيتم التنزيل داخل التطبيق مباشرة مع شريط تقدم، ثم تظهر شاشة تثبيت أندرويد — بدون متصفح وبدون البحث عن ملفات. بياناتك وإعداداتك ستظل محفوظة.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
     actions:[
      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
      FilledButton.icon(onPressed:(){Navigator.pop(ctx);_downloadAndInstallUpdate(download,latest);},icon:const Icon(Icons.system_update_alt),label:const Text('تحديث الآن')),
@@ -411,9 +411,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   showDialog(context:context,builder:(ctx)=>AlertDialog(
    backgroundColor:ink2,
    title:const Text('السماح بالتثبيت',style:TextStyle(color:pale)),
-   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق، لكن أندرويد يحتاج إذنك للتثبيت.\n\nإذا ظهرت شاشة «تثبيت تطبيقات غير معروفة» فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
+   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق، لكن أندرويد يحتاج إذنك للتثبيت.\n\nإذا ظهرت شاشة «تثبيت تطبيقات غير معروفة» فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
+    TextButton.icon(onPressed:(){launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('تنزيل من الرابط الثابت')),
     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_installDownloadedApk(path,version);},icon:const Icon(Icons.system_update_alt),label:const Text('تثبيت الآن')),
    ],
   ));
@@ -483,7 +484,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    await _installDownloadedApk(file.path,version);
   }catch(e){
    if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
-   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تنزيل التحديث في الخلفية: $e')));
+   if(mounted)showDialog(context:context,builder:(ctx)=>AlertDialog(
+     backgroundColor:ink2,
+     title:const Text('تعذر إتمام التحديث',style:TextStyle(color:pale)),
+     content:const Text('حدثت مشكلة أثناء تنزيل التحديث داخل التطبيق.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:TextStyle(color:Colors.white70,height:1.6)),
+     actions:[
+      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),
+      FilledButton.icon(onPressed:(){Navigator.pop(ctx);launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('تنزيل من الرابط الثابت')),
+     ],
+    ));
   }
  }
  void _showSettings(){
