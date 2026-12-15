@@ -27,6 +27,23 @@ jobs:
         run: flutter create . --platforms=android --org com.saidelghysh
       - name: Restore Zad Al-Akhira launcher icon
         run: git checkout -- android/app/src/main/res || true
+      - name: Install Zad Al-Akhira launcher icon PNGs
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          res='android/app/src/main/res'
+          for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']:
+              data=base64.b64decode(open(f'tools/icon/{d}.b64').read())
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              os.makedirs(f'{res}/mipmap-{d}',exist_ok=True)
+              open(f'{res}/mipmap-{d}/ic_launcher.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_round.png','wb').write(data)
+          data=base64.b64decode(open('tools/icon/foreground.b64').read())
+          os.makedirs(f'{res}/drawable-xxxhdpi',exist_ok=True)
+          open(f'{res}/drawable-xxxhdpi/ic_launcher_foreground.png','wb').write(data)
+          for f in [f'{res}/drawable/ic_launcher_foreground.xml',f'{res}/drawable-v21/ic_launcher_foreground.xml']:
+              if os.path.exists(f): os.remove(f)
+          PY
         
       - name: Work around Android Lint crash in WebView dependency
         run: |
