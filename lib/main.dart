@@ -26,6 +26,7 @@ import 'package:workmanager/workmanager.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'logo_data.dart';
+import 'pre_prayer_sound.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
@@ -1939,7 +1940,41 @@ class PrayerAlerts{
   // file URI, so no workflow/raw-resource change is needed for the trial.
   final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان');
   if(path==null)return null;
-  return UriAndroidNotificationSound(Uri.file(path).toString());
+  return _externalSound(path);
+ }
+
+ static Future<UriAndroidNotificationSound?> _externalSound(String sourcePath)async{
+  // Notification sounds referenced from private app storage can be silent
+  // on Samsung/Android because the system cannot read the file. Copy to
+  // app-specific external storage, which the notification service can read.
+  try{
+   final ext=await getExternalStorageDirectory();
+   if(ext==null)return UriAndroidNotificationSound(Uri.file(sourcePath).toString());
+   final dir=Directory(ext.path+'/notification_sounds');
+   if(!await dir.exists())await dir.create(recursive:true);
+   final target=File(dir.path+'/'+sourcePath.split('/').last);
+   if(!await target.exists()||await target.length()==0){
+    await File(sourcePath).copy(target.path);
+   }
+   return UriAndroidNotificationSound(Uri.file(target.path).toString());
+  }catch(_){
+   return UriAndroidNotificationSound(Uri.file(sourcePath).toString());
+  }
+ }
+ static Future<AndroidNotificationSound?> _prePrayerSound()async{
+  // Bundled, content-verified spoken phrase; no network dependency.
+  try{
+   final ext=await getExternalStorageDirectory();
+   final base=ext??await getApplicationSupportDirectory();
+   final dir=Directory(base.path+'/notification_sounds');
+   if(!await dir.exists())await dir.create(recursive:true);
+   final file=File(dir.path+'/pre_prayer_voice.mp3');
+   final bytes=base64Decode(prePrayerSoundBase64);
+   if(!await file.exists()||await file.length()!=bytes.length){
+    await file.writeAsBytes(bytes,flush:true);
+   }
+   return UriAndroidNotificationSound(Uri.file(file.path).toString());
+  }catch(_){return null;}
  }
  static Future<void> testAdhan(String selected)async{
   await init();
@@ -1994,16 +2029,12 @@ class PrayerAlerts{
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
   // downloaded once into app storage like the new muezzins; the prayer
   // name is in the notification title/body.
-  AndroidNotificationSound? preSound;
-  if(preMinutes>0){
-   final prePath=await OfflineAudio.download('https://archive.org/download/192kbpsabdwap2.com_202004/%D8%A7%D9%82%D8%AA%D8%B1%D8%A8%20%D9%85%D9%88%D8%B9%D8%AF%20%D8%A7%D9%84%D8%B5%D9%84%D8%A7%D8%A9%20%28192%20%20kbps%29%28abdwap2.com%29.mp3','اقترب موعد الصلاة','تذكير قبل الصلاة');
-   if(prePath!=null)preSound=UriAndroidNotificationSound(Uri.file(prePath).toString());
-  }
+  final preSound=preMinutes>0?await _prePrayerSound():null;
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v3','تذكير صوتي قبل الصلاة',
+   'prayer_prealert_voice_v4','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:preSound,
+   sound:preSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
    enableVibration:true,
   ));
   const iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(
