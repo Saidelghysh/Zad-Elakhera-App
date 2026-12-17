@@ -319,7 +319,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   // Returning to the app: if live radio should be playing but the stream
   // died while minimized, reconnect immediately instead of staying silent.
-  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!_loading&&!player.playing&&player.processingState!=ProcessingState.buffering){_retryTimer?.cancel();_loadAndPlay();}
+  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!(player.playing&&player.processingState==ProcessingState.ready)){_retryTimer?.cancel();_stallTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;_radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;_curUrl=_cairoSources[_radioSourceIndex];_loadAndPlay();}
  }
  Future<void> _playStartupVerse()async{
   try{
@@ -366,7 +366,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     // clear _wantPlay: only an explicit user pause/close does that.
     _stableTimer?.cancel();
     _stallTimer?.cancel();
-    final wait=_retryCount==0?20:math.min(60,20+_retryCount*10);
+    final wait=_retryCount==0?8:math.min(30,8+_retryCount*5);
     _stallTimer=Timer(Duration(seconds:wait),(){
      if(radio&&_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering){
       // Never leave an endless spinner: surface error + retry in the UI.
@@ -420,7 +420,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    // no audible ready state, surface the Arabic error + retry and reload
    // with a fresh redirect token.
    _connectTimer?.cancel();
-   _connectTimer=Timer(const Duration(seconds:25),(){
+   _connectTimer=Timer(const Duration(seconds:12),(){
     if(radio&&_wantPlay&&gen==_loadGen&&!(player.playing&&player.processingState==ProcessingState.ready)){
      _loading=false;_loadGen++;
      if(mounted)setState(()=>_radioError=true);
@@ -511,7 +511,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   // Switch to the next Cairo source on failure, like the website does.
   _radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;
   _curUrl=_cairoSources[_radioSourceIndex];
-  const delays=[3,6,12,24,45,60];
+  const delays=[1,2,4,8,15,30];
   final delay=Duration(seconds:delays[math.min(_retryCount-1,delays.length-1)]);
   debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
   _retryTimer=Timer(delay,(){
@@ -1738,7 +1738,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    const Row(children:[Icon(Icons.tune,color:gold),SizedBox(width:8),Text('إعدادات الأذان والإقامة',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:15))]),
    const SizedBox(height:12),
-   const Text('اختر المؤذن — اضغط الاسم للاختيار والحفظ، وزر التشغيل للمعاينة',style:TextStyle(color:pale,fontSize:12)),
+   const Text('اختر المؤذن — اضغط الاسم للاختيار والحفظ، وزر التشغيل للاستماع',style:TextStyle(color:pale,fontSize:12)),
    const SizedBox(height:8),
    ...PrayerAlerts.muezzinOptions.entries.map((e)=>Container(
     margin:const EdgeInsets.only(bottom:6),
@@ -1747,14 +1747,14 @@ class _PrayerScreenState extends State<PrayerScreen>{
      dense:true,
      leading:Icon(selectedMuezzin==e.key?Icons.radio_button_checked:Icons.radio_button_unchecked,color:gold),
      title:Text(e.value['name']!,style:TextStyle(color:pale,fontWeight:selectedMuezzin==e.key?FontWeight.bold:FontWeight.normal,fontSize:13)),
-     trailing:IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),tooltip:'معاينة صوت المؤذن',onPressed:changing?null:()=>_previewMuezzin(e.key)),
+     trailing:IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),tooltip:'استماع',onPressed:changing?null:()=>_previewMuezzin(e.key)),
      onTap:changing?null:()=>_selectMuezzin(e.key,times),
     ),
    )),
    const SizedBox(height:10),
    DropdownButtonFormField<int>(
-    value:preAlertMinutes,dropdownColor:ink2,decoration:const InputDecoration(labelText:'التنبيه قبل الأذان',border:OutlineInputBorder()),
-    items:const [0,5,10,15,20].map((v)=>DropdownMenuItem(value:v,child:Text(v==0?'بدون تنبيه مسبق':'قبل الأذان بـ $v دقائق'))).toList(),
+    value:preAlertMinutes,dropdownColor:ink2,decoration:const InputDecoration(labelText:'تذكير صوتي قبل الصلاة — اقترب موعد الصلاة',border:OutlineInputBorder()),
+    items:const [0,5,10,15,20].map((v)=>DropdownMenuItem(value:v,child:Text(v==0?'إيقاف التذكير الصوتي':'قبل الصلاة بـ $v دقائق'))).toList(),
     onChanged:(v){if(v!=null)setState(()=>preAlertMinutes=v);},
    ),
    const SizedBox(height:10),
@@ -1766,9 +1766,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    const SizedBox(height:12),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
    const SizedBox(height:8),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار صوت الأذان'))),
-   const SizedBox(height:8),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة صوت المؤذن'))),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('استماع'))),
   ]),
  );
  Future<void> _selectMuezzin(String key,Map<String,dynamic> times)async{
@@ -1779,7 +1777,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
   final option=PrayerAlerts.muezzinOptions[key];
   final url=option?['url'];
   if(url!=null&&widget.onPlay!=null){
-   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'معاينة المؤذن');
+   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'استماع للمؤذن');
   }else{
    setState(()=>selectedMuezzin=key);
    await _testAdhan();
@@ -1789,7 +1787,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
   final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
   final url=option?['url'];
   if(url!=null&&widget.onPlay!=null){
-   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'معاينة المؤذن');
+   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'استماع للمؤذن');
   }else{
    await _testAdhan();
   }
@@ -2013,10 +2011,19 @@ class PrayerAlerts{
    sound:adhanSound,
    enableVibration:true,
   ));
-  const preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_v2','التنبيه قبل الصلاة',
-   channelDescription:'تنبيه صامت قبل دخول وقت الصلاة',
-   importance:Importance.high,priority:Priority.high,playSound:false,
+  // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
+  // downloaded once into app storage like the new muezzins; the prayer
+  // name is in the notification title/body.
+  AndroidNotificationSound? preSound;
+  if(preMinutes>0){
+   final prePath=await OfflineAudio.download('https://archive.org/download/192kbpsabdwap2.com_202004/%D8%A7%D9%82%D8%AA%D8%B1%D8%A8%20%D9%85%D9%88%D8%B9%D8%AF%20%D8%A7%D9%84%D8%B5%D9%84%D8%A7%D8%A9%20%28192%20%20kbps%29%28abdwap2.com%29.mp3','اقترب موعد الصلاة','تذكير قبل الصلاة');
+   if(prePath!=null)preSound=UriAndroidNotificationSound(Uri.file(prePath).toString());
+  }
+  final preDetails=NotificationDetails(android:AndroidNotificationDetails(
+   'prayer_prealert_voice_v3','تذكير صوتي قبل الصلاة',
+   channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
+   importance:Importance.max,priority:Priority.max,playSound:true,
+   sound:preSound,
    enableVibration:true,
   ));
   const iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(
