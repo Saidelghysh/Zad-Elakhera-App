@@ -1738,11 +1738,19 @@ class _PrayerScreenState extends State<PrayerScreen>{
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    const Row(children:[Icon(Icons.tune,color:gold),SizedBox(width:8),Text('إعدادات الأذان والإقامة',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:15))]),
    const SizedBox(height:12),
-   DropdownButtonFormField<String>(
-    value:selectedMuezzin,dropdownColor:ink2,decoration:const InputDecoration(labelText:'اختر المؤذن',border:OutlineInputBorder()),
-    items:PrayerAlerts.muezzinOptions.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value['name']!))).toList(),
-    onChanged:(v){if(v!=null)setState(()=>selectedMuezzin=v);},
-   ),
+   const Text('اختر المؤذن — اضغط الاسم للاختيار والحفظ، وزر التشغيل للمعاينة',style:TextStyle(color:pale,fontSize:12)),
+   const SizedBox(height:8),
+   ...PrayerAlerts.muezzinOptions.entries.map((e)=>Container(
+    margin:const EdgeInsets.only(bottom:6),
+    decoration:BoxDecoration(color:selectedMuezzin==e.key?gold.withValues(alpha:.16):Colors.white.withValues(alpha:.04),borderRadius:BorderRadius.circular(12),border:Border.all(color:selectedMuezzin==e.key?gold:gold.withValues(alpha:.22))),
+    child:ListTile(
+     dense:true,
+     leading:Icon(selectedMuezzin==e.key?Icons.radio_button_checked:Icons.radio_button_unchecked,color:gold),
+     title:Text(e.value['name']!,style:TextStyle(color:pale,fontWeight:selectedMuezzin==e.key?FontWeight.bold:FontWeight.normal,fontSize:13)),
+     trailing:IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),tooltip:'معاينة صوت المؤذن',onPressed:changing?null:()=>_previewMuezzin(e.key)),
+     onTap:changing?null:()=>_selectMuezzin(e.key,times),
+    ),
+   )),
    const SizedBox(height:10),
    DropdownButtonFormField<int>(
     value:preAlertMinutes,dropdownColor:ink2,decoration:const InputDecoration(labelText:'التنبيه قبل الأذان',border:OutlineInputBorder()),
@@ -1763,6 +1771,20 @@ class _PrayerScreenState extends State<PrayerScreen>{
    SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة صوت المؤذن'))),
   ]),
  );
+ Future<void> _selectMuezzin(String key,Map<String,dynamic> times)async{
+  setState(()=>selectedMuezzin=key);
+  await _saveSettings(times);
+ }
+ Future<void> _previewMuezzin(String key)async{
+  final option=PrayerAlerts.muezzinOptions[key];
+  final url=option?['url'];
+  if(url!=null&&widget.onPlay!=null){
+   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'معاينة المؤذن');
+  }else{
+   setState(()=>selectedMuezzin=key);
+   await _testAdhan();
+  }
+ }
  Future<void> _previewAdhan()async{
   final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
   final url=option?['url'];
@@ -1896,7 +1918,16 @@ class PrayerAlerts{
   // Athanlelmenshawy «أذان الشيخ محمد صديق المنشاوي من المسجد الأموي بدمشق».
   'minshawi':{'name':'محمد صديق المنشاوي','url':'https://archive.org/download/Athanlelmenshawy/%D8%A3%D8%B0%D8%A7%D9%86%20%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%85%D8%AD%D9%85%D8%AF%20%D8%B5%D8%AF%D9%8A%D9%82%20%D8%A7%D9%84%D9%85%D9%86%D8%B4%D8%A7%D9%88%D9%8A.mp3'},
   // 20240913_20240913_2350 «أذان من الشيخ ناصر القطامي».
-  'qatami':{'name':'ناصر القطامي','url':'https://archive.org/download/20240913_20240913_2350/%D8%A3%D8%B1%D9%88%D8%B9%20%D9%85%D8%A7%20%D9%82%D8%AF%20%D8%AA%D8%B3%D9%85%D8%B9%D9%87%20%D9%81%D9%8A%20%D8%AD%D9%8A%D8%A7%D8%AA%D9%83%20..%20%D8%A3%D8%B0%D8%A7%D9%86%20%D9%85%D9%86%20%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%86%D8%A7%D8%B5%D8%B1%20%D8%A7%D9%84%D9%82%D8%B7%D8%A7%D9%85%D9%8A.m4a'},
+  'qatami':{'name':'ناصر القطامي','url':'https://archive.org/download/KuranDosyalarm/NasirKatemi-kurdiMakami.mp3'},
+  // Adhans collection (archive.org/details/KuranDosyalarm), file-name attribution, range-checked 206:
+  'toukhy':{'name':'محمد الطوخي','url':'https://archive.org/download/KuranDosyalarm/MuhammedTuhi.mp3'},
+  'rifaat':{'name':'محمد رفعت','url':'https://archive.org/download/KuranDosyalarm/MuhammmedRifat-1.mp3'},
+  'tobar':{'name':'نصر الدين طوبار','url':'https://archive.org/download/KuranDosyalarm/NasreddinTubar.mp3'},
+  'naqshabandi':{'name':'سيد النقشبندي','url':'https://archive.org/download/KuranDosyalarm/SeyyidNakshibendi.mp3'},
+  'behtimi':{'name':'كامل يوسف البهتيمي','url':'https://archive.org/download/KuranDosyalarm/KamilYusufBehtimi-1.mp3'},
+  'shashai':{'name':'عبد الفتاح الشعشاعي','url':'https://archive.org/download/KuranDosyalarm/AbdulfettahShashai.mp3'},
+  'husari':{'name':'محمود خليل الحصري','url':'https://archive.org/download/KuranDosyalarm/MahmudHalilHusari-rastMakami.mp3'},
+  'mustafa_ismail':{'name':'مصطفى إسماعيل','url':'https://archive.org/download/KuranDosyalarm/1-mustafaIsmail.mp3'},
  };
  static Future<void> init()=>_initialization??=_initialize();
  static Future<void> _initialize()async{
