@@ -2109,10 +2109,14 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
    final showError=widget.hasError&&!playing&&!buffering;
    return Container(
     decoration:const BoxDecoration(gradient:RadialGradient(center:Alignment(0,-.55),radius:1.25,colors:[Color(0xFF0B5C3D),Color(0xFF063F27),Color(0xFF032116)])),
-    child:LayoutBuilder(builder:(c,constraints)=>SingleChildScrollView(
-     child:ConstrainedBox(
-      constraints:BoxConstraints(minHeight:constraints.maxHeight),
-      child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,12),child:Column(children:[
+    // Fit the whole approved design inside the device height (Said's
+    // screenshot: logo cropped, title/back off-screen, forced scroll).
+    // Scale down proportionally instead of scrolling or cropping.
+    child:LayoutBuilder(builder:(c,constraints)=>FittedBox(
+     fit:BoxFit.scaleDown,alignment:Alignment.topCenter,
+     child:SizedBox(
+      width:constraints.maxWidth,
+      child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,12),child:Column(mainAxisSize:MainAxisSize.min,children:[
        // Header: back (right in RTL), title, bell opens background guide
        Row(children:[
         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:widget.onBack,tooltip:'رجوع',icon:const Icon(Icons.arrow_forward,color:gold,size:24))),
@@ -2123,12 +2127,12 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:()=>showBackgroundRadioGuide(context),tooltip:'تشغيل البث في الخلفية',icon:const Icon(Icons.notifications_none_rounded,color:gold,size:24))),
        ]),
        // Skyline + logo
-       SizedBox(height:86,child:Stack(alignment:Alignment.bottomCenter,children:[
+       SizedBox(height:72,child:Stack(alignment:Alignment.bottomCenter,children:[
         Positioned.fill(child:CustomPaint(painter:_MosqueSkylinePainter())),
         Container(
          margin:const EdgeInsets.only(bottom:2),
          decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),border:Border.all(color:gold,width:1.8),boxShadow:[BoxShadow(color:gold.withValues(alpha:.4),blurRadius:24,spreadRadius:-2),const BoxShadow(color:Color(0x66000000),blurRadius:14,offset:Offset(0,6))]),
-         child:ClipRRect(borderRadius:BorderRadius.circular(24),child:zadLogo(62)),
+         child:ClipRRect(borderRadius:BorderRadius.circular(24),child:zadLogo(54)),
         ),
        ])),
        const SizedBox(height:12),
