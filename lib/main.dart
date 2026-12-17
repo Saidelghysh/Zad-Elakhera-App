@@ -1738,19 +1738,13 @@ class _PrayerScreenState extends State<PrayerScreen>{
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    const Row(children:[Icon(Icons.tune,color:gold),SizedBox(width:8),Text('إعدادات الأذان والإقامة',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:15))]),
    const SizedBox(height:12),
-   const Text('اختر المؤذن — اضغط الاسم للاختيار والحفظ، وزر التشغيل للاستماع',style:TextStyle(color:pale,fontSize:12)),
+   const Text('اختر المؤذن',style:TextStyle(color:pale,fontSize:12)),
    const SizedBox(height:8),
-   ...PrayerAlerts.muezzinOptions.entries.map((e)=>Container(
-    margin:const EdgeInsets.only(bottom:6),
-    decoration:BoxDecoration(color:selectedMuezzin==e.key?gold.withValues(alpha:.16):Colors.white.withValues(alpha:.04),borderRadius:BorderRadius.circular(12),border:Border.all(color:selectedMuezzin==e.key?gold:gold.withValues(alpha:.22))),
-    child:ListTile(
-     dense:true,
-     leading:Icon(selectedMuezzin==e.key?Icons.radio_button_checked:Icons.radio_button_unchecked,color:gold),
-     title:Text(e.value['name']!,style:TextStyle(color:pale,fontWeight:selectedMuezzin==e.key?FontWeight.bold:FontWeight.normal,fontSize:13)),
-     trailing:IconButton(icon:const Icon(Icons.play_circle_outline,color:gold),tooltip:'استماع',onPressed:changing?null:()=>_previewMuezzin(e.key)),
-     onTap:changing?null:()=>_selectMuezzin(e.key,times),
-    ),
-   )),
+   DropdownButtonFormField<String>(
+    value:selectedMuezzin,dropdownColor:ink2,isExpanded:true,decoration:const InputDecoration(labelText:'المؤذن',border:OutlineInputBorder()),
+    items:PrayerAlerts.muezzinOptions.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value['name']!,overflow:TextOverflow.ellipsis))).toList(),
+    onChanged:changing?null:(v){if(v!=null)setState(()=>selectedMuezzin=v);},
+   ),
    const SizedBox(height:10),
    DropdownButtonFormField<int>(
     value:preAlertMinutes,dropdownColor:ink2,decoration:const InputDecoration(labelText:'تذكير صوتي قبل الصلاة — اقترب موعد الصلاة',border:OutlineInputBorder()),
@@ -1764,25 +1758,11 @@ class _PrayerScreenState extends State<PrayerScreen>{
     onChanged:(v){if(v!=null)setState(()=>iqamaDelayMinutes=v);},
    ),
    const SizedBox(height:12),
-   SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة الصوت'))),
    const SizedBox(height:8),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('استماع'))),
+   SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ'))),
   ]),
  );
- Future<void> _selectMuezzin(String key,Map<String,dynamic> times)async{
-  setState(()=>selectedMuezzin=key);
-  await _saveSettings(times);
- }
- Future<void> _previewMuezzin(String key)async{
-  final option=PrayerAlerts.muezzinOptions[key];
-  final url=option?['url'];
-  if(url!=null&&widget.onPlay!=null){
-   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'استماع للمؤذن');
-  }else{
-   setState(()=>selectedMuezzin=key);
-   await _testAdhan();
-  }
- }
  Future<void> _previewAdhan()async{
   final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
   final url=option?['url'];
