@@ -305,7 +305,16 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  // Guards against the reconnect loop found in 2.3.21+45: player.stop()
  // inside _loadAndPlay emitted idle, which scheduled a reconnect that
  // restarted loading before the stream ever became ready (faster cut).
- bool _loading=false;int _loadGen=0;bool _liveOpen=false;bool _radioError=false;
+ bool _loading=false;int _loadGen=0;bool _liveOpen=false;bool _radioError=false;Timer? _connectTimer;
+ // Cairo Quran Radio sources, in order, switched automatically on failure
+ // (same behaviour as Said's website). Both are the Cairo broadcast:
+ // 1) stable HTTPS mirror named "Holy Quran Radio Cairo" (no expiring
+ //    token, verified continuous audio/mpeg), 2) the known Radiojar
+ //    Cairo stream (redirects to http + token, upgraded to https).
+ // Qurango mix/tarateel from the website are NOT Cairo, so they are not
+ // used here (Said: Cairo radio is the one that must play).
+ static const _cairoSources=['https://radio.xecod.com/station/quran-cairo','https://stream.radiojar.com/8s5u5tpdtwzuv'];
+ int _radioSourceIndex=0;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);OfflineAudio.load();audioReady=_initializeAudio();_playStartupVerse();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   // Returning to the app: if live radio should be playing but the stream
@@ -337,12 +346,12 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   ));
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
-   if(!_loading)_scheduleReconnect();
+   if(radio&&_wantPlay){_loading=false;_loadGen++;if(mounted)setState(()=>_radioError=true);_scheduleReconnect();}
   });
   player.playerStateStream.listen((state){
    if(_loading)return; // stop()/setAudioSource transients must not reconnect
    if(state.processingState==ProcessingState.ready&&state.playing){
-    _stallTimer?.cancel();
+    _stallTimer?.cancel();_connectTimer?.cancel();
     if(_radioError&&mounted)setState(()=>_radioError=false);
     // Only a genuinely stable stretch clears the retry counter, not a
     // momentary ready blip between reconnect attempts.
@@ -381,14 +390,13 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
-  // Direct stream: fetching the mp3quran station list first wasted up to
-  // 20s on slow connections and never contained Cairo anyway.
-  await play('https://stream.radiojar.com/8s5u5tpdtwzuv','إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
+  _radioSourceIndex=0;
+  await play(_cairoSources[0],'إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
  }
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false,bool hideBar=false})async{
-  _retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_retryCount=0;
+  _retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();_retryCount=0;_loading=false;_loadGen++;
   _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
   if(mounted)setState((){});
   await _loadAndPlay(first:true,silentFail:silentFail);
@@ -405,9 +413,26 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  Future<void> _loadAndPlay({bool first=false,bool silentFail=false})async{
   if(_loading)return;
   _loading=true;final gen=++_loadGen;
+  if(radio){
+   // Independent connect watchdog: playerState events are ignored while
+   // _loading, so a hung setAudioSource/play used to spin forever with no
+   // error and no recovery (Said: stopped, just loading). After 25s with
+   // no audible ready state, surface the Arabic error + retry and reload
+   // with a fresh redirect token.
+   _connectTimer?.cancel();
+   _connectTimer=Timer(const Duration(seconds:25),(){
+    if(radio&&_wantPlay&&gen==_loadGen&&!(player.playing&&player.processingState==ProcessingState.ready)){
+     _loading=false;_loadGen++;
+     if(mounted)setState(()=>_radioError=true);
+     _scheduleReconnect();
+    }
+   });
+  }
   try{
    await audioReady;
-   await player.stop();
+   if(gen!=_loadGen)return;
+   await player.stop().timeout(const Duration(seconds:10));
+   if(gen!=_loadGen)return;
    await player.setVolume(1.0);
    final local=radio?null:OfflineAudio.localPath(_curUrl);
    var sourceUrl=_curUrl;
@@ -425,7 +450,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      req.headers.set('User-Agent','Mozilla/5.0 ZadAlAkhera/2.3');
      final resp=await req.close().timeout(const Duration(seconds:8));
      final loc=resp.headers.value('location');
-     await resp.drain<void>();
+     // NEVER drain: if the server answers 200 with the live stream instead
+     // of a redirect, draining consumes it forever and playback never
+     // starts. Headers are all we need; force-close immediately.
      client.close(force:true);
      if(loc!=null&&loc.isNotEmpty){
       final resolved=Uri.parse(_curUrl).resolve(loc);
@@ -433,9 +460,11 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      }
     }catch(e){debugPrint('Radio redirect resolve failed, using original: $e');}
    }
+   if(gen!=_loadGen)return;
    await player.setAudioSource(AudioSource.uri(local!=null?Uri.file(local):Uri.parse(sourceUrl),
     headers:local!=null?null:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3'},
-    tag:MediaItem(id:_curUrl,title:title,album:radio?'بث مباشر — زاد الآخرة':subtitle,artist:'زاد الآخرة',genre:radio?'إذاعة القرآن الكريم':null,displayTitle:title,displaySubtitle:radio?'بث مباشر • إذاعة القرآن الكريم':subtitle,displayDescription:radio?'استمع للبث المباشر من تطبيق زاد الآخرة':subtitle)),preload:false);
+    tag:MediaItem(id:_curUrl,title:title,album:radio?'بث مباشر — زاد الآخرة':subtitle,artist:'زاد الآخرة',genre:radio?'إذاعة القرآن الكريم':null,displayTitle:title,displaySubtitle:radio?'بث مباشر • إذاعة القرآن الكريم':subtitle,displayDescription:radio?'استمع للبث المباشر من تطبيق زاد الآخرة':subtitle)),preload:false).timeout(const Duration(seconds:20));
+   if(gen!=_loadGen)return;
    // Do NOT await play(): its future completes only when playback pauses
    // or finishes, which kept _loading=true for the whole stream and
    // disabled the stall watchdog/reconnect (connecting forever / instant
@@ -454,19 +483,20 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   }
  }
  Future<void> _togglePlayPause()async{
-  if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();await player.pause();}
+  if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();await player.pause();}
+  else if(radio&&player.processingState!=ProcessingState.ready){await playCairoRadio();}
   else{_wantPlay=true;await player.play();}
  }
  // Close button: stop playback (and radio reconnect) and hide the bar
  // completely; playing anything new shows it again via play().
  Future<void> _closePlayer()async{
-  _wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();
+  _wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;
   if(mounted)setState(()=>_hidePlayerBar=true);
   await player.stop();
  }
  Future<void> _openLive()async{setState(()=>_liveOpen=true);}
  Future<void> _liveToggle()async{
-  if(radio&&_curUrl.isNotEmpty&&(player.playing||player.processingState==ProcessingState.buffering||player.processingState==ProcessingState.ready)){
+  if(radio&&_curUrl.isNotEmpty&&player.playing&&player.processingState==ProcessingState.ready){
    await _togglePlayPause();
   }else{
    await playCairoRadio();
@@ -478,6 +508,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   // Never interrupt a stream that is actually playing.
   if(player.playing&&player.processingState==ProcessingState.ready)return;
   _retryCount++;
+  // Switch to the next Cairo source on failure, like the website does.
+  _radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;
+  _curUrl=_cairoSources[_radioSourceIndex];
   const delays=[3,6,12,24,45,60];
   final delay=Duration(seconds:delays[math.min(_retryCount-1,delays.length-1)]);
   debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
@@ -2105,18 +2138,15 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
   builder:(c,snap){
    final state=snap.data;
    final playing=widget.isCurrentRadio&&(state?.playing??false);
-   final buffering=widget.isCurrentRadio&&(state?.processingState==ProcessingState.buffering||state?.processingState==ProcessingState.loading);
-   final showError=widget.hasError&&!playing&&!buffering;
+   final showError=widget.hasError&&!playing;
+   final buffering=widget.isCurrentRadio&&!showError&&(state?.processingState==ProcessingState.buffering||state?.processingState==ProcessingState.loading);
    return Container(
+    // Full-bleed: the gradient must fill the whole screen. Previously the
+    // Container shrink-wrapped the scaled FittedBox, so the design sat
+    // off-centre with a dark empty strip on the right (Said's screenshot).
+    width:double.infinity,height:double.infinity,
     decoration:const BoxDecoration(gradient:RadialGradient(center:Alignment(0,-.55),radius:1.25,colors:[Color(0xFF0B5C3D),Color(0xFF063F27),Color(0xFF032116)])),
-    // Fit the whole approved design inside the device height (Said's
-    // screenshot: logo cropped, title/back off-screen, forced scroll).
-    // Scale down proportionally instead of scrolling or cropping.
-    child:LayoutBuilder(builder:(c,constraints)=>FittedBox(
-     fit:BoxFit.scaleDown,alignment:Alignment.topCenter,
-     child:SizedBox(
-      width:constraints.maxWidth,
-      child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,12),child:Column(mainAxisSize:MainAxisSize.min,children:[
+    child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,12),child:Column(children:[
        // Header: back (right in RTL), title, bell opens background guide
        Row(children:[
         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:widget.onBack,tooltip:'رجوع',icon:const Icon(Icons.arrow_forward,color:gold,size:24))),
@@ -2127,17 +2157,18 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:()=>showBackgroundRadioGuide(context),tooltip:'تشغيل البث في الخلفية',icon:const Icon(Icons.notifications_none_rounded,color:gold,size:24))),
        ]),
        // Skyline + logo
-       SizedBox(height:72,child:Stack(alignment:Alignment.bottomCenter,children:[
+       SizedBox(height:64,child:Stack(alignment:Alignment.bottomCenter,children:[
         Positioned.fill(child:CustomPaint(painter:_MosqueSkylinePainter())),
         Container(
          margin:const EdgeInsets.only(bottom:2),
          decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),border:Border.all(color:gold,width:1.8),boxShadow:[BoxShadow(color:gold.withValues(alpha:.4),blurRadius:24,spreadRadius:-2),const BoxShadow(color:Color(0x66000000),blurRadius:14,offset:Offset(0,6))]),
-         child:ClipRRect(borderRadius:BorderRadius.circular(24),child:zadLogo(54)),
+         child:ClipRRect(borderRadius:BorderRadius.circular(24),child:zadLogo(50)),
         ),
        ])),
        const SizedBox(height:12),
-       // Main ornate card
-       Container(
+       // Main ornate card fills remaining height; inner content scales
+       // down inside it on short screens instead of overflowing.
+       Expanded(child:Container(
         width:double.infinity,
         padding:const EdgeInsets.fromLTRB(16,16,16,13),
         decoration:BoxDecoration(
@@ -2146,7 +2177,9 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
          border:Border.all(color:gold,width:1.8),
          boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.45),blurRadius:20,offset:const Offset(0,8)),BoxShadow(color:gold.withValues(alpha:.14),blurRadius:26,spreadRadius:-8)],
         ),
-        child:Container(
+        child:LayoutBuilder(builder:(c,cardBox)=>FittedBox(
+         fit:BoxFit.scaleDown,alignment:Alignment.center,
+         child:SizedBox(width:cardBox.maxWidth,child:Container(
          padding:const EdgeInsets.fromLTRB(10,13,10,10),
          decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),border:Border.all(color:gold.withValues(alpha:.45))),
          child:Column(children:[
@@ -2165,18 +2198,18 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
             Text(playing?'مباشر LIVE':(buffering?'جارٍ الاتصال':'بث مباشر'),style:const TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,letterSpacing:.4)),
            ]),
           ),
-          const SizedBox(height:16),
-          const Text('إذاعة القرآن الكريم\nمن القاهرة',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:28,fontWeight:FontWeight.bold,height:1.35,shadows:[Shadow(color:Color(0x80000000),blurRadius:10,offset:Offset(0,3))])),
+          const SizedBox(height:10),
+          const Text('إذاعة القرآن الكريم\nمن القاهرة',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:25,fontWeight:FontWeight.bold,height:1.3,shadows:[Shadow(color:Color(0x80000000),blurRadius:10,offset:Offset(0,3))])),
           const SizedBox(height:10),_ornamentDivider(),const SizedBox(height:10),
           const Text('استماع مباشر من داخل التطبيق',style:TextStyle(color:pale,fontSize:15,fontWeight:FontWeight.w600)),
-          const SizedBox(height:14),
+          const SizedBox(height:8),
           _waveform(playing,buffering),
           const SizedBox(height:12),
           // Big glowing play/pause
           GestureDetector(
            onTap:buffering?widget.onRetry:widget.onToggle,
            child:Container(
-            width:82,height:82,
+            width:74,height:74,
             decoration:BoxDecoration(
              shape:BoxShape.circle,
              gradient:const RadialGradient(colors:[Color(0xFF0E6B47),Color(0xFF04301F)]),
@@ -2207,7 +2240,7 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
             ]),
            ),
           ],
-          const SizedBox(height:16),
+          const SizedBox(height:10),
           Row(children:[
            _infoItem(Icons.radio_rounded,'بث مباشر\nمن المصدر'),
            Container(width:1,height:52,color:gold.withValues(alpha:.35)),
@@ -2216,8 +2249,8 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
            _infoItem(Icons.favorite_rounded,'صدقة جارية\nلكل من نشرها'),
           ]),
          ]),
-        ),
-       ),
+        ))),
+       ))),
        const SizedBox(height:14),
        const Text('«إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ»',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.w600,height:1.7)),
        const Text('سورة الإسراء - 9',style:TextStyle(color:gold,fontSize:12)),
@@ -2240,7 +2273,7 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
           Row(children:[
            Container(width:7,height:7,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.redAccent:Colors.white38)),
            const SizedBox(width:5),
-           Text(playing?'من القاهرة - بث مباشر':(buffering?'جارٍ الاتصال…':'من القاهرة - جاهز للتشغيل'),style:const TextStyle(color:Colors.white60,fontSize:11)),
+           Flexible(child:Text(playing?'من القاهرة - بث مباشر':(buffering?'جارٍ الاتصال…':'من القاهرة - جاهز للتشغيل'),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white60,fontSize:11))),
           ]),
          ])),
          Container(
@@ -2254,10 +2287,8 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
          Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.7))),child:IconButton(onPressed:widget.onClosePlayer,tooltip:'إغلاق المشغّل',padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:40,minHeight:40),icon:const Icon(Icons.close,color:pale,size:20))),
         ]),
        ),
-      ])),
-     ),
-    )),
-   );
+      ])));
+
   },
  );
 }
