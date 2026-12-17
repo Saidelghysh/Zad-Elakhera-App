@@ -2036,6 +2036,11 @@ class PrayerAlerts{
   ));
   await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
  }
+ static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
+  try{await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:mode,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
+  catch(e){debugPrint('zonedSchedule $id failed ($e), retry inexact');
+   await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
+ }
  static Future<int> schedule(Map<String,dynamic> todayTimes)async{
   await init();
   final prefs=await SharedPreferences.getInstance();
@@ -2049,21 +2054,26 @@ class PrayerAlerts{
   // Android may return null while the exact-alarm settings screen is opening
   // or on devices where the permission is unavailable. Never interpret null
   // as permission granted: verify the actual capability after requesting it.
-  var exactGranted=await android?.canScheduleExactNotifications();
-  if(exactGranted!=true){
-   await android?.requestExactAlarmsPermission();
-   exactGranted=await android?.canScheduleExactNotifications();
-  }
+  var exactGranted=false;
+  try{
+   exactGranted=await android?.canScheduleExactNotifications()==true;
+   if(!exactGranted){
+    await android?.requestExactAlarmsPermission();
+    exactGranted=await android?.canScheduleExactNotifications()==true;
+   }
+  }catch(e){debugPrint('Exact alarm check failed, using inexact: $e');}
   // Notifications must still be scheduled when exact-alarm access is denied.
   // Inexact alarms may be delayed by Android, but must not make activation fail.
-  final scheduleMode=exactGranted==true
+  final scheduleMode=exactGranted
       ?AndroidScheduleMode.exactAllowWhileIdle
       :AndroidScheduleMode.inexactAllowWhileIdle;
-  await cancelPrayerAlerts();
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
-  final adhanSound=await _resolveSound(chosen);
-  await _createAdhanChannel(selected,chosen,adhanSound);
+  var adhanSound=await _resolveSound(chosen);
+  try{await _createAdhanChannel(selected,chosen,adhanSound);}
+  catch(e){debugPrint('Adhan channel create failed, fallback raw: $e');
+   adhanSound=const RawResourceAndroidNotificationSound('adhan_abdulbasit');
+   await _createAdhanChannel(selected,chosen,adhanSound);}
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
    _adhanChannelId(selected),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
@@ -2080,12 +2090,12 @@ class PrayerAlerts{
    for(final oldId in ['prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
     try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
    }
-   await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
+   try{await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
     'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
     description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
     importance:Importance.max,playSound:true,sound:preSound,
     enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
-   ));
+   ));}catch(e){debugPrint('Prealert channel create failed: $e');}
   }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
    'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
@@ -2100,6 +2110,7 @@ class PrayerAlerts{
    importance:Importance.high,priority:Priority.high,playSound:false,
    enableVibration:true,
   ));
+  await cancelPrayerAlerts();
   final now=DateTime.now();
   var count=0;
   for(var dayOffset=0;dayOffset<30;dayOffset++){
@@ -2115,27 +2126,15 @@ class PrayerAlerts{
     if(preMinutes>0){
      final preTime=scheduled.subtract(Duration(minutes:preMinutes));
      if(preTime.isAfter(now)){
-      await plugin.zonedSchedule(1000+dayOffset*10+i,'اقترب موعد صلاة '+names[i],
-       'متبقي '+preMinutes.toString()+' دقيقة على الصلاة. استعد للصلاة.',
-       tz.TZDateTime.from(preTime,tz.local),preDetails,
-       androidScheduleMode:scheduleMode,
-       uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
+      await _zoned(1000+dayOffset*10+i,'اقترب موعد صلاة '+names[i],'متبقي '+preMinutes.toString()+' دقيقة على الصلاة. استعد للصلاة.',preTime,preDetails,scheduleMode);
       count++;
      }
     }
-    await plugin.zonedSchedule(2000+dayOffset*10+i,'حان الآن وقت صلاة '+names[i],
-     'زاد الآخرة — حي على الصلاة · المؤذن: '+chosen['name']!,
-     tz.TZDateTime.from(scheduled,tz.local),adhanDetails,
-     androidScheduleMode:scheduleMode,
-     uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
+    await _zoned(2000+dayOffset*10+i,'حان الآن وقت صلاة '+names[i],'زاد الآخرة — حي على الصلاة · المؤذن: '+chosen['name']!,scheduled,adhanDetails,scheduleMode);
     count++;
     if(iqamaMinutes>0){
      final iqamaTime=scheduled.add(Duration(minutes:iqamaMinutes));
-     await plugin.zonedSchedule(3000+dayOffset*10+i,'تذكير بإقامة صلاة '+names[i],
-      'مرّ '+iqamaMinutes.toString()+' دقيقة على الأذان. حان وقت الاستعداد للإقامة.',
-      tz.TZDateTime.from(iqamaTime,tz.local),iqamaDetails,
-      androidScheduleMode:scheduleMode,
-      uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
+     await _zoned(3000+dayOffset*10+i,'تذكير بإقامة صلاة '+names[i],'مرّ '+iqamaMinutes.toString()+' دقيقة على الأذان. حان وقت الاستعداد للإقامة.',iqamaTime,iqamaDetails,scheduleMode);
      count++;
     }
    }
