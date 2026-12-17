@@ -23,6 +23,7 @@ import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:path_provider/path_provider.dart';
 import 'logo_data.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
@@ -89,7 +90,7 @@ Future<void> main() async {
    androidNotificationChannelName:'زاد الآخرة — الصوت',
    androidNotificationOngoing:true,
    androidNotificationIcon:'mipmap/ic_launcher_zad',
-   androidStopForegroundOnPause:true,
+   androidStopForegroundOnPause:false,
   ).timeout(const Duration(seconds:5));
  } catch (e) {
   debugPrint('Background audio init failed: $e');
@@ -111,8 +112,161 @@ Future<void> main() async {
  runApp(const ZadApp());
 }
 
+
+// Offline audio (trial for Said, 2.3.21): explicit per-track download into
+// app storage; downloaded tracks play from the local file with no internet.
+// Live radio is never cached. Index persists in SharedPreferences.
+class OfflineAudio{
+ static final ValueNotifier<int> revision=ValueNotifier<int>(0);
+ static final Map<String,double> progress={};
+ static final Map<String,Map<String,String>> _index={};
+ static Directory? _dir;
+ static bool _loaded=false;
+ static String _key(String url){
+  var h=0x811c9dc5;
+  for(final c in url.codeUnits){h^=c;h=(h*0x01000193)&0xffffffff;}
+  final ext=url.toLowerCase().contains('.m4a')?'.m4a':'.mp3';
+  return h.toRadixString(16).padLeft(8,'0')+ext;
+ }
+ static Future<Directory> _directory()async{
+  if(_dir!=null)return _dir!;
+  final base=await getApplicationSupportDirectory();
+  _dir=Directory(base.path+'/offline_audio');
+  if(!await _dir!.exists())await _dir!.create(recursive:true);
+  return _dir!;
+ }
+ static Future<void> load()async{
+  if(_loaded)return;_loaded=true;
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   final raw=prefs.getString('offline_audio_index_v1');
+   if(raw!=null){
+    final decoded=jsonDecode(raw) as Map;
+    decoded.forEach((k,v){_index[k.toString()]=Map<String,String>.from((v as Map).map((a,b)=>MapEntry(a.toString(),b.toString())));});
+   }
+   final dir=await _directory();
+   _index.removeWhere((url,meta)=>!File(dir.path+'/'+(meta['file']??'')).existsSync());
+  }catch(e){debugPrint('Offline index load failed: $e');}
+  revision.value++;
+ }
+ static Future<void> _save()async{
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('offline_audio_index_v1',jsonEncode(_index));
+ }
+ static bool isDownloaded(String url)=>_index.containsKey(url);
+ static String? localPath(String url){
+  final meta=_index[url];if(meta==null||_dir==null)return null;
+  final path=_dir!.path+'/'+meta['file']!;
+  return File(path).existsSync()?path:null;
+ }
+ static int get count=>_index.length;
+ static int get totalBytes=>_index.values.fold(0,(a,m)=>a+(int.tryParse(m['size']??'0')??0));
+ static List<MapEntry<String,Map<String,String>>> get items=>_index.entries.toList();
+ static String formatSize(int bytes){
+  if(bytes<1024*1024)return (bytes/1024).toStringAsFixed(0)+' KB';
+  if(bytes<1024*1024*1024)return (bytes/1024/1024).toStringAsFixed(1)+' MB';
+  return (bytes/1024/1024/1024).toStringAsFixed(2)+' GB';
+ }
+ static Future<String?> download(String url,String title,String album)async{
+  await load();
+  final existing=localPath(url);if(existing!=null)return existing;
+  if(progress.containsKey(url))return null;
+  progress[url]=0;revision.value++;
+  try{
+   final dir=await _directory();
+   final fileName=_key(url);
+   final part=File(dir.path+'/'+fileName+'.part');
+   final client=http.Client();
+   try{
+    final response=await client.send(http.Request('GET',Uri.parse(url)));
+    if(response.statusCode!=200)throw Exception('HTTP ${response.statusCode}');
+    final total=response.contentLength??0;
+    var received=0;
+    final sink=part.openWrite();
+    await for(final chunk in response.stream){
+     sink.add(chunk);received+=chunk.length;
+     if(total>0){progress[url]=received/total;revision.value++;}
+    }
+    await sink.close();
+   }finally{client.close();}
+   final target=File(dir.path+'/'+fileName);
+   if(await target.exists())await target.delete();
+   await part.rename(target.path);
+   final size=await target.length();
+   if(size<1024)throw Exception('الملف المحمل غير مكتمل');
+   _index[url]={'file':fileName,'title':title,'album':album,'size':size.toString()};
+   await _save();
+   return target.path;
+  }catch(e){
+   debugPrint('Offline download failed: $e');
+   return null;
+  }finally{
+   progress.remove(url);revision.value++;
+  }
+ }
+ static Future<void> delete(String url)async{
+  final meta=_index.remove(url);
+  if(meta!=null&&_dir!=null){
+   final f=File(_dir!.path+'/'+meta['file']!);
+   if(await f.exists())await f.delete();
+  }
+  await _save();revision.value++;
+ }
+ static Future<void> clearAll()async{
+  for(final url in _index.keys.toList()){await delete(url);}
+ }
+}
+
+class OfflineButton extends StatelessWidget{
+ final String url;final String title;final String album;
+ const OfflineButton({super.key,required this.url,required this.title,required this.album});
+ @override Widget build(BuildContext context)=>ValueListenableBuilder<int>(
+  valueListenable:OfflineAudio.revision,
+  builder:(c,_,__){
+   final p=OfflineAudio.progress[url];
+   if(p!=null){
+    return SizedBox(width:40,height:40,child:Stack(alignment:Alignment.center,children:[
+     CircularProgressIndicator(value:p>0?p:null,color:gold,strokeWidth:2.5),
+     Text('${(p*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:8)),
+    ]));
+   }
+   if(OfflineAudio.isDownloaded(url)){
+    return IconButton(
+     tooltip:'متاح أوفلاين — اضغط للحذف',
+     icon:const Icon(Icons.download_done,color:gold,size:22),
+     onPressed:()async{
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+       backgroundColor:ink2,
+       title:const Text('حذف من الأوفلاين؟',style:TextStyle(color:pale)),
+       content:Text(title,style:const TextStyle(color:Colors.white70)),
+       actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حذف')),
+       ],
+      ));
+      if(ok==true)await OfflineAudio.delete(url);
+     },
+    );
+   }
+   return IconButton(
+    tooltip:'تحميل للاستماع بدون إنترنت',
+    icon:const Icon(Icons.download_outlined,color:gold,size:22),
+    onPressed:()async{
+     final path=await OfflineAudio.download(url,title,album);
+     if(context.mounted){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(path!=null?'تم التحميل — متاح الآن بدون إنترنت':'تعذر التحميل، تحقق من الاتصال وحاول مرة أخرى')));
+     }
+    },
+   );
+  },
+ );
+}
+
 class ZadApp extends StatefulWidget {const ZadApp({super.key});@override State<ZadApp> createState()=>_ZadAppState();}
-class _ZadAppState extends State<ZadApp>{
+class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
+ final _messengerKey=GlobalKey<ScaffoldMessengerState>();
+ final _audioKey=GlobalKey<_AudioScreenState>();
+ final _mushafKey=GlobalKey<_MushafScreenState>();
  late final AudioPlayer player;
  late final Future<void> audioReady;
  bool audioReadyState=false;
@@ -120,8 +274,13 @@ class _ZadAppState extends State<ZadApp>{
  // Startup verse plays with no on-screen player bar (Said: it shrinks the
  // Mushaf). Any user-started audio/radio clears this and shows the bar.
  bool _hidePlayerBar=false;
- String _curUrl='';bool _wantPlay=false;bool _wasPlaying=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
- @override void initState(){super.initState();audioReady=_initializeAudio();_playStartupVerse();}
+ String _curUrl='';bool _wantPlay=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);OfflineAudio.load();audioReady=_initializeAudio();_playStartupVerse();}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){
+  // Returning to the app: if live radio should be playing but the stream
+  // died while minimized, reconnect immediately instead of staying silent.
+  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!player.playing){_retryTimer?.cancel();_loadAndPlay();}
+ }
  Future<void> _playStartupVerse()async{
   try{
    final prefs=await SharedPreferences.getInstance();
@@ -150,15 +309,17 @@ class _ZadAppState extends State<ZadApp>{
    _scheduleReconnect();
   });
   player.playerStateStream.listen((state){
-   final wasPlaying=_wasPlaying;_wasPlaying=state.playing;
-   if(state.processingState==ProcessingState.ready){
+   if(state.processingState==ProcessingState.ready&&state.playing){
     _retryCount=0;_stallTimer?.cancel();
-    if(!state.playing&&wasPlaying){_wantPlay=false;_retryTimer?.cancel();}
-   } else if(state.playing&&state.processingState==ProcessingState.buffering){
+   } else if(state.processingState==ProcessingState.buffering&&radio&&_wantPlay){
     // Stall watchdog: a live stream stuck buffering is reconnected fresh
-    // (new redirect token) instead of cutting forever.
+    // (new redirect token) instead of cutting forever. A transient pause
+    // (minimizing, switching apps, audio focus) must NEVER clear _wantPlay:
+    // only an explicit user pause/close does that.
     _stallTimer?.cancel();
-    _stallTimer=Timer(const Duration(seconds:25),_scheduleReconnect);
+    _stallTimer=Timer(const Duration(seconds:12),_scheduleReconnect);
+   } else if(state.processingState==ProcessingState.idle&&radio&&_wantPlay){
+    _scheduleReconnect();
    } else if(state.processingState==ProcessingState.completed&&radio&&_wantPlay){
     _scheduleReconnect();
    } else if(state.processingState==ProcessingState.completed){
@@ -174,7 +335,7 @@ class _ZadAppState extends State<ZadApp>{
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
- @override void dispose(){_retryTimer?.cancel();_stallTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
   try {
    final response=await http.get(Uri.parse(api+'/radios?language=ar')).timeout(const Duration(seconds:20));
@@ -199,15 +360,29 @@ class _ZadAppState extends State<ZadApp>{
    await audioReady;
    await player.stop();
    await player.setVolume(1.0);
-   await player.setAudioSource(AudioSource.uri(Uri.parse(_curUrl),
-    headers:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3','Icy-MetaData':'1'},
+   final local=radio?null:OfflineAudio.localPath(_curUrl);
+   if(radio){
+    var online=true;
+    try{online=(await InternetAddress.lookup('stream.radiojar.com').timeout(const Duration(seconds:4))).isNotEmpty;}catch(_){online=false;}
+    if(!online){
+     _wantPlay=false;
+     _messengerKey.currentState?.showSnackBar(const SnackBar(content:Text('البث المباشر يحتاج إلى اتصال بالإنترنت')));
+     return;
+    }
+   }
+   await player.setAudioSource(AudioSource.uri(local!=null?Uri.file(local):Uri.parse(_curUrl),
+    headers:local!=null?null:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3','Icy-MetaData':'1'},
     tag:MediaItem(id:_curUrl,title:title,album:subtitle,artist:'زاد الآخرة',displayTitle:title,displaySubtitle:subtitle)));
    await player.play();
   }catch(e,st){
    debugPrint('Audio playback failed for $_curUrl: $e\n$st');
    if(radio&&_wantPlay){_scheduleReconnect();}
-   else if(first&&!silentFail&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تشغيل الصوت. التفاصيل: $e')));
+   else if(first&&!silentFail)_messengerKey.currentState?.showSnackBar(SnackBar(content:Text(radio?'البث المباشر يحتاج إلى اتصال بالإنترنت':'تعذر تشغيل الصوت، تحقق من الاتصال أو حمّل المقطع أوفلاين')));
   }
+ }
+ Future<void> _togglePlayPause()async{
+  if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();await player.pause();}
+  else{_wantPlay=true;await player.play();}
  }
  // Close button: stop playback (and radio reconnect) and hide the bar
  // completely; playing anything new shows it again via play().
@@ -220,13 +395,14 @@ class _ZadAppState extends State<ZadApp>{
   if(!radio||!_wantPlay||_curUrl.isEmpty)return;
   if(_retryTimer?.isActive??false)return;
   _retryCount++;
-  final delay=Duration(seconds:math.min(30,2<<math.min(_retryCount,4)));
+  final delay=Duration(seconds:math.min(30,1<<math.min(_retryCount,5)));
   debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
   _retryTimer=Timer(delay,(){if(_wantPlay&&radio)_loadAndPlay();});
  }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio),MushafScreen(onHome:()=>setState(()=>tab=0)),AudioScreen(onPlay:play),PrayerScreen(),const AzkarScreen()];
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio,openLibrarySection:(i){setState(()=>tab=2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),MushafScreen(key:_mushafKey,onHome:()=>setState(()=>tab=0)),AudioScreen(key:_audioKey,onPlay:play),PrayerScreen(onPlay:play),const AzkarScreen()];
   return MaterialApp(
+   scaffoldMessengerKey:_messengerKey,
    debugShowCheckedModeBanner:false,
    title:'زاد الآخرة',
    theme:ThemeData(
@@ -238,10 +414,21 @@ class _ZadAppState extends State<ZadApp>{
     snackBarTheme:const SnackBarThemeData(behavior:SnackBarBehavior.floating),
    ),
    builder:(c,w)=>Directionality(textDirection:TextDirection.rtl,child:w??const SizedBox()),
-   home:Scaffold(
+   home:PopScope(
+    canPop:false,
+    onPopInvokedWithResult:(didPop,result){
+     if(didPop)return;
+     // Phone back button: step back inside sections first, then home;
+     // only exit from the home tab itself.
+     if(tab==2&&(_audioKey.currentState?.handleBack()??false))return;
+     if(tab==1&&(_mushafKey.currentState?.handleBack()??false))return;
+     if(tab!=0){setState(()=>tab=0);return;}
+     SystemNavigator.pop();
+    },
+    child:Scaffold(
     body:SafeArea(child:Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer),
+     if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
     bottomNavigationBar:tab==1?null:NavigationBar(
      height:66,
@@ -256,6 +443,7 @@ class _ZadAppState extends State<ZadApp>{
       NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),
       NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار'),
      ],
+    ),
     ),
    ),
   );
@@ -363,7 +551,8 @@ class PrayerTimeService{
 class HomeScreen extends StatefulWidget{
  final ValueChanged<int> go;
  final Future<void> Function() onRadio;
- const HomeScreen({super.key,required this.go,required this.onRadio});
+ final ValueChanged<int> openLibrarySection;
+ const HomeScreen({super.key,required this.go,required this.onRadio,required this.openLibrarySection});
  @override State<HomeScreen> createState()=>_HomeScreenState();
 }
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
@@ -546,7 +735,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.20',
+   applicationVersion:'2.3.21',
    applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -622,8 +811,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
    HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
    HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'حسب موقعك الجغرافي',tap:()=>widget.go(3)),
-   HomeTile(icon:Icons.auto_awesome,title:'الأذكار والأدعية',sub:'ورد يومي وسبحة',tap:()=>widget.go(4)),
-   HomeTile(icon:Icons.explore_rounded,title:'اتجاه القبلة',sub:'بوصلة مباشرة',tap:()=>widget.go(3))
+   HomeTile(icon:Icons.volunteer_activism,title:'أذكار الصباح والمساء',sub:'أذكار صوتية بأصوات المشايخ',tap:()=>widget.openLibrarySection(4)),
+   HomeTile(icon:Icons.library_music,title:'الابتهالات',sub:'النقشبندي وطه الفشني وطوبار وغيرهم',tap:()=>widget.openLibrarySection(7))
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
  ]);
@@ -671,6 +860,7 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  @override void dispose(){_pageCtl?.dispose();super.dispose();}
 
+ bool handleBack(){if(full){setState(()=>full=false);return true;}return false;}
  Future<List<dynamic>> loadSurahs() async {
   final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
   if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
@@ -862,42 +1052,33 @@ class _MushafScreenState extends State<MushafScreen>{
        ]),
       ),
       Expanded(
-       child:FutureBuilder<List<dynamic>>(
-        future:surahs,
-        builder:(c,s){
-         if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
-         if(s.hasError||!s.hasData)return const Center(child:Text('تعذر تحميل الفهرس. تحقق من الاتصال بالإنترنت.',style:TextStyle(color:pale)));
-         final q=search.text.trim().toLowerCase();
-         final items=s.data!.where((item){
-          final x=item as Map;
-          return q.isEmpty||x['name'].toString().contains(q)||x['englishName'].toString().toLowerCase().contains(q)||x['number'].toString()==q;
-         }).toList();
-         if(items.isEmpty)return const Center(child:Text('لا توجد سورة بهذا الاسم',style:TextStyle(color:pale)));
-         return ListView.separated(
-          padding:const EdgeInsets.fromLTRB(14,0,14,18),
-          itemCount:items.length,
-          separatorBuilder:(_,__)=>Divider(height:1,color:gold.withValues(alpha:.10),indent:58),
-          itemBuilder:(c,i){
-           final x=items[i] as Map;
-           final number=x['number'] as int;
-           final isMeccan=x['revelationType']=='Meccan';
-           return ListTile(
-            contentPadding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
-            leading:Container(
-             width:42,height:42,
-             decoration:BoxDecoration(color:ink,borderRadius:BorderRadius.circular(13),border:Border.all(color:gold.withValues(alpha:.45))),
-             alignment:Alignment.center,
-             child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:13,fontWeight:FontWeight.bold)),
-            ),
-            title:Text(x['name'].toString(),style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),
-            subtitle:Text('${isMeccan?'مكية':'مدنية'} · ${x['numberOfAyahs']} آية',style:const TextStyle(color:Colors.white54,fontSize:11)),
-            trailing:const Icon(Icons.chevron_left,color:gold,size:20),
-            onTap:(){Navigator.pop(ctx);openSurah(number,x['name'].toString());},
-           );
-          },
-         );
-        },
-       ),
+       child:Builder(builder:(c){
+        // Offline index: built from the bundled surah names, no network.
+        final q=search.text.trim();
+        final items=<int>[for(var i=1;i<=114;i++)if(q.isEmpty||surahNames[i-1].contains(q)||i.toString()==q)i];
+        if(items.isEmpty)return const Center(child:Text('لا توجد سورة بهذا الاسم',style:TextStyle(color:pale)));
+        return ListView.separated(
+         padding:const EdgeInsets.fromLTRB(14,0,14,18),
+         itemCount:items.length,
+         separatorBuilder:(_,__)=>Divider(height:1,color:gold.withValues(alpha:.10),indent:58),
+         itemBuilder:(c,i){
+          final number=items[i];
+          return ListTile(
+           contentPadding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
+           leading:Container(
+            width:42,height:42,
+            decoration:BoxDecoration(color:ink,borderRadius:BorderRadius.circular(13),border:Border.all(color:gold.withValues(alpha:.45))),
+            alignment:Alignment.center,
+            child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:13,fontWeight:FontWeight.bold)),
+           ),
+           title:Text(surahNames[number-1],style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),
+           subtitle:Text('صفحة ${getPageNumber(number,1)} من 604',style:const TextStyle(color:Colors.white54,fontSize:11)),
+           trailing:const Icon(Icons.chevron_left,color:gold,size:20),
+           onTap:(){Navigator.pop(ctx);openSurah(number,surahNames[number-1]);},
+          );
+         },
+        );
+       }),
       ),
      ]),
     ),
@@ -986,12 +1167,45 @@ class AudioScreen extends StatefulWidget{
 }
 class _AudioScreenState extends State<AudioScreen>{
  int? librarySection;Future<List<dynamic>>? reciters,radios,surahs;
+ String? ibtihalSinger;String ibtihalQuery='';
+ final Map<String,Future<List<dynamic>>> archiveCache={};
+ void openSection(int i)=>setState((){librarySection=i;ibtihalSinger=null;});
+ bool handleBack(){
+  if(librarySection==7&&ibtihalSinger!=null){setState(()=>ibtihalSinger=null);return true;}
+  if(librarySection!=null){setState(()=>librarySection=null);return true;}
+  return false;
+ }
+ Future<List<dynamic>> archiveCached(String id)=>archiveCache.putIfAbsent(id,()=>archive(id));
+ Widget audioTile({required String title,required String url,required String album,String? subtitle,bool dense=false})=>ListTile(
+  dense:dense,
+  leading:const Icon(Icons.play_circle_fill,color:gold,size:30),
+  title:Text(title,style:TextStyle(color:Colors.white,fontSize:dense?12:14,fontWeight:FontWeight.w600)),
+  subtitle:subtitle==null?null:Text(subtitle,style:const TextStyle(color:Colors.white38,fontSize:10)),
+  trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+   OfflineButton(url:url,title:title,album:album),
+   const Icon(Icons.play_arrow,color:gold),
+  ]),
+  onTap:()=>widget.onPlay(url,title,album:album),
+ );
  final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
- static const ibtihalat=[('نصر الدين طوبار','20230916_20230916_0316'),('ابتهالات وتواشيح دينية','20240220_20240220_0219')];
- @override void initState(){super.initState();reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data');}
+ // الابتهالات مقسمة حسب المبتهل؛ كل مجموعة من أرشيف منسوب لصاحبه في عنوانه.
+ // المجموعة العامة (56) وُزعت فقط بما تدل عليه أسماء الملفات، والباقي
+ // «غير منسوبة» دون نسبة لأحد.
+ static const ibtihalSingers=<(String,List<(String,String)>)>[
+  ('سيد النقشبندي',[('20230916_20230916_1551',''),('20240220_20240220_0219','النقشبندي')]),
+  ('طه الفشني',[('20230916_20230916_1609','')]),
+  ('نصر الدين طوبار',[('20230916_20230916_0316',''),('20240220_20240220_0219','طوبار'),('20240220_20240220_0219','جل المنادي')]),
+  ('محمد عمران',[('20230916_20230916_0318','')]),
+  ('محمد الطوخي',[('20230916_20230916_1546','')]),
+  ('عبد الحميد البساتيني',[('20240220_20240220_0219','بساتين')]),
+  ('ابتهالات وتواشيح — غير منسوبة',[('20240220_20240220_0219','!بساتين|النقشبندي|طوبار|جل المنادي')]),
+ ];
+ @override void initState(){super.initState();reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data').catchError((_)=>staticSurahs());}
+ static const ayahCounts=[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+ List<dynamic> staticSurahs()=>[for(var i=1;i<=114;i++){'number':i,'name':_MushafScreenState.surahNames[i-1],'numberOfAyahs':ayahCounts[i-1]}];
   Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
  String archiveTitle(Map f){var t=(f['title']??'').toString().trim();t=t.replaceFirst(RegExp(r'^\d+\s*-\s*'),'');if(t.isEmpty||t=='المنشاوي')t=(f['name']??'').toString().replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');return t;}
@@ -1026,9 +1240,9 @@ class _AudioScreenState extends State<AudioScreen>{
      Text(subtitle,style:const TextStyle(color:gold,fontSize:13,fontWeight:FontWeight.w600)),
     ]))));
  @override Widget build(BuildContext context){
-  final titles=['المسجد الأموي','تلاوات نادرة','بث الإذاعة','خواطر الشيخ الشعراوي','أذكار الصباح والمساء','المصحف المرتل','الرقية الشرعية'];
+  final titles=['المسجد الأموي','تلاوات نادرة','بث الإذاعة','خواطر الشيخ الشعراوي','أذكار الصباح والمساء','المصحف المرتل','الرقية الشرعية','الابتهالات'];
   if(librarySection!=null){
-   final bodies=[umayyadTab(),rareHaflasTab(),radioTab(),sharawyTab(),staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),reciterTab(),staticAudioTab(ruqyahAudio,'الرقية الشرعية')];
+   final bodies=[umayyadTab(),rareHaflasTab(),radioTab(),sharawyTab(),staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),reciterTab(),staticAudioTab(ruqyahAudio,'الرقية الشرعية'),ibtihalatTab()];
    return Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(10,10,10,4),child:Row(children:[
      IconButton(onPressed:()=>setState(()=>librarySection=null),icon:const Icon(Icons.arrow_forward,color:gold,size:28)),
@@ -1056,22 +1270,124 @@ class _AudioScreenState extends State<AudioScreen>{
    const SizedBox(height:26),
    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:16,crossAxisSpacing:16,childAspectRatio:1.02,children:[
     libraryCard(Icons.mosque,'المسجد الأموي','$umayyadCount مقطع',0),
-    libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length+ibtihalat.length} مجموعات أرشيفية',1),
+    libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length} مجموعات أرشيفية',1),
     libraryCard(Icons.radio,'بث الإذاعة','مباشر الآن',2),
     libraryCard(Icons.lightbulb_outline,'خواطر الشيخ الشعراوي','114 سورة',3),
     libraryCard(Icons.volunteer_activism,'أذكار الصباح والمساء','${adhkarAudio.length} ذكر',4),
     libraryCard(Icons.menu_book,'المصحف المرتل','114 سورة',5),
    ]),
    const SizedBox(height:16),
-   Center(child:SizedBox(width:MediaQuery.of(context).size.width*0.46,height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6))),
+   Row(children:[
+    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6))),
+    const SizedBox(width:16),
+    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7))),
+   ]),
+   const SizedBox(height:16),
+   ValueListenableBuilder<int>(valueListenable:OfflineAudio.revision,builder:(c,_,__)=>Card(color:ink2,child:ListTile(
+    leading:const Icon(Icons.download_done,color:gold),
+    title:const Text('المحتوى المحمّل أوفلاين',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
+    subtitle:Text(OfflineAudio.count==0?'حمّل أي مقطع بزر التحميل ليعمل بدون إنترنت':'${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)}',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    trailing:const Icon(Icons.chevron_left,color:gold),
+    onTap:showOfflineManager,
+   ))),
   ]));
+ }
+
+ void showOfflineManager(){
+  showModalBottomSheet(context:context,isScrollControlled:true,backgroundColor:ink2,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>SizedBox(
+   height:MediaQuery.of(ctx).size.height*.8,
+   child:Column(children:[
+    const SizedBox(height:16),
+    const Text('المحتوى المحمّل أوفلاين',style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
+    const SizedBox(height:6),
+    Text('${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)} — يعمل بدون إنترنت',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    const SizedBox(height:12),
+    Expanded(child:OfflineAudio.count==0
+     ?const Center(child:Text('لا يوجد محتوى محمّل بعد.\nاستخدم زر التحميل بجوار أي مقطع.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,height:1.8)))
+     :ListView(children:OfflineAudio.items.map((e)=>ListTile(
+       leading:const Icon(Icons.play_circle_fill,color:gold),
+       title:Text(e.value['title']??'',style:const TextStyle(color:Colors.white,fontSize:13)),
+       subtitle:Text('${e.value['album']??''} — ${OfflineAudio.formatSize(int.tryParse(e.value['size']??'0')??0)}',style:const TextStyle(color:Colors.white38,fontSize:10)),
+       trailing:IconButton(icon:const Icon(Icons.delete_outline,color:Colors.redAccent),tooltip:'حذف',onPressed:()async{await OfflineAudio.delete(e.key);update((){});}),
+       onTap:(){Navigator.pop(ctx);widget.onPlay(e.key,e.value['title']??'',album:e.value['album']??'زاد الآخرة');},
+      )).toList())),
+    if(OfflineAudio.count>0)Padding(padding:const EdgeInsets.all(16),child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
+     onPressed:()async{await OfflineAudio.clearAll();update((){});},
+     icon:const Icon(Icons.delete_sweep,color:Colors.redAccent),
+     label:const Text('حذف كل المحتوى المحمّل',style:TextStyle(color:Colors.redAccent)),
+    ))),
+   ]),
+  )));
+ }
+ String cleanIbtihalTitle(String name){
+  var t=name.replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');
+  t=t.replaceFirst(RegExp(r'^\d+\s+'),'').trim();
+  return t;
+ }
+ Widget ibtihalatTab(){
+  final singer=ibtihalSinger;
+  if(singer==null){
+   return ListView(padding:const EdgeInsets.all(14),children:[
+    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:const Column(children:[Icon(Icons.library_music,color:gold,size:38),SizedBox(height:8),Text('الابتهالات',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),Text('ابتهالات كبار المبتهلين، مقسمة حسب كل مبتهل',style:TextStyle(color:Colors.white60,fontSize:11))])),
+    const SizedBox(height:12),
+    ...ibtihalSingers.map((e)=>Card(color:ink2,child:ListTile(
+     leading:const CircleAvatar(backgroundColor:ink3,child:Icon(Icons.mic,color:gold)),
+     title:Text(e.$1,style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),
+     subtitle:const Text('اضغط لعرض الابتهالات',style:TextStyle(color:Colors.white54,fontSize:11)),
+     trailing:const Icon(Icons.chevron_left,color:gold),
+     onTap:()=>setState((){ibtihalSinger=e.$1;ibtihalQuery='';}),
+    ))),
+   ]);
+  }
+  final entry=ibtihalSingers.firstWhere((e)=>e.$1==singer);
+  return Column(children:[
+   Padding(padding:const EdgeInsets.fromLTRB(14,12,14,4),child:TextField(
+    onChanged:(v)=>setState(()=>ibtihalQuery=v.trim()),
+    style:const TextStyle(color:pale),
+    decoration:InputDecoration(
+     hintText:'ابحث في ابتهالات $singer',
+     hintStyle:const TextStyle(color:Colors.white38,fontSize:12),
+     prefixIcon:const Icon(Icons.search,color:gold),
+     filled:true,fillColor:ink2,
+     contentPadding:const EdgeInsets.symmetric(vertical:10),
+     enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:BorderSide(color:gold.withValues(alpha:.22))),
+     focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:const BorderSide(color:gold)),
+    ),
+   )),
+   Expanded(child:FutureBuilder<List<List<dynamic>>>(
+    future:Future.wait(entry.$2.map((src)=>archiveCached(src.$1))),
+    builder:(c,s){
+     if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
+     if(s.hasError||!s.hasData)return retry('تعذر تحميل قائمة الابتهالات — تحقق من الإنترنت، أو شغّل المحمّل أوفلاين من المكتبة',()=>setState((){archiveCache.clear();}));
+     final tracks=<({String title,String url})>[];
+     for(var i=0;i<entry.$2.length;i++){
+      final src=entry.$2[i];
+      for(final raw in s.data![i]){
+       final name=(raw as Map)['name'].toString();
+       if(src.$2.startsWith('!')){
+        final excluded=src.$2.substring(1).split('|');
+        if(excluded.any((k)=>name.contains(k)))continue;
+       }else if(src.$2.isNotEmpty&&!name.contains(src.$2))continue;
+       final title=cleanIbtihalTitle(name);
+       if(ibtihalQuery.isNotEmpty&&!title.contains(ibtihalQuery))continue;
+       tracks.add((title:title,url:'https://archive.org/download/'+src.$1+'/'+Uri.encodeComponent(name)));
+      }
+     }
+     if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
+     return ListView(padding:const EdgeInsets.all(14),children:[
+      section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت'),
+      ...tracks.map((t)=>Card(color:ink2,child:audioTile(title:t.title,url:t.url,album:'الابتهالات — $singer',dense:true))),
+     ]);
+    },
+   )),
+  ]);
  }
  Widget staticAudioTab(List<(String,String,String)> items,String heading)=>ListView(padding:const EdgeInsets.all(14),children:[
   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.volunteer_activism,color:gold,size:38),const SizedBox(height:8),Text(heading,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('تسجيلات موثقة المصدر من الأرشيف',style:TextStyle(color:Colors.white60,fontSize:11))])),
   const SizedBox(height:12),
   ...items.map((t){
    final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
-   return Card(color:ink2,child:ListTile(leading:const Icon(Icons.play_circle_fill,color:gold,size:32),title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:14,fontWeight:FontWeight.w600)),onTap:()=>widget.onPlay(url,t.$1,album:heading)));
+   return Card(color:ink2,child:audioTile(title:t.$1,url:url,album:heading));
   }),
  ]);
  Widget reciterTab()=>FutureBuilder<List<dynamic>>(future:reciters,builder:(c,s){
@@ -1088,7 +1404,7 @@ class _AudioScreenState extends State<AudioScreen>{
  });
  Widget reciterCard(Map<String,dynamic> r){
   final ms=(r['moshaf'] as List?)??[];final m=ms.isEmpty?null:Map<String,dynamic>.from(ms.first as Map);final server=(m?['server']??'').toString();final name=(r['_display']??r['name']??'قارئ').toString();
-  return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.16))),child:ExpansionTile(leading:CircleAvatar(backgroundColor:ink3,child:const Icon(Icons.headphones,color:gold)),title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),subtitle:Text((m?['name']??'تلاوات').toString(),style:const TextStyle(color:Colors.white54,fontSize:11)),children:[if(server.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا يوجد رابط صوت متاح')),if(server.isNotEmpty)FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(!s.hasData)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));return Column(children:s.data!.map((raw){final x=Map<String,dynamic>.from(raw as Map);final no=x['number'] as int;final url=server+no.toString().padLeft(3,'0')+'.mp3';return ListTile(dense:true,leading:Text(no.toString(),style:const TextStyle(color:gold)),title:Text(x['name'].toString(),style:const TextStyle(color:Colors.white,fontSize:13)),subtitle:Text(x['numberOfAyahs'].toString()+' آية',style:const TextStyle(color:Colors.white38,fontSize:10)),trailing:const Icon(Icons.play_circle_fill,color:gold),onTap:()=>widget.onPlay(url,name+' — '+x['name'].toString(),album:'تلاوات القرآن الكريم'));}).toList());})]));
+  return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.16))),child:ExpansionTile(leading:CircleAvatar(backgroundColor:ink3,child:const Icon(Icons.headphones,color:gold)),title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),subtitle:Text((m?['name']??'تلاوات').toString(),style:const TextStyle(color:Colors.white54,fontSize:11)),children:[if(server.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا يوجد رابط صوت متاح')),if(server.isNotEmpty)FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(!s.hasData)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));return Column(children:s.data!.map((raw){final x=Map<String,dynamic>.from(raw as Map);final no=x['number'] as int;final url=server+no.toString().padLeft(3,'0')+'.mp3';return audioTile(title:name+' — '+x['name'].toString(),url:url,album:'تلاوات القرآن الكريم',subtitle:x['numberOfAyahs'].toString()+' آية',dense:true);}).toList());})]));
  }
  Widget radioTab()=>FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
@@ -1147,7 +1463,7 @@ class _AudioScreenState extends State<AudioScreen>{
     subtitle:Text(e.value.length.toString()+' تلاوة من الأموي',style:const TextStyle(color:Colors.white54,fontSize:11)),
     children:e.value.map((t){
      final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
-     return ListTile(dense:true,title:Text(t.$1,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.key+' — '+t.$1,album:'من المسجد الأموي بدمشق'));
+     return audioTile(title:e.key+' — '+t.$1,url:url,album:'من المسجد الأموي بدمشق',dense:true);
     }).toList(),
    ))),
   ]);
@@ -1155,17 +1471,17 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget rareHaflasTab(){
   return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
-   ...[...haflas,...ibtihalat].map((e)=>Card(color:ink2,child:ExpansionTile(
+   ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
     leading:const Icon(Icons.library_music,color:gold),
     title:Text(e.$1,style:const TextStyle(color:pale)),
     subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
-    children:[FutureBuilder<List<dynamic>>(future:archive(e.$2),builder:(c,s){
+    children:[FutureBuilder<List<dynamic>>(future:archiveCached(e.$2),builder:(c,s){
      if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
      if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
      return Column(children:(s.data??[]).map((f){
       final name=(f as Map)['name'].toString();final title=archiveTitle(f);
       final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
-      return ListTile(dense:true,title:Text(title,style:const TextStyle(color:Colors.white,fontSize:12)),trailing:const Icon(Icons.play_arrow,color:gold),onTap:()=>widget.onPlay(url,e.$1+' — '+title,album:'حفلات وتسجيلات خارجية نادرة'));
+      return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
      }).toList());
     })],
    ))),
@@ -1228,12 +1544,12 @@ class _AudioScreenState extends State<AudioScreen>{
           builder:(c,episodes){
            if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
            if(episodes.hasError)return const Padding(padding:EdgeInsets.all(14),child:Text('لا توجد تسجيلات متاحة لهذه السورة في فهرس المصدر أو تعذر تحميلها. يمكنك تجربة سورة أخرى.',style:TextStyle(color:Colors.white54,fontSize:11)));
-           return Column(children:episodes.data!.map((item)=>ListTile(
+           return Column(children:episodes.data!.map((item)=>audioTile(
+            title:item['title']!,
+            url:item['url']!,
+            album:'خواطر الشيخ الشعراوي — '+name,
+            subtitle:'تشغيل داخل زاد الآخرة',
             dense:true,
-            leading:const Icon(Icons.play_circle_fill,color:gold),
-            title:Text(item['title']!,style:const TextStyle(color:Colors.white,fontSize:12)),
-            subtitle:const Text('تشغيل داخل زاد الآخرة',style:TextStyle(color:Colors.white38,fontSize:10)),
-            onTap:()=>widget.onPlay(item['url']!,item['title']!,album:'خواطر الشيخ الشعراوي — '+name),
            )).toList());
           },
          ),
@@ -1257,7 +1573,11 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
 
-class PrayerScreen extends StatefulWidget{const PrayerScreen({super.key});@override State<PrayerScreen> createState()=>_PrayerScreenState();}
+class PrayerScreen extends StatefulWidget{
+ final Future<void> Function(String,String,{String album,bool isRadio})? onPlay;
+ const PrayerScreen({super.key,this.onPlay});
+ @override State<PrayerScreen> createState()=>_PrayerScreenState();
+}
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
  @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});_restoreAlerts();}
@@ -1315,8 +1635,19 @@ class _PrayerScreenState extends State<PrayerScreen>{
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ إعدادات الأذان'))),
    const SizedBox(height:8),
    SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.volume_up,color:gold),label:const Text('اختبار صوت الأذان'))),
+   const SizedBox(height:8),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة صوت المؤذن'))),
   ]),
  );
+ Future<void> _previewAdhan()async{
+  final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
+  final url=option?['url'];
+  if(url!=null&&widget.onPlay!=null){
+   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'معاينة المؤذن');
+  }else{
+   await _testAdhan();
+  }
+ }
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
@@ -1437,6 +1768,11 @@ class PrayerAlerts{
   'haram_maki':{'name':'أذان الفجر من الحرم المكي','sound':'adhan_haram_maki'},
   'ali_mala':{'name':'علي بن أحمد ملا — الحرم المكي','sound':'adhan_ali_mala'},
   'ahmad_amade':{'name':'أحمد العمادي — قطر','sound':'adhan_ahmad_amade'},
+  // Verified on archive.org (title attribution + range request 206):
+  // Athanlelmenshawy «أذان الشيخ محمد صديق المنشاوي من المسجد الأموي بدمشق».
+  'minshawi':{'name':'محمد صديق المنشاوي','url':'https://archive.org/download/Athanlelmenshawy/%D8%A3%D8%B0%D8%A7%D9%86%20%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%85%D8%AD%D9%85%D8%AF%20%D8%B5%D8%AF%D9%8A%D9%82%20%D8%A7%D9%84%D9%85%D9%86%D8%B4%D8%A7%D9%88%D9%8A.mp3'},
+  // 20240913_20240913_2350 «أذان من الشيخ ناصر القطامي».
+  'qatami':{'name':'ناصر القطامي','url':'https://archive.org/download/20240913_20240913_2350/%D8%A3%D8%B1%D9%88%D8%B9%20%D9%85%D8%A7%20%D9%82%D8%AF%20%D8%AA%D8%B3%D9%85%D8%B9%D9%87%20%D9%81%D9%8A%20%D8%AD%D9%8A%D8%A7%D8%AA%D9%83%20..%20%D8%A3%D8%B0%D8%A7%D9%86%20%D9%85%D9%86%20%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%86%D8%A7%D8%B5%D8%B1%20%D8%A7%D9%84%D9%82%D8%B7%D8%A7%D9%85%D9%8A.m4a'},
  };
  static Future<void> init()=>_initialization??=_initialize();
  static Future<void> _initialize()async{
@@ -1461,17 +1797,29 @@ class PrayerAlerts{
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
  }
+ static Future<AndroidNotificationSound?> _resolveSound(Map<String,String> chosen)async{
+  final raw=chosen['sound'];
+  if(raw!=null)return RawResourceAndroidNotificationSound(raw);
+  final url=chosen['url'];
+  if(url==null)return null;
+  // New muezzins are downloaded once into app storage and referenced by
+  // file URI, so no workflow/raw-resource change is needed for the trial.
+  final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان');
+  if(path==null)return null;
+  return UriAndroidNotificationSound(Uri.file(path).toString());
+ }
  static Future<void> testAdhan(String selected)async{
   await init();
   final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
+  final sound=await _resolveSound(chosen);
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
    channelDescription:'اختبار صوت الأذان المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:RawResourceAndroidNotificationSound(chosen['sound']!),
+   sound:sound,
    enableVibration:true,
   ));
   await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
@@ -1502,11 +1850,12 @@ class PrayerAlerts{
   await cancelPrayerAlerts();
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
+  final adhanSound=await _resolveSound(chosen);
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v4','الأذان — ${chosen['name']}',
+   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:RawResourceAndroidNotificationSound(chosen['sound']!),
+   sound:adhanSound,
    enableVibration:true,
   ));
   const preDetails=NotificationDetails(android:AndroidNotificationDetails(
@@ -1578,8 +1927,8 @@ class _AzkarScreenState extends State<AzkarScreen>{
 }
 
 class MiniPlayer extends StatefulWidget{
- final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;
- const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose});
+ final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;final Future<void> Function() onToggle;
+ const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose,required this.onToggle});
  @override State<MiniPlayer> createState()=>_MiniPlayerState();
 }
 class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin{
@@ -1637,7 +1986,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
       Container(
        width:54,height:54,
        decoration:const BoxDecoration(shape:BoxShape.circle,gradient:LinearGradient(colors:[Color(0xFFF0DDAA),gold])),
-       child:IconButton(onPressed:()=>playing?widget.player.pause():widget.player.play(),icon:Icon(playing?Icons.pause:Icons.play_arrow,color:ink,size:30)),
+       child:IconButton(onPressed:widget.onToggle,icon:Icon(playing?Icons.pause:Icons.play_arrow,color:ink,size:30)),
       ),
       _seekButton(15,Icons.forward, !widget.isRadio),
       IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',icon:const Icon(Icons.close,color:Colors.white54,size:19)),

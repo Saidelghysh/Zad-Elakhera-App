@@ -6,7 +6,7 @@ void main() {
   testWidgets('home screen presents the app dedication and main sections', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: HomeScreen(go: (_) {}, onRadio: () async {})),
+        home: Scaffold(body: HomeScreen(go: (_) {}, onRadio: () async {}, openLibrarySection: (_) {})),
       ),
     );
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
