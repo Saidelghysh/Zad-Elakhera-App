@@ -581,12 +581,36 @@ class PrayerTimeService{
  static String locationLabel='قطر (موقع افتراضي)';
  static bool usingDeviceLocation=false;
  static bool _checkedLocationThisSession=false;
- static String _dateKey(DateTime d)=>'prayer_times_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+ static String calculationMethod='auto';
+ static Map<String,int> minuteOffsets={};
+ static bool use24Hour=true;
+ static String language='ar';
+ static Future<void> loadSettings()async{
+  final prefs=await SharedPreferences.getInstance();
+  calculationMethod=prefs.getString('calc_method')??'auto';
+  use24Hour=prefs.getBool('time_24h')??true;
+  language=prefs.getString('app_language')??'ar';
+  minuteOffsets={};
+  for(final k in ['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'])minuteOffsets[k]=prefs.getInt('offset_$k')??0;
+ }
+ static String displayTime(String value){
+  final parts=value.split(' ').first.split(':');
+  var h=int.parse(parts[0]);final m=parts[1];
+  if(use24Hour)return '${h.toString().padLeft(2,'0')}:$m';
+  final suffix=h>=12?'م':'ص';h=h%12;if(h==0)h=12;
+  return '$h:$m $suffix';
+ }
+ static Future<void> clearCache()async{
+  final prefs=await SharedPreferences.getInstance();
+  for(final k in prefs.getKeys().where((k)=>k.startsWith('prayer_times_')).toList())await prefs.remove(k);
+ }
+ static String _dateKey(DateTime d)=>'prayer_times_${calculationMethod}_${minuteOffsets.values.join('_')}_${latitude.toStringAsFixed(3)}_${longitude.toStringAsFixed(3)}_${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
  static String _format(DateTime value){
   final local=value.toLocal();
   return local.hour.toString().padLeft(2,'0')+':'+local.minute.toString().padLeft(2,'0');
  }
  static Future<void> _loadSavedLocation()async{
+  await loadSettings();
   final prefs=await SharedPreferences.getInstance();
   latitude=prefs.getDouble('prayer_latitude')??fallbackLatitude;
   longitude=prefs.getDouble('prayer_longitude')??fallbackLongitude;
@@ -628,19 +652,33 @@ class PrayerTimeService{
   }
  }
  static Map<String,dynamic> calculate(DateTime date){
-  final parameters=(latitude>=24.4 && latitude<=26.3 && longitude>=50.5 && longitude<=51.8)
+  final auto=(latitude>=24.4 && latitude<=26.3 && longitude>=50.5 && longitude<=51.8)
       ?CalculationMethodParameters.qatar()
       :(latitude>=22.0 && latitude<=32.0 && longitude>=24.0 && longitude<=37.0)
        ?CalculationMethodParameters.egyptian()
        :(latitude>=16.0 && latitude<=33.0 && longitude>=34.0 && longitude<=56.0)
         ?CalculationMethodParameters.ummAlQura()
         :CalculationMethodParameters.muslimWorldLeague();
+  final parameters=switch(calculationMethod){
+   'qatar'=>CalculationMethodParameters.qatar(),
+   'egyptian'=>CalculationMethodParameters.egyptian(),
+   'ummAlQura'=>CalculationMethodParameters.ummAlQura(),
+   'muslimWorldLeague'=>CalculationMethodParameters.muslimWorldLeague(),
+   'karachi'=>CalculationMethodParameters.karachi(),
+   'northAmerica'=>CalculationMethodParameters.northAmerica(),
+   'dubai'=>CalculationMethodParameters.dubai(),
+   'kuwait'=>CalculationMethodParameters.kuwait(),
+   'turkiye'=>CalculationMethodParameters.turkiye(),
+   'gulfRegion'=>CalculationMethodParameters.gulfRegion(),
+   _=>auto,
+  };
   final times=PrayerTimes(
    coordinates:Coordinates(latitude,longitude),
    date:DateTime(date.year,date.month,date.day),
    calculationParameters:parameters,
   );
-  return {'Fajr':_format(times.fajr),'Sunrise':_format(times.sunrise),'Dhuhr':_format(times.dhuhr),'Asr':_format(times.asr),'Maghrib':_format(times.maghrib),'Isha':_format(times.isha)};
+  String adj(String k,DateTime t)=>_format(t.add(Duration(minutes:minuteOffsets[k]??0)));
+  return {'Fajr':adj('Fajr',times.fajr),'Sunrise':adj('Sunrise',times.sunrise),'Dhuhr':adj('Dhuhr',times.dhuhr),'Asr':adj('Asr',times.asr),'Maghrib':adj('Maghrib',times.maghrib),'Isha':adj('Isha',times.isha)};
  }
  static Future<Map<String,dynamic>> loadToday()async{
   await ensureLocation();
@@ -843,32 +881,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     ));
   }
  }
- void _showSettings()async{
-  final prefs=await SharedPreferences.getInstance();
-  var startupVerse=prefs.getBool('startup_verse_enabled')??true;
-  if(!mounted)return;
-  showModalBottomSheet(context:context,backgroundColor:ink2,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(ctx)=>Padding(padding:const EdgeInsets.fromLTRB(18,18,18,28),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-   const Row(children:[Icon(Icons.settings,color:gold),SizedBox(width:8),Text('إعدادات التطبيق',style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold))]),
-   const SizedBox(height:14),
-   ListTile(leading:const Icon(Icons.system_update_alt_rounded,color:gold),title:const Text('التحقق من التحديث',style:TextStyle(color:pale)),subtitle:const Text('تنزيل أحدث إصدار داخل التطبيق',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_checkForUpdate();}),
-   ListTile(leading:const Icon(Icons.share_rounded,color:gold),title:const Text('نشر التطبيق ومشاركته',style:TextStyle(color:pale)),subtitle:const Text('شارك رابط التحميل صدقة جارية',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_shareApp();}),
-   ListTile(leading:const Icon(Icons.my_location,color:gold),title:const Text('تحديد الموقع',style:TextStyle(color:pale)),subtitle:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11)),onTap:()async{Navigator.pop(ctx);await PrayerTimeService.ensureLocation(force:true);if(mounted){setState((){});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('الموقع الحالي: ${PrayerTimeService.locationLabel}')));}}),
-   StatefulBuilder(builder:(ctx,setSheetState)=>SwitchListTile(
-    secondary:const Icon(Icons.play_circle_outline,color:gold),
-    title:const Text('آية بدء التشغيل',style:TextStyle(color:pale)),
-    subtitle:const Text('تشغيل آية الصلاة على النبي ﷺ بصوت سعد الغامدي عند فتح التطبيق',style:TextStyle(color:Colors.white54,fontSize:11)),
-    value:startupVerse,activeThumbColor:gold,
-    onChanged:(v)async{startupVerse=v;setSheetState((){});await prefs.setBool('startup_verse_enabled',v);},
-   )),
-   ListTile(leading:const Icon(Icons.battery_saver_rounded,color:gold),title:const Text('تشغيل البث في الخلفية',style:TextStyle(color:pale)),subtitle:const Text('منع فصل البث عند تصغير التطبيق أو قفل الشاشة',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);showBackgroundRadioGuide(context);}),
-   ListTile(leading:const Icon(Icons.info_outline_rounded,color:gold),title:const Text('حول التطبيق',style:TextStyle(color:pale)),subtitle:const Text('الإصدار والصدقة الجارية',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_showAbout();}),
-  ])));
+ void _showSettings(){
+  Navigator.push(context,MaterialPageRoute(builder:(_)=>ZadSettingsScreen(
+   onUpdate:_checkForUpdate,onShare:_shareApp,onAbout:_showAbout)));
  }
  void _showAbout(){
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.21',
+   applicationVersion:'2.3.24',
    applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
@@ -1839,7 +1860,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(14),border:Border.all(color:gold.withValues(alpha:.25))),child:Row(children:[const Icon(Icons.location_on_outlined,color:gold),const SizedBox(width:8),Expanded(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:pale,fontSize:12))),TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:17),label:const Text('تحديث الموقع'))])),
    const SizedBox(height:10),
    Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11))])),
-   const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
+   const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(PrayerTimeService.displayTime(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0')),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
    const SizedBox(height:12),
    _adhanSettings(t),
    const SizedBox(height:12),
@@ -1931,7 +1952,11 @@ class PrayerAlerts{
     await plugin.cancel(1000+dayOffset*10+i);
     await plugin.cancel(2000+dayOffset*10+i);
     await plugin.cancel(3000+dayOffset*10+i);
+    await plugin.cancel(4000+dayOffset*10+i);
    }
+   await plugin.cancel(5000+dayOffset);
+   await plugin.cancel(5100+dayOffset);
+   await plugin.cancel(5200+dayOffset);
   }
  }
  static Future<void> disable()async{
@@ -2048,6 +2073,21 @@ class PrayerAlerts{
   final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
   final preMinutes=prefs.getInt(preAlertKey)??10;
   final iqamaMinutes=prefs.getInt(iqamaDelayKey)??15;
+  final adhanEnabled=prefs.getBool('alert_adhan_enabled')??true;
+  final iqamaEnabled=prefs.getBool('alert_iqama_enabled')??true;
+  final endMinutes=prefs.getInt('alert_end_minutes')??0;
+  final duhaEnabled=prefs.getBool('alert_duha_enabled')??false;
+  final lastThirdEnabled=prefs.getBool('alert_last_third_enabled')??false;
+  final silentEnabled=prefs.getBool('alert_silent_prayer_enabled')??false;
+  final silentMinutes=prefs.getInt('alert_silent_minutes')??30;
+  final respectSilent=prefs.getBool('alert_respect_silent')??true;
+  final generalVolumeEnabled=prefs.getBool('alert_general_volume_enabled')??false;
+  final generalVolume=prefs.getInt('alert_general_volume')??10;
+  final adhanStopMinutes=prefs.getInt('alert_adhan_stop_minutes')??0;
+  final fajrCallsEnabled=prefs.getBool('fajr_calls_enabled')??false;
+  final fajrCallOffset=prefs.getInt('fajr_calls_offset_minutes')??0;
+  final fajrCallCount=(prefs.getStringList('fajr_calls_list')??[]).length;
+  if(generalVolumeEnabled){try{await ZadNative.setAlarmVolume(generalVolume);}catch(_){}}
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final notificationsGranted=await android?.requestNotificationsPermission();
   if(notificationsGranted==false)throw StateError('Notification permission denied');
@@ -2074,12 +2114,14 @@ class PrayerAlerts{
   catch(e){debugPrint('Adhan channel create failed, fallback raw: $e');
    adhanSound=const RawResourceAndroidNotificationSound('adhan_abdulbasit');
    await _createAdhanChannel(selected,chosen,adhanSound);}
+  var deviceSilent=false;
+  if(respectSilent){try{deviceSilent=(await ZadNative.ringerMode())!=2;}catch(_){}}
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
    _adhanChannelId(selected),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
-   importance:Importance.max,priority:Priority.max,playSound:true,
+   importance:Importance.max,priority:Priority.max,playSound:!deviceSilent,
    sound:adhanSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
-   enableVibration:true,
+   enableVibration:true,timeoutAfter:adhanStopMinutes>0?adhanStopMinutes*60*1000:null,
   ));
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
   // downloaded once into app storage like the new muezzins; the prayer
@@ -2110,8 +2152,16 @@ class PrayerAlerts{
    importance:Importance.high,priority:Priority.high,playSound:false,
    enableVibration:true,
   ));
+  const reminderDetails=NotificationDetails(android:AndroidNotificationDetails(
+   'prayer_reminders_v1','تذكيرات الصلاة',
+   channelDescription:'الضحى والثلث الأخير واقتراب انتهاء وقت الصلاة',
+   importance:Importance.high,priority:Priority.high,playSound:true,
+   enableVibration:true,
+  ));
   await cancelPrayerAlerts();
   final now=DateTime.now();
+  final silentWindows=<Map<String,int>>[];
+  final fajrCallTimes=<int>[];
   var count=0;
   for(var dayOffset=0;dayOffset<30;dayOffset++){
    final day=DateTime(now.year,now.month,now.day).add(Duration(days:dayOffset));
@@ -2130,15 +2180,54 @@ class PrayerAlerts{
       count++;
      }
     }
-    await _zoned(2000+dayOffset*10+i,'حان الآن وقت صلاة '+names[i],'زاد الآخرة — حي على الصلاة · المؤذن: '+chosen['name']!,scheduled,adhanDetails,scheduleMode);
-    count++;
-    if(iqamaMinutes>0){
+    if(adhanEnabled){
+     await _zoned(2000+dayOffset*10+i,'حان الآن وقت صلاة '+names[i],'زاد الآخرة — حي على الصلاة · المؤذن: '+chosen['name']!,scheduled,adhanDetails,scheduleMode);
+     count++;
+    }
+    if(silentEnabled&&silentMinutes>0&&scheduled.isAfter(now)){
+     silentWindows.add({'start':scheduled.millisecondsSinceEpoch,'end':scheduled.add(Duration(minutes:silentMinutes)).millisecondsSinceEpoch});
+    }
+    if(endMinutes>0){
+     // End of this prayer's time = next prayer (Isha ends at next Fajr approx).
+     DateTime? nextTime;
+     if(i<keys.length-1){final np=timings[keys[i+1]].toString().split(' ').first.split(':');nextTime=DateTime(day.year,day.month,day.day,int.parse(np[0]),int.parse(np[1]));}
+     else{final nt=await PrayerTimeService.forDate(day.add(const Duration(days:1)),todayTimes:todayTimes);final np=nt['Fajr'].toString().split(' ').first.split(':');nextTime=DateTime(day.year,day.month,day.day+1,int.parse(np[0]),int.parse(np[1]));}
+     final endTime=nextTime.subtract(Duration(minutes:endMinutes));
+     if(endTime.isAfter(now)&&endTime.isAfter(scheduled)){
+      await _zoned(4000+dayOffset*10+i,'اقترب انتهاء وقت صلاة '+names[i],'متبقي $endMinutes دقيقة على انتهاء وقت الصلاة.',endTime,reminderDetails,scheduleMode);
+      count++;
+     }
+    }
+    if(iqamaEnabled&&iqamaMinutes>0){
      final iqamaTime=scheduled.add(Duration(minutes:iqamaMinutes));
      await _zoned(3000+dayOffset*10+i,'تذكير بإقامة صلاة '+names[i],'مرّ '+iqamaMinutes.toString()+' دقيقة على الأذان. حان وقت الاستعداد للإقامة.',iqamaTime,iqamaDetails,scheduleMode);
      count++;
     }
    }
+   if(duhaEnabled){
+    final sp=timings['Sunrise'].toString().split(' ').first.split(':');
+    final duha=DateTime(day.year,day.month,day.day,int.parse(sp[0]),int.parse(sp[1])).add(const Duration(minutes:20));
+    if(duha.isAfter(now)){await _zoned(5000+dayOffset,'تذكير بصلاة الضحى','حان وقت صلاة الضحى، صدقة عن كل مفصل.',duha,reminderDetails,scheduleMode);count++;}
+   }
+   if(lastThirdEnabled){
+    final mp=timings['Maghrib'].toString().split(' ').first.split(':');
+    final maghrib=DateTime(day.year,day.month,day.day,int.parse(mp[0]),int.parse(mp[1]));
+    final nt=await PrayerTimeService.forDate(day.add(const Duration(days:1)),todayTimes:todayTimes);
+    final fp=nt['Fajr'].toString().split(' ').first.split(':');
+    final nextFajr=DateTime(day.year,day.month,day.day+1,int.parse(fp[0]),int.parse(fp[1]));
+    final lastThird=maghrib.add(Duration(milliseconds:(nextFajr.difference(maghrib).inMilliseconds*2/3).round()));
+    if(lastThird.isAfter(now)){await _zoned(5100+dayOffset,'الثلث الأخير من الليل','بدأ الثلث الأخير من الليل، وقت الدعاء والقيام.',lastThird,reminderDetails,scheduleMode);count++;}
+   }
+   if(fajrCallsEnabled&&fajrCallCount>0){
+    final fp=timings['Fajr'].toString().split(' ').first.split(':');
+    final callTime=DateTime(day.year,day.month,day.day,int.parse(fp[0]),int.parse(fp[1])).subtract(Duration(minutes:fajrCallOffset));
+    if(callTime.isAfter(now))fajrCallTimes.add(callTime.millisecondsSinceEpoch);
+   }
   }
+  // Native helpers: silent windows + Fajr call alarms (best-effort; Android
+  // may still require user confirmation to place calls from background).
+  try{await ZadNative.scheduleSilentWindows(silentWindows);}catch(e){debugPrint('Silent windows schedule failed: $e');}
+  try{await ZadNative.scheduleFajrCalls(fajrCallTimes);}catch(e){debugPrint('Fajr calls schedule failed: $e');}
   if(count==0)throw StateError('No upcoming prayer alerts were scheduled');
   await prefs.setBool(_preferenceKey,true);
   return count;
@@ -2490,4 +2579,560 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
    );
   },
  );
+}
+
+// ---- Native helpers (Android): widget pin, contacts picker, calls, ringer,
+// silent windows and Fajr-call alarms. Implemented in MainActivity.kt /
+// ZadReceivers.kt committed under android/ (flutter create preserves them).
+class ZadNative{
+ static const _ch=MethodChannel('zad/settings');
+ static Future<bool> requestPinWidget()async{try{return await _ch.invokeMethod<bool>('requestPinWidget')??false;}catch(_){return false;}}
+ static Future<Map<String,String>?> pickContact()async{
+  try{final r=await _ch.invokeMapMethod<String,dynamic>('pickContact');
+   if(r==null)return null;
+   return {'name':(r['name']??'').toString(),'number':(r['number']??'').toString()};}
+  catch(_){return null;}
+ }
+ static Future<bool> callNumber(String number,int sim)async{
+  try{return await _ch.invokeMethod<bool>('callNumber',{'number':number,'sim':sim})??false;}
+  catch(_){return false;}
+ }
+ static Future<int> ringerMode()async{try{return await _ch.invokeMethod<int>('ringerMode')??2;}catch(_){return 2;}}
+ static Future<void> setAlarmVolume(int level)async{try{await _ch.invokeMethod('setAlarmVolume',{'level':level});}catch(_){}}
+ static Future<void> scheduleSilentWindows(List<Map<String,int>> windows)async{
+  try{await _ch.invokeMethod('scheduleSilentWindows',{'windows':windows});}catch(_){}
+ }
+ static Future<void> scheduleFajrCalls(List<int> times)async{
+  try{await _ch.invokeMethod('scheduleFajrCalls',{'times':times});}catch(_){}
+ }
+ static Future<void> openSettings(String which)async{
+  try{await _ch.invokeMethod('openSettings',{'which':which});}catch(_){}
+ }
+ static Future<Map<String,bool>> permissionStatus()async{
+  try{final r=await _ch.invokeMapMethod<String,dynamic>('permissionStatus');
+   return (r??{}).map((k,v)=>MapEntry(k,v==true));}
+  catch(_){return {};}
+ }
+ static Future<void> updateWidget(String nextName,String nextTime)async{
+  try{await _ch.invokeMethod('updateWidget',{'name':nextName,'time':nextTime});}catch(_){}
+ }
+}
+
+// Sequential Fajr calls from inside the app (user confirms each call if
+// Android requires it; background auto-dial is best-effort via native alarm).
+Future<void> zadRunFajrCalls(BuildContext context)async{
+ final prefs=await SharedPreferences.getInstance();
+ final list=prefs.getStringList('fajr_calls_list')??[];
+ final sim=prefs.getInt('fajr_calls_sim')??1;
+ if(list.isEmpty)return;
+ for(final entry in list){
+  final parts=entry.split('|');
+  final name=parts.isNotEmpty?parts[0]:'';
+  final number=parts.length>1?parts[1]:'';
+  if(number.isEmpty)continue;
+  if(!context.mounted)return;
+  final go=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,
+   title:Text('قائمة الفجر — $name',style:const TextStyle(color:pale)),
+   content:Text('الاتصال بـ $name ($number) على شريحة SIM $sim؟\nالمكالمات تتم واحدة تلو الأخرى بترتيب القائمة، وتُحسب على باقة هاتفك.',style:const TextStyle(color:Colors.white70,height:1.6)),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('تخطي')),
+    FilledButton.icon(onPressed:()=>Navigator.pop(ctx,true),icon:const Icon(Icons.call),label:const Text('اتصال')),
+   ],
+  ));
+  if(go==true){
+   final ok=await ZadNative.callNumber(number,sim);
+   if(!ok)await launchUrl(Uri.parse('tel:$number'));
+   await Future.delayed(const Duration(seconds:2));
+  }
+ }
+}
+
+class ZadSettingsScreen extends StatefulWidget{
+ final VoidCallback onUpdate;
+ final VoidCallback onShare;
+ final VoidCallback onAbout;
+ const ZadSettingsScreen({super.key,required this.onUpdate,required this.onShare,required this.onAbout});
+ @override State<ZadSettingsScreen> createState()=>_ZadSettingsScreenState();
+}
+class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
+ bool loading=true;
+ String calcMethod='auto';bool use24=true;String language='ar';bool startupVerse=true;
+ Map<String,int> offsets={};
+ String status='';
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{
+  final prefs=await SharedPreferences.getInstance();
+  await PrayerTimeService.loadSettings();
+  if(!mounted)return;
+  setState((){
+   calcMethod=PrayerTimeService.calculationMethod;
+   use24=PrayerTimeService.use24Hour;
+   language=PrayerTimeService.language;
+   offsets=Map.of(PrayerTimeService.minuteOffsets);
+   startupVerse=prefs.getBool('startup_verse_enabled')??true;
+   loading=false;
+  });
+ }
+ Future<void> _reschedule()async{
+  await PrayerTimeService.clearCache();
+  await PrayerTimeService.loadSettings();
+  try{
+   if(await PrayerAlerts.isEnabled()){
+    final times=await PrayerTimeService.loadToday();
+    await PrayerAlerts.schedule(times);
+   }
+  }catch(e){debugPrint('Settings reschedule failed: $e');}
+ }
+ void _msg(String m){if(mounted){setState(()=>status=m);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m)));}}
+ Widget _tile(IconData icon,String title,String sub,VoidCallback onTap)=>Padding(
+  padding:const EdgeInsets.only(bottom:10),
+  child:Material(color:paper,borderRadius:BorderRadius.circular(28),child:InkWell(
+   onTap:onTap,borderRadius:BorderRadius.circular(28),
+   child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:15),
+    decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),border:Border.all(color:gold.withValues(alpha:.55))),
+    child:Row(children:[
+     Icon(icon,color:ink3,size:24),const SizedBox(width:12),
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:const TextStyle(color:ink,fontWeight:FontWeight.bold,fontSize:15)),
+      if(sub.isNotEmpty)Text(sub,style:const TextStyle(color:Colors.black54,fontSize:11)),
+     ])),
+     const Icon(Icons.chevron_left,color:ink3),
+    ])),
+  )),
+ );
+ Future<String?> _pick(String title,Map<String,String> options,String current)async{
+  return showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,title:Text(title,style:const TextStyle(color:pale)),
+   content:SizedBox(width:double.maxFinite,child:ListView(shrinkWrap:true,children:options.entries.map((e)=>RadioListTile<String>(
+    value:e.key,groupValue:current,activeColor:gold,
+    title:Text(e.value,style:const TextStyle(color:pale)),
+    onChanged:(v)=>Navigator.pop(ctx,v),
+   )).toList())),
+  ));
+ }
+ Future<void> _calcMethod()async{
+  final v=await _pick('طريقة الحساب',const{
+   'auto':'تلقائي حسب الموقع','qatar':'قطر','egyptian':'الهيئة المصرية العامة للمساحة',
+   'ummAlQura':'أم القرى — مكة المكرمة','muslimWorldLeague':'رابطة العالم الإسلامي',
+   'karachi':'جامعة العلوم الإسلامية — كراتشي','northAmerica':'أمريكا الشمالية ISNA',
+   'dubai':'دبي','kuwait':'الكويت','turkiye':'تركيا — ديانت','gulfRegion':'منطقة الخليج',
+  },calcMethod);
+  if(v==null)return;
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('calc_method',v);
+  setState(()=>calcMethod=v);
+  await _reschedule();_msg('تم حفظ طريقة الحساب وتحديث المواقيت والتنبيهات.');
+ }
+ Future<void> _offsets()async{
+  const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];
+  const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];
+  final local=Map<String,int>.of(offsets);
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(
+   backgroundColor:ink2,title:const Text('تعديل أوقات الصلاة (دقائق)',style:TextStyle(color:pale)),
+   content:SizedBox(width:double.maxFinite,child:ListView(shrinkWrap:true,children:[
+    for(var i=0;i<keys.length;i++)Row(children:[
+     Expanded(child:Text(names[i],style:const TextStyle(color:pale))),
+     IconButton(onPressed:()=>setS(()=>local[keys[i]]=((local[keys[i]]??0)-1).clamp(-30,30)),icon:const Icon(Icons.remove_circle_outline,color:gold)),
+     SizedBox(width:44,child:Text('${local[keys[i]]??0}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold))),
+     IconButton(onPressed:()=>setS(()=>local[keys[i]]=((local[keys[i]]??0)+1).clamp(-30,30)),icon:const Icon(Icons.add_circle_outline,color:gold)),
+    ]),
+    const Text('القيمة الموجبة تؤخر الوقت، والسالبة تقدّمه.',style:TextStyle(color:Colors.white54,fontSize:11)),
+   ])),
+   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('حفظ'))],
+  )));
+  if(ok!=true)return;
+  final prefs=await SharedPreferences.getInstance();
+  for(final k in keys)await prefs.setInt('offset_$k',local[k]??0);
+  setState(()=>offsets=local);
+  await _reschedule();_msg('تم حفظ تعديلات الدقائق وتحديث المواقيت والتنبيهات.');
+ }
+ Future<void> _location()async{
+  final v=await _pick('الموقع',const{
+   'gps':'تحديد موقعي الحالي (GPS)','doha':'الدوحة — قطر','cairo':'القاهرة — مصر','makkah':'مكة المكرمة',
+  },'gps');
+  if(v==null)return;
+  if(v=='gps'){
+   await PrayerTimeService.refreshForCurrentLocation();
+  }else{
+   final coords={'doha':(25.2919,51.4244,'الدوحة — قطر'),'cairo':(30.0444,31.2357,'القاهرة — مصر'),'makkah':(21.4225,39.8262,'مكة المكرمة')}[v]!;
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setDouble('prayer_latitude',coords.$1);
+   await prefs.setDouble('prayer_longitude',coords.$2);
+   await prefs.setString('prayer_location_label',coords.$3);
+   await prefs.setBool('prayer_device_location',false);
+   PrayerTimeService.latitude=coords.$1;PrayerTimeService.longitude=coords.$2;
+   PrayerTimeService.locationLabel=coords.$3;PrayerTimeService.usingDeviceLocation=false;
+   await PrayerTimeService.clearCache();
+  }
+  await _reschedule();
+  if(mounted)setState((){});
+  _msg('الموقع الحالي: ${PrayerTimeService.locationLabel}');
+ }
+
+ Future<void> _sounds()async{
+  await Navigator.push(context,MaterialPageRoute(builder:(_)=>const ZadSoundsScreen()));
+  await _reschedule();
+ }
+ Future<void> _fajr()async{
+  await Navigator.push(context,MaterialPageRoute(builder:(_)=>const ZadFajrListScreen()));
+  await _reschedule();
+ }
+ Future<void> _widget()async{
+  // Save current next-prayer data for the home-screen widget, then ask
+  // Android to pin it (launcher shows its own confirmation).
+  try{
+   final times=await PrayerTimeService.loadToday();
+   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
+   final now=DateTime.now();String nextName='الفجر';String nextTime=times['Fajr'].toString();
+   for(var i=0;i<keys.length;i++){
+    final p=times[keys[i]].toString().split(':');
+    final dt=DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));
+    if(dt.isAfter(now)){nextName=names[i];nextTime=times[keys[i]].toString();break;}
+   }
+   await ZadNative.updateWidget(nextName,PrayerTimeService.displayTime(nextTime));
+  }catch(_){}
+  final ok=await ZadNative.requestPinWidget();
+  _msg(ok?'اختر مكان الويدجت على الشاشة الرئيسية.':'إذا لم تظهر نافذة الإضافة، اضغط مطولًا على الشاشة الرئيسية ← الويدجت ← زاد الآخرة.');
+ }
+ Future<void> _permissions()async{
+  final st=await ZadNative.permissionStatus();
+  if(!mounted)return;
+  String yn(bool? v)=>v==true?'مسموح ✓':'غير مسموح';
+  await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,title:const Text('الأذونات والموثوقية',style:TextStyle(color:pale)),
+   content:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+    Text('الإشعارات: ${yn(st['notifications'])}\nالمنبّه الدقيق: ${yn(st['exactAlarm'])}\nالموقع: ${yn(st['location'])}\nجهات الاتصال: ${yn(st['contacts'])}\nالمكالمات: ${yn(st['calls'])}\nاستثناء البطارية: ${yn(st['battery'])}',style:const TextStyle(color:Colors.white70,height:1.8)),
+    const SizedBox(height:10),
+    const Text('للموثوقية: اسمح بالإشعارات والمنبّه الدقيق، واجعل التطبيق «غير مقيد» في البطارية حتى لا يوقفه سامسونج في الخلفية.',style:TextStyle(color:Colors.white54,fontSize:11,height:1.6)),
+   ])),
+   actions:[
+    TextButton(onPressed:(){Navigator.pop(ctx);ZadNative.openSettings('app');},child:const Text('إعدادات التطبيق')),
+    TextButton(onPressed:(){Navigator.pop(ctx);openBatteryOptimizationSettings();},child:const Text('البطارية')),
+    FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('تم')),
+   ],
+  ));
+ }
+ Future<void> _reset()async{
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,title:const Text('استعادة الإعدادات الافتراضية',style:TextStyle(color:pale)),
+   content:const Text('سيتم تصفير طريقة الحساب وفروق الدقائق وصيغة الوقت واللغة وإعدادات الأصوات والتنبيهات وقائمة الفجر. لن تُحذف التحميلات أو علامات المصحف.',style:TextStyle(color:Colors.white70,height:1.6)),
+   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('استعادة'))],
+  ));
+  if(ok!=true)return;
+  final prefs=await SharedPreferences.getInstance();
+  const keys=['calc_method','time_24h','app_language','startup_verse_enabled',
+   'alert_adhan_enabled','alert_iqama_enabled','alert_end_minutes','alert_duha_enabled',
+   'alert_last_third_enabled','alert_silent_prayer_enabled','alert_silent_minutes',
+   'alert_respect_silent','alert_general_volume_enabled','alert_general_volume',
+   'alert_adhan_stop_minutes','fajr_calls_enabled','fajr_calls_offset_minutes',
+   'fajr_calls_sim','fajr_calls_list'];
+  for(final k in keys)await prefs.remove(k);
+  for(final k in ['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'])await prefs.remove('offset_$k');
+  await prefs.setInt(PrayerAlerts.preAlertKey,10);
+  await prefs.setInt(PrayerAlerts.iqamaDelayKey,15);
+  await _load();await _reschedule();
+  _msg('تمت استعادة الإعدادات الافتراضية.');
+ }
+ Future<void> _contact()async{
+  final uri=Uri.parse('mailto:m.saidelghysh@gmail.com?subject=${Uri.encodeComponent('زاد الآخرة — تواصل معنا')}');
+  if(await canLaunchUrl(uri)){await launchUrl(uri);}
+  else{widget.onShare();}
+ }
+ @override Widget build(BuildContext context){
+  if(loading)return const Scaffold(backgroundColor:ink,body:Center(child:CircularProgressIndicator(color:gold)));
+  return Scaffold(
+   backgroundColor:ink,
+   appBar:AppBar(backgroundColor:ink,title:const Text('الإعدادات',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+   body:ListView(padding:const EdgeInsets.fromLTRB(18,14,18,30),children:[
+    Center(child:zadLogo(64)),const SizedBox(height:8),
+    const Center(child:Text('زاد الآخرة',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))),
+    const SizedBox(height:18),
+    _tile(Icons.calculate_outlined,'طريقة الحساب',calcMethod=='auto'?'تلقائي حسب الموقع':calcMethod,_calcMethod),
+    _tile(Icons.more_time_outlined,'تعديل أوقات الصلاة (دقائق)','تقديم أو تأخير كل صلاة',_offsets),
+    _tile(Icons.location_on_outlined,'الموقع',PrayerTimeService.locationLabel,_location),
+    _tile(Icons.volume_up_outlined,'الأصوات والتنبيهات','الأذان والتذكيرات والصامت والضحى والثلث الأخير',_sounds),
+    _tile(Icons.language_outlined,'اللغة',language=='ar'?'العربية':'English',()async{
+     final v=await _pick('اللغة',const{'ar':'العربية','en':'English'},language);
+     if(v==null)return;
+     final prefs=await SharedPreferences.getInstance();
+     await prefs.setString('app_language',v);
+     PrayerTimeService.language=v;setState(()=>language=v);
+     _msg(v=='ar'?'تم اختيار العربية.':'English selected. Restart the app to apply direction.');
+    }),
+    _tile(Icons.schedule_outlined,'صيغة الوقت',use24?'24 ساعة':'12 ساعة',()async{
+     final v=await _pick('صيغة الوقت',const{'24':'24 ساعة','12':'12 ساعة (ص/م)'},use24?'24':'12');
+     if(v==null)return;
+     final prefs=await SharedPreferences.getInstance();
+     await prefs.setBool('time_24h',v=='24');
+     PrayerTimeService.use24Hour=v=='24';setState(()=>use24=v=='24');
+     _msg('تم حفظ صيغة الوقت.');
+    }),
+    _tile(Icons.wb_twilight_outlined,'قائمة الفجر','الاتصال بمن تحب إيقاظهم لصلاة الفجر',_fajr),
+    _tile(Icons.widgets_outlined,'إضافة ويدجت','الصلاة القادمة على الشاشة الرئيسية',_widget),
+    _tile(Icons.verified_user_outlined,'الأذونات والموثوقية','الإشعارات والمنبّه الدقيق والبطارية',_permissions),
+    _tile(Icons.system_update_alt_rounded,'التحقق من التحديث','تنزيل أحدث إصدار داخل التطبيق',widget.onUpdate),
+    _tile(Icons.share_rounded,'نشر التطبيق ومشاركته','شارك رابط التحميل صدقة جارية',widget.onShare),
+    Padding(padding:const EdgeInsets.only(bottom:10),child:Material(color:paper,borderRadius:BorderRadius.circular(28),
+     child:SwitchListTile(
+      secondary:const Icon(Icons.play_circle_outline,color:ink3),
+      title:const Text('آية بدء التشغيل',style:TextStyle(color:ink,fontWeight:FontWeight.bold,fontSize:15)),
+      subtitle:const Text('آية الصلاة على النبي ﷺ بصوت سعد الغامدي عند فتح التطبيق',style:TextStyle(color:Colors.black54,fontSize:11)),
+      value:startupVerse,activeThumbColor:ink3,
+      onChanged:(v)async{setState(()=>startupVerse=v);final prefs=await SharedPreferences.getInstance();await prefs.setBool('startup_verse_enabled',v);},
+     ))),
+    _tile(Icons.battery_saver_rounded,'تشغيل البث في الخلفية','منع فصل البث عند تصغير التطبيق',()=>showBackgroundRadioGuide(context)),
+    _tile(Icons.restart_alt_outlined,'استعادة الإعدادات الافتراضية','تصفير إعدادات الصلاة والتنبيهات',_reset),
+    _tile(Icons.info_outline_rounded,'حول التطبيق','الإصدار والصدقة الجارية',widget.onAbout),
+    _tile(Icons.mail_outline_rounded,'تواصل معنا','أرسل ملاحظة أو اقتراحًا',_contact),
+    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
+   ]),
+  );
+ }
+}
+
+class ZadSoundsScreen extends StatefulWidget{
+ const ZadSoundsScreen({super.key});
+ @override State<ZadSoundsScreen> createState()=>_ZadSoundsScreenState();
+}
+class _ZadSoundsScreenState extends State<ZadSoundsScreen>{
+ bool loading=true;
+ int preMinutes=10;bool adhanEnabled=true;int adhanStop=0;bool iqamaEnabled=true;int iqamaMinutes=15;
+ bool silentEnabled=false;int silentMinutes=30;int endMinutes=0;bool duha=false;bool lastThird=false;
+ bool volumeEnabled=false;double volume=10;bool respectSilent=true;
+ String muezzin='abdulbasit';
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{
+  final p=await SharedPreferences.getInstance();
+  if(!mounted)return;
+  setState((){
+   preMinutes=p.getInt(PrayerAlerts.preAlertKey)??10;
+   adhanEnabled=p.getBool('alert_adhan_enabled')??true;
+   adhanStop=p.getInt('alert_adhan_stop_minutes')??0;
+   iqamaEnabled=p.getBool('alert_iqama_enabled')??true;
+   iqamaMinutes=p.getInt(PrayerAlerts.iqamaDelayKey)??15;
+   silentEnabled=p.getBool('alert_silent_prayer_enabled')??false;
+   silentMinutes=p.getInt('alert_silent_minutes')??30;
+   endMinutes=p.getInt('alert_end_minutes')??0;
+   duha=p.getBool('alert_duha_enabled')??false;
+   lastThird=p.getBool('alert_last_third_enabled')??false;
+   volumeEnabled=p.getBool('alert_general_volume_enabled')??false;
+   volume=(p.getInt('alert_general_volume')??10).toDouble();
+   respectSilent=p.getBool('alert_respect_silent')??true;
+   muezzin=p.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';
+   loading=false;
+  });
+ }
+ Future<void> _save()async{
+  final p=await SharedPreferences.getInstance();
+  await p.setInt(PrayerAlerts.preAlertKey,preMinutes);
+  await p.setBool('alert_adhan_enabled',adhanEnabled);
+  await p.setInt('alert_adhan_stop_minutes',adhanStop);
+  await p.setBool('alert_iqama_enabled',iqamaEnabled);
+  await p.setInt(PrayerAlerts.iqamaDelayKey,iqamaMinutes);
+  await p.setBool('alert_silent_prayer_enabled',silentEnabled);
+  await p.setInt('alert_silent_minutes',silentMinutes);
+  await p.setInt('alert_end_minutes',endMinutes);
+  await p.setBool('alert_duha_enabled',duha);
+  await p.setBool('alert_last_third_enabled',lastThird);
+  await p.setBool('alert_general_volume_enabled',volumeEnabled);
+  await p.setInt('alert_general_volume',volume.round());
+  await p.setBool('alert_respect_silent',respectSilent);
+  await p.setString(PrayerAlerts.selectedMuezzinKey,muezzin);
+  if(volumeEnabled)await ZadNative.setAlarmVolume(volume.round());
+  try{
+   if(await PrayerAlerts.isEnabled()){
+    final times=await PrayerTimeService.loadToday();
+    final n=await PrayerAlerts.schedule(times);
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم الحفظ وتحديث $n تنبيهًا.')));
+   }else if(mounted){
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم الحفظ. فعّل الأذان والتنبيهات من صفحة الصلاة لتشغيلها.')));
+   }
+  }catch(e){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تم الحفظ، وتعذر إعادة الجدولة: $e')));
+  }
+ }
+ Widget _card(List<Widget> children)=>Container(
+  margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
+  decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(22),border:Border.all(color:gold.withValues(alpha:.5))),
+  child:Column(children:children));
+ Widget _switch(String title,String sub,bool value,ValueChanged<bool> onChanged)=>SwitchListTile(
+  title:Text(title,style:const TextStyle(color:ink,fontWeight:FontWeight.bold,fontSize:14)),
+  subtitle:sub.isEmpty?null:Text(sub,style:const TextStyle(color:Colors.black54,fontSize:11)),
+  value:value,activeThumbColor:ink3,onChanged:onChanged);
+ Widget _drop(String title,int value,List<int> options,String Function(int) label,ValueChanged<int> onChanged)=>ListTile(
+  title:Text(title,style:const TextStyle(color:ink,fontWeight:FontWeight.bold,fontSize:14)),
+  trailing:DropdownButton<int>(value:value,items:options.map((v)=>DropdownMenuItem(value:v,child:Text(label(v)))).toList(),
+   onChanged:(v){if(v!=null)onChanged(v);}));
+ @override Widget build(BuildContext context){
+  if(loading)return const Scaffold(backgroundColor:ink,body:Center(child:CircularProgressIndicator(color:gold)));
+  return Scaffold(
+   backgroundColor:ink,
+   appBar:AppBar(backgroundColor:ink,title:const Text('الأصوات والتنبيهات',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+   body:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,30),children:[
+    _card([
+     _drop('التنبيه قبل الصلاة',preMinutes,const[0,5,10,15,20],(v)=>v==0?'إيقاف':'قبلها بـ $v دقائق',(v)=>setState(()=>preMinutes=v)),
+     const Padding(padding:EdgeInsets.symmetric(horizontal:16),child:Text('صوت يقول «اقترب موعد الصلاة».',style:TextStyle(color:Colors.black54,fontSize:11))),
+     ListTile(title:const Text('صوت الأذان',style:TextStyle(color:ink,fontWeight:FontWeight.bold,fontSize:14)),
+      subtitle:Text(PrayerAlerts.muezzinOptions[muezzin]?['name']??'',style:const TextStyle(color:Colors.black54,fontSize:11)),
+      trailing:const Icon(Icons.chevron_left,color:ink3),
+      onTap:()async{
+       final v=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+        backgroundColor:ink2,title:const Text('اختر المؤذن',style:TextStyle(color:pale)),
+        content:SizedBox(width:double.maxFinite,child:ListView(shrinkWrap:true,
+         children:PrayerAlerts.muezzinOptions.entries.map((e)=>RadioListTile<String>(
+          value:e.key,groupValue:muezzin,activeColor:gold,
+          title:Text(e.value['name']!,style:const TextStyle(color:pale)),
+          onChanged:(x)=>Navigator.pop(ctx,x))).toList()))));
+       if(v!=null)setState(()=>muezzin=v);
+      }),
+     _switch('تفعيل صوت الأذان','',adhanEnabled,(v)=>setState(()=>adhanEnabled=v)),
+     _drop('إيقاف الأذان',adhanStop,const[0,1,2,3,5],(v)=>v==0?'حتى ينتهي':'بعد $v دقيقة',(v)=>setState(()=>adhanStop=v)),
+     _switch('الإقامة','تذكير بعد الأذان',iqamaEnabled,(v)=>setState(()=>iqamaEnabled=v)),
+     _drop('موعد الإقامة',iqamaMinutes,const[0,5,10,15,20,30],(v)=>v==0?'بدون':'بعد $v دقيقة',(v)=>setState(()=>iqamaMinutes=v)),
+    ]),
+    _card([
+     _switch('صامت وقت الصلاة','كتم رنين الهاتف مؤقتًا عند دخول الوقت ثم إعادته',silentEnabled,(v)=>setState(()=>silentEnabled=v)),
+     _drop('مدة الصامت',silentMinutes,const[15,30,45,60],(v)=>'$v دقيقة',(v)=>setState(()=>silentMinutes=v)),
+     _drop('اقترب انتهاء وقت الصلاة',endMinutes,const[0,10,15,20,30],(v)=>v==0?'إيقاف':'قبل الانتهاء بـ $v دقيقة',(v)=>setState(()=>endMinutes=v)),
+     _switch('تذكير بصلاة الضحى','بعد الشروق بعشرين دقيقة',duha,(v)=>setState(()=>duha=v)),
+     _switch('تذكير بالثلث الأخير من الليل','عند بدء الثلث الأخير',lastThird,(v)=>setState(()=>lastThird=v)),
+    ]),
+    _card([
+     _switch('مستوى الصوت العام','يرفع مستوى صوت المنبّه/الأذان أو يخفضه',volumeEnabled,(v)=>setState(()=>volumeEnabled=v)),
+     Row(children:[
+      IconButton(onPressed:volumeEnabled?()=>setState(()=>volume=(volume-1).clamp(0,10)):null,icon:const Icon(Icons.remove_circle,color:ink3)),
+      Expanded(child:Slider(value:volume,min:0,max:10,divisions:10,activeColor:gold,
+       onChanged:volumeEnabled?(v)=>setState(()=>volume=v):null)),
+      IconButton(onPressed:volumeEnabled?()=>setState(()=>volume=(volume+1).clamp(0,10)):null,icon:const Icon(Icons.add_circle,color:ink3)),
+      SizedBox(width:30,child:Text('${volume.round()}',style:const TextStyle(color:ink,fontWeight:FontWeight.bold))),
+     ]),
+     _switch('احترام وضع الصامت للكل','إذا كان الهاتف صامتًا لا يصدر الأذان صوتًا',respectSilent,(v)=>setState(()=>respectSilent=v)),
+    ]),
+    FilledButton.icon(onPressed:_save,icon:const Icon(Icons.save_outlined),label:const Text('حفظ'),
+     style:FilledButton.styleFrom(backgroundColor:ink3,foregroundColor:pale,padding:const EdgeInsets.symmetric(vertical:15))),
+   ]),
+  );
+ }
+}
+
+class ZadFajrListScreen extends StatefulWidget{
+ const ZadFajrListScreen({super.key});
+ @override State<ZadFajrListScreen> createState()=>_ZadFajrListScreenState();
+}
+class _ZadFajrListScreenState extends State<ZadFajrListScreen>{
+ bool loading=true;bool enabled=false;int offset=0;int sim=1;
+ List<Map<String,String>> people=[];
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{
+  final p=await SharedPreferences.getInstance();
+  if(!mounted)return;
+  setState((){
+   enabled=p.getBool('fajr_calls_enabled')??false;
+   offset=p.getInt('fajr_calls_offset_minutes')??0;
+   sim=p.getInt('fajr_calls_sim')??1;
+   people=(p.getStringList('fajr_calls_list')??[]).map((e){
+    final parts=e.split('|');
+    return {'name':parts.isNotEmpty?parts[0]:'','number':parts.length>1?parts[1]:''};
+   }).toList();
+   loading=false;
+  });
+ }
+ Future<void> _save()async{
+  final p=await SharedPreferences.getInstance();
+  await p.setBool('fajr_calls_enabled',enabled);
+  await p.setInt('fajr_calls_offset_minutes',offset);
+  await p.setInt('fajr_calls_sim',sim);
+  await p.setStringList('fajr_calls_list',people.map((e)=>'${e['name']}|${e['number']}').toList());
+  try{
+   if(await PrayerAlerts.isEnabled()){
+    final times=await PrayerTimeService.loadToday();
+    await PrayerAlerts.schedule(times);
+   }
+  }catch(e){debugPrint('Fajr list reschedule failed: $e');}
+  if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم حفظ قائمة الفجر.')));
+ }
+ Future<void> _addManual()async{
+  final nameC=TextEditingController();final numC=TextEditingController();
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+   backgroundColor:ink2,title:const Text('إضافة رقم',style:TextStyle(color:pale)),
+   content:Column(mainAxisSize:MainAxisSize.min,children:[
+    TextField(controller:nameC,decoration:const InputDecoration(labelText:'الاسم')),
+    TextField(controller:numC,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف')),
+   ]),
+   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إضافة'))],
+  ));
+  if(ok==true&&numC.text.trim().isNotEmpty){
+   setState(()=>people.add({'name':nameC.text.trim().isEmpty?'بدون اسم':nameC.text.trim(),'number':numC.text.trim()}));
+   await _save();
+  }
+ }
+ @override Widget build(BuildContext context){
+  if(loading)return const Scaffold(backgroundColor:ink,body:Center(child:CircularProgressIndicator(color:gold)));
+  return Scaffold(
+   backgroundColor:ink,
+   appBar:AppBar(backgroundColor:ink,title:const Text('قائمة الفجر',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+   body:ListView(padding:const EdgeInsets.fromLTRB(18,14,18,30),children:[
+    const Text('أضف من تحب أن توقظه لصلاة الفجر. حدّد قبل أذان الفجر بكم دقيقة تبدأ المكالمات، وسيتصل الهاتف بالجميع واحدًا بعد الآخر بترتيب القائمة. تقبّل الله منكم وجعله في ميزان حسناتكم.',
+     style:TextStyle(color:pale,height:1.8,fontSize:14)),
+    const SizedBox(height:14),
+    Container(decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(22),border:Border.all(color:gold.withValues(alpha:.5))),
+     child:Column(children:[
+      SwitchListTile(title:const Text('الاتصال بالقائمة عند الفجر',style:TextStyle(color:ink,fontWeight:FontWeight.bold)),
+       value:enabled,activeThumbColor:ink3,
+       onChanged:(v)async{setState(()=>enabled=v);await _save();}),
+      ListTile(title:const Text('الاتصال بالجميع قبل أذان الفجر بـ',style:TextStyle(color:ink,fontSize:13)),
+       subtitle:const Text('الصفر يعني وقت الأذان',style:TextStyle(color:Colors.black54,fontSize:11)),
+       trailing:DropdownButton<int>(value:offset,items:const[0,5,10,15,20,30].map((v)=>DropdownMenuItem(value:v,child:Text('$v دقيقة'))).toList(),
+        onChanged:(v)async{if(v!=null){setState(()=>offset=v);await _save();}})),
+      ListTile(title:const Text('شريحة المكالمات',style:TextStyle(color:ink,fontSize:13)),
+       trailing:DropdownButton<int>(value:sim,items:const[1,2].map((v)=>DropdownMenuItem(value:v,child:Text('SIM $v'))).toList(),
+        onChanged:(v)async{if(v!=null){setState(()=>sim=v);await _save();}})),
+     ])),
+    const SizedBox(height:18),
+    const Text('من سيتم الاتصال بهم',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),
+    const SizedBox(height:8),
+    if(people.isEmpty)const Text('لم تضف أحدًا بعد.',style:TextStyle(color:Colors.white54)),
+    for(var i=0;i<people.length;i++)
+     Card(color:ink2,child:ListTile(
+      leading:CircleAvatar(backgroundColor:gold.withValues(alpha:.15),child:Text('${i+1}',style:const TextStyle(color:gold))),
+      title:Text(people[i]['name']!,style:const TextStyle(color:pale)),
+      subtitle:Text(people[i]['number']!,style:const TextStyle(color:Colors.white54)),
+      trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+       IconButton(icon:const Icon(Icons.call,color:gold),onPressed:()async{
+        final ok=await ZadNative.callNumber(people[i]['number']!,sim);
+        if(!ok)await launchUrl(Uri.parse('tel:${people[i]['number']}'));
+       }),
+       IconButton(icon:const Icon(Icons.delete_outline,color:Colors.redAccent),onPressed:()async{
+        setState(()=>people.removeAt(i));await _save();
+       }),
+      ]),
+     )),
+    const SizedBox(height:14),
+    FilledButton.icon(onPressed:()async{
+      final picked=await ZadNative.pickContact();
+      if(picked!=null&&picked['number']!.isNotEmpty){
+       setState(()=>people.add(picked));await _save();
+      }else if(mounted){
+       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر اختيار جهة اتصال، جرّب «إضافة رقم».')));
+      }
+     },icon:const Icon(Icons.contacts_outlined),label:const Text('إضافة من جهات الاتصال'),
+     style:FilledButton.styleFrom(backgroundColor:ink3,foregroundColor:pale,padding:const EdgeInsets.symmetric(vertical:15))),
+    const SizedBox(height:10),
+    OutlinedButton.icon(onPressed:_addManual,icon:const Icon(Icons.person_add_outlined,color:gold),
+     label:const Text('إضافة رقم',style:TextStyle(color:pale)),
+     style:OutlinedButton.styleFrom(side:const BorderSide(color:gold),padding:const EdgeInsets.symmetric(vertical:15))),
+    const SizedBox(height:14),
+    Text('تبدأ المكالمات قبل أذان الفجر بـ $offset دقيقة، وتُجرى واحدة تلو الأخرى بترتيب القائمة (الأول ثم الثاني ثم الثالث) وليس كلها في وقت واحد. المكالمات تُحسب على باقة هاتفك العادية.\n\nتنبيه أندرويد: الاتصال التلقائي من الخلفية قد يطلب تأكيدك أو يفتح شاشة الاتصال حسب إعدادات الهاتف والأذونات؛ عندها اضغط «اتصال» لكل شخص بالترتيب.',
+     style:const TextStyle(color:Colors.white54,height:1.7,fontSize:11)),
+    const SizedBox(height:14),
+    FilledButton.icon(onPressed:()=>zadRunFajrCalls(context),icon:const Icon(Icons.call),label:const Text('بدء الاتصال بالقائمة الآن'),
+     style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink,padding:const EdgeInsets.symmetric(vertical:15))),
+   ]),
+  );
+ }
 }

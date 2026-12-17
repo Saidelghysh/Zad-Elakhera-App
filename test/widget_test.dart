@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zad_elakhera/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('home screen presents the app dedication and main sections', (tester) async {
@@ -13,6 +14,19 @@ void main() {
     expect(find.text('الحاج عبدالحميد إبراهيم الغايش'), findsOneWidget);
     expect(find.text('أبواب الخير'), findsOneWidget);
     expect(find.text('المصحف الشريف'), findsOneWidget);
+  });
+
+  testWidgets('settings screen lists requested sections', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      MaterialApp(home: Directionality(textDirection: TextDirection.rtl,
+        child: ZadSettingsScreen(onUpdate: () {}, onShare: () {}, onAbout: () {}))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('طريقة الحساب'), findsOneWidget);
+    expect(find.text('الأصوات والتنبيهات'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('قائمة الفجر'), 200);
+    expect(find.text('قائمة الفجر'), findsOneWidget);
   });
 }
 
