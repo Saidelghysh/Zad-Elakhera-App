@@ -1,7 +1,7 @@
 name: zad_elakhera
 description: "زاد الآخرة — صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله"
 publish_to: "none"
-version: 2.3.21+45
+version: 2.3.21+46
 environment:
   sdk: ">=3.4.0 <4.0.0"
 dependencies:
@@ -26,6 +26,7 @@ dependencies:
   url_launcher: ^6.3.2
   package_info_plus: ^10.2.2
   workmanager: ^0.10.10
+  android_intent_plus: ^5.3.0
   path_provider: ^2.1.5
 dev_dependencies:
   flutter_test:

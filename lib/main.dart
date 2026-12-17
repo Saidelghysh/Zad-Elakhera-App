@@ -23,6 +23,7 @@ import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'logo_data.dart';
 
@@ -33,6 +34,29 @@ final zadLogoBytes=base64Decode(zadLogoPngBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover));
 
 const zadUpdateTask='zad_update_check';
+
+// Samsung/Android battery managers can kill background radio even while the
+// foreground-service notification is visible. Opening the system battery
+// optimization list needs no extra permission; the user picks the app and
+// sets it to unrestricted. (Direct exemption request would need a manifest
+// permission added by the CI workflow, which we cannot edit from here.)
+Future<void> openBatteryOptimizationSettings()async{
+ try{
+  const intent=AndroidIntent(action:'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
+  await intent.launch();
+ }catch(e){debugPrint('Battery settings open failed: $e');}
+}
+Future<void> showBackgroundRadioGuide(BuildContext context)async{
+ await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+  backgroundColor:ink2,
+  title:const Text('تشغيل البث في الخلفية',style:TextStyle(color:pale)),
+  content:const Text('عشان البث ما يفصلش لما تنزّل التطبيق أو تقفل الشاشة، اسمح لزاد الآخرة بالعمل دون قيود البطارية:\n\n1) اضغط «فتح إعدادات البطارية».\n2) اختر «زاد الآخرة» من القائمة.\n3) اختر «غير مقيد» (Unrestricted).\n\nعلى سامسونج كمان: الإعدادات ← العناية بالجهاز ← البطارية ← حدود استخدام الخلفية، وتأكد أن زاد الآخرة ليست في التطبيقات النائمة.',style:TextStyle(color:Colors.white70,height:1.7)),
+  actions:[
+   TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
+   FilledButton.icon(onPressed:(){Navigator.pop(ctx);openBatteryOptimizationSettings();},icon:const Icon(Icons.battery_saver_rounded),label:const Text('فتح إعدادات البطارية')),
+  ],
+ ));
+}
 bool zadIsNewerVersion(String latest,String current){
  List<int> parts(String v)=>v.replaceFirst(RegExp(r'^[vV]'),'').split('+').first.split('.').map((x)=>int.tryParse(x.replaceAll(RegExp(r'[^0-9].*$'),'').trim())??0).toList();
  final a=parts(latest),b=parts(current);
@@ -274,12 +298,16 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  // Startup verse plays with no on-screen player bar (Said: it shrinks the
  // Mushaf). Any user-started audio/radio clears this and shows the bar.
  bool _hidePlayerBar=false;
- String _curUrl='';bool _wantPlay=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;
+ String _curUrl='';bool _wantPlay=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;Timer? _stableTimer;
+ // Guards against the reconnect loop found in 2.3.21+45: player.stop()
+ // inside _loadAndPlay emitted idle, which scheduled a reconnect that
+ // restarted loading before the stream ever became ready (faster cut).
+ bool _loading=false;int _loadGen=0;bool _liveOpen=false;bool _radioError=false;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);OfflineAudio.load();audioReady=_initializeAudio();_playStartupVerse();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   // Returning to the app: if live radio should be playing but the stream
   // died while minimized, reconnect immediately instead of staying silent.
-  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!player.playing){_retryTimer?.cancel();_loadAndPlay();}
+  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!_loading&&!player.playing&&player.processingState!=ProcessingState.buffering){_retryTimer?.cancel();_loadAndPlay();}
  }
  Future<void> _playStartupVerse()async{
   try{
@@ -296,31 +324,41 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   // background-media service starting successfully.
   player=AudioPlayer(audioLoadConfiguration:const AudioLoadConfiguration(
    androidLoadControl:AndroidLoadControl(
-    minBufferDuration:Duration(seconds:60),
-    maxBufferDuration:Duration(seconds:120),
-    bufferForPlaybackDuration:Duration(seconds:5),
-    bufferForPlaybackAfterRebufferDuration:Duration(seconds:10),
+    minBufferDuration:Duration(seconds:30),
+    maxBufferDuration:Duration(seconds:60),
+    bufferForPlaybackDuration:Duration(seconds:2),
+    bufferForPlaybackAfterRebufferDuration:Duration(seconds:4),
     prioritizeTimeOverSizeThresholds:true,
    ),
    darwinLoadControl:DarwinLoadControl(preferredForwardBufferDuration:Duration(seconds:60)),
   ));
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
-   _scheduleReconnect();
+   if(!_loading)_scheduleReconnect();
   });
   player.playerStateStream.listen((state){
+   if(_loading)return; // stop()/setAudioSource transients must not reconnect
    if(state.processingState==ProcessingState.ready&&state.playing){
-    _retryCount=0;_stallTimer?.cancel();
-   } else if(state.processingState==ProcessingState.buffering&&radio&&_wantPlay){
-    // Stall watchdog: a live stream stuck buffering is reconnected fresh
-    // (new redirect token) instead of cutting forever. A transient pause
-    // (minimizing, switching apps, audio focus) must NEVER clear _wantPlay:
-    // only an explicit user pause/close does that.
     _stallTimer?.cancel();
-    _stallTimer=Timer(const Duration(seconds:12),_scheduleReconnect);
-   } else if(state.processingState==ProcessingState.idle&&radio&&_wantPlay){
-    _scheduleReconnect();
+    // Only a genuinely stable stretch clears the retry counter, not a
+    // momentary ready blip between reconnect attempts.
+    _stableTimer?.cancel();
+    _stableTimer=Timer(const Duration(seconds:30),(){
+     if(radio&&_wantPlay&&player.playing&&player.processingState==ProcessingState.ready)_retryCount=0;
+    });
+   } else if(state.processingState==ProcessingState.buffering&&radio&&_wantPlay){
+    // Patient stall watchdog: give the stream real time to recover on its
+    // own before forcing a fresh connection (new redirect token). A
+    // transient pause (minimizing, switching apps, audio focus) must NEVER
+    // clear _wantPlay: only an explicit user pause/close does that.
+    _stableTimer?.cancel();
+    _stallTimer?.cancel();
+    final wait=math.min(90,45+_retryCount*15);
+    _stallTimer=Timer(Duration(seconds:wait),(){
+     if(radio&&_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering)_scheduleReconnect();
+    });
    } else if(state.processingState==ProcessingState.completed&&radio&&_wantPlay){
+    _stableTimer?.cancel();
     _scheduleReconnect();
    } else if(state.processingState==ProcessingState.completed){
     // Finished track: hide the player bar instead of leaving it fixed on
@@ -329,13 +367,13 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     _wantPlay=false;_stallTimer?.cancel();
     if(mounted&&!_hidePlayerBar)setState(()=>_hidePlayerBar=true);
    } else if(state.processingState==ProcessingState.idle&&!state.playing){
-    _stallTimer?.cancel();
+    _stallTimer?.cancel();_stableTimer?.cancel();
    }
   });
   await player.setVolume(1.0);
   if(mounted)setState(()=>audioReadyState=true);
  }
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
   try {
    final response=await http.get(Uri.parse(api+'/radios?language=ar')).timeout(const Duration(seconds:20));
@@ -350,12 +388,23 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   }
  }
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false,bool hideBar=false})async{
-  _retryTimer?.cancel();_stallTimer?.cancel();_retryCount=0;
-  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;
+  _retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_retryCount=0;
+  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
   if(mounted)setState((){});
   await _loadAndPlay(first:true,silentFail:silentFail);
+  if(isRadio&&mounted){
+   // One-time battery guide: foreground notification can be visible while
+   // Samsung still kills the stream in the background.
+   final prefs=await SharedPreferences.getInstance();
+   if(!(prefs.getBool('battery_guide_shown')??false)){
+    await prefs.setBool('battery_guide_shown',true);
+    if(mounted)await showBackgroundRadioGuide(context);
+   }
+  }
  }
  Future<void> _loadAndPlay({bool first=false,bool silentFail=false})async{
+  if(_loading)return;
+  _loading=true;final gen=++_loadGen;
   try{
    await audioReady;
    await player.stop();
@@ -365,42 +414,59 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     var online=true;
     try{online=(await InternetAddress.lookup('stream.radiojar.com').timeout(const Duration(seconds:4))).isNotEmpty;}catch(_){online=false;}
     if(!online){
-     _wantPlay=false;
+     _wantPlay=false;if(mounted)setState(()=>_radioError=true);
      _messengerKey.currentState?.showSnackBar(const SnackBar(content:Text('البث المباشر يحتاج إلى اتصال بالإنترنت')));
      return;
     }
    }
+   // No custom Icy-MetaData header: ExoPlayer requests ICY metadata itself;
+   // stream tests showed identical continuity with and without our headers.
    await player.setAudioSource(AudioSource.uri(local!=null?Uri.file(local):Uri.parse(_curUrl),
-    headers:local!=null?null:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3','Icy-MetaData':'1'},
-    tag:MediaItem(id:_curUrl,title:title,album:subtitle,artist:'زاد الآخرة',displayTitle:title,displaySubtitle:subtitle)));
+    headers:local!=null?null:const {'User-Agent':'Mozilla/5.0 ZadAlAkhera/2.3'},
+    tag:MediaItem(id:_curUrl,title:title,album:radio?'بث مباشر — زاد الآخرة':subtitle,artist:'زاد الآخرة',genre:radio?'إذاعة القرآن الكريم':null,displayTitle:title,displaySubtitle:radio?'بث مباشر • إذاعة القرآن الكريم':subtitle,displayDescription:radio?'استمع للبث المباشر من تطبيق زاد الآخرة':subtitle)));
    await player.play();
   }catch(e,st){
    debugPrint('Audio playback failed for $_curUrl: $e\n$st');
-   if(radio&&_wantPlay){_scheduleReconnect();}
+   if(radio&&_wantPlay){_loading=false;if(first&&mounted)setState(()=>_radioError=true);_scheduleReconnect();}
    else if(first&&!silentFail)_messengerKey.currentState?.showSnackBar(SnackBar(content:Text(radio?'البث المباشر يحتاج إلى اتصال بالإنترنت':'تعذر تشغيل الصوت، تحقق من الاتصال أو حمّل المقطع أوفلاين')));
+  }finally{
+   if(gen==_loadGen)_loading=false;
   }
  }
  Future<void> _togglePlayPause()async{
-  if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();await player.pause();}
+  if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();await player.pause();}
   else{_wantPlay=true;await player.play();}
  }
  // Close button: stop playback (and radio reconnect) and hide the bar
  // completely; playing anything new shows it again via play().
  Future<void> _closePlayer()async{
-  _wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();
+  _wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();
   if(mounted)setState(()=>_hidePlayerBar=true);
   await player.stop();
  }
+ Future<void> _openLive()async{setState(()=>_liveOpen=true);}
+ Future<void> _liveToggle()async{
+  if(radio&&_curUrl.isNotEmpty&&(player.playing||player.processingState==ProcessingState.buffering||player.processingState==ProcessingState.ready)){
+   await _togglePlayPause();
+  }else{
+   await playCairoRadio();
+  }
+ }
  void _scheduleReconnect(){
-  if(!radio||!_wantPlay||_curUrl.isEmpty)return;
+  if(!radio||!_wantPlay||_curUrl.isEmpty||_loading)return;
   if(_retryTimer?.isActive??false)return;
+  // Never interrupt a stream that is actually playing.
+  if(player.playing&&player.processingState==ProcessingState.ready)return;
   _retryCount++;
-  final delay=Duration(seconds:math.min(30,1<<math.min(_retryCount,5)));
+  const delays=[3,6,12,24,45,60];
+  final delay=Duration(seconds:delays[math.min(_retryCount-1,delays.length-1)]);
   debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
-  _retryTimer=Timer(delay,(){if(_wantPlay&&radio)_loadAndPlay();});
+  _retryTimer=Timer(delay,(){
+   if(_wantPlay&&radio&&!_loading&&!(player.playing&&player.processingState==ProcessingState.ready))_loadAndPlay();
+  });
  }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:playCairoRadio,openLibrarySection:(i){setState(()=>tab=2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),MushafScreen(key:_mushafKey,onHome:()=>setState(()=>tab=0)),AudioScreen(key:_audioKey,onPlay:play),PrayerScreen(onPlay:play),const AzkarScreen()];
+  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:_openLive,openLibrarySection:(i){setState(()=>tab=2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),MushafScreen(key:_mushafKey,onHome:()=>setState(()=>tab=0)),AudioScreen(key:_audioKey,onPlay:play,onOpenLive:_openLive),PrayerScreen(onPlay:play),const AzkarScreen()];
   return MaterialApp(
    scaffoldMessengerKey:_messengerKey,
    debugShowCheckedModeBanner:false,
@@ -418,6 +484,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     canPop:false,
     onPopInvokedWithResult:(didPop,result){
      if(didPop)return;
+     if(_liveOpen){setState(()=>_liveOpen=false);return;} // back leaves live screen, broadcast keeps playing
      // Phone back button: step back inside sections first, then home;
      // only exit from the home tab itself.
      if(tab==2&&(_audioKey.currentState?.handleBack()??false))return;
@@ -426,11 +493,13 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      SystemNavigator.pop();
     },
     child:Scaffold(
-    body:SafeArea(child:Column(children:[
+    body:SafeArea(child:_liveOpen
+     ?LiveRadioScreen(player:player,isCurrentRadio:radio&&_curUrl.isNotEmpty,hasError:_radioError,onBack:()=>setState(()=>_liveOpen=false),onToggle:_liveToggle,onRetry:playCairoRadio,onClosePlayer:_closePlayer)
+     :Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
      if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
-    bottomNavigationBar:tab==1?null:NavigationBar(
+    bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
      height:66,
      backgroundColor:const Color(0xFF052A1F),
      indicatorColor:gold.withValues(alpha:.18),
@@ -728,6 +797,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     value:startupVerse,activeThumbColor:gold,
     onChanged:(v)async{startupVerse=v;setSheetState((){});await prefs.setBool('startup_verse_enabled',v);},
    )),
+   ListTile(leading:const Icon(Icons.battery_saver_rounded,color:gold),title:const Text('تشغيل البث في الخلفية',style:TextStyle(color:pale)),subtitle:const Text('منع فصل البث عند تصغير التطبيق أو قفل الشاشة',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);showBackgroundRadioGuide(context);}),
    ListTile(leading:const Icon(Icons.info_outline_rounded,color:gold),title:const Text('حول التطبيق',style:TextStyle(color:pale)),subtitle:const Text('الإصدار والصدقة الجارية',style:TextStyle(color:Colors.white54,fontSize:11)),onTap:(){Navigator.pop(ctx);_showAbout();}),
   ])));
  }
@@ -1162,7 +1232,8 @@ class _MushafScreenState extends State<MushafScreen>{
 
 class AudioScreen extends StatefulWidget{
  final Future<void> Function(String,String,{String album,bool isRadio}) onPlay;
- const AudioScreen({super.key,required this.onPlay});
+ final VoidCallback? onOpenLive;
+ const AudioScreen({super.key,required this.onPlay,this.onOpenLive});
  @override State<AudioScreen> createState()=>_AudioScreenState();
 }
 class _AudioScreenState extends State<AudioScreen>{
@@ -1409,9 +1480,9 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget radioTab()=>FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return retry('تعذر تحميل الإذاعات',()=>setState(()=>radios=load(api+'/radios?language=ar','radios')));
-  final list=s.data!.map((x)=>Map<String,dynamic>.from(x as Map)).toList();final cairo=list.where((x)=>(x['name']??'').toString().contains('القاهرة')).toList();
+  final list=s.data!.map((x)=>Map<String,dynamic>.from(x as Map)).toList();
   return ListView(padding:const EdgeInsets.all(14),children:[
-   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.radio,color:gold,size:38),const SizedBox(height:8),const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('بث مباشر من المصدر',style:TextStyle(color:Colors.white60,fontSize:11)),const SizedBox(height:12),FilledButton.icon(onPressed:cairo.isNotEmpty?()=>playRadio(cairo.first):()=>widget.onPlay('https://stream.radiojar.com/8s5u5tpdtwzuv','إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true),icon:const Icon(Icons.play_arrow),label:const Text('استمع الآن'))])),
+   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.radio,color:gold,size:38),const SizedBox(height:8),const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('بث مباشر من المصدر',style:TextStyle(color:Colors.white60,fontSize:11)),const SizedBox(height:12),FilledButton.icon(onPressed:()=>widget.onOpenLive?.call(),icon:const Icon(Icons.play_arrow),label:const Text('استمع الآن'))])),
    section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
   ]);
  });
@@ -1926,6 +1997,247 @@ class _AzkarScreenState extends State<AzkarScreen>{
  ]);
 }
 
+// Full-screen live radio, matching the design Said approved on 2026-12-17
+// (emerald/gold, mosque skyline, ornate card, LIVE badge, glowing play
+// button, Al-Isra 9, bottom player bar). Agreed exceptions: no invented
+// listener/bitrate numbers and no fake phone status bar.
+class _MosqueSkylinePainter extends CustomPainter{
+ @override void paint(Canvas canvas,Size size){
+  final w=size.width,h=size.height;
+  final fill=Paint()..shader=LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[gold.withValues(alpha:.55),gold.withValues(alpha:.08)]).createShader(Rect.fromLTWH(0,0,w,h));
+  final line=Paint()..color=gold.withValues(alpha:.75)..style=PaintingStyle.stroke..strokeWidth=1.4;
+  void dome(double cx,double baseY,double r,double neckH){
+   final path=Path()
+    ..moveTo(cx-r,baseY)
+    ..lineTo(cx-r,baseY-neckH)
+    ..quadraticBezierTo(cx-r,baseY-neckH-r*.9,cx,baseY-neckH-r*1.35)
+    ..quadraticBezierTo(cx+r,baseY-neckH-r*.9,cx+r,baseY-neckH)
+    ..lineTo(cx+r,baseY)
+    ..close();
+   canvas.drawPath(path,fill);canvas.drawPath(path,line);
+   canvas.drawLine(Offset(cx,baseY-neckH-r*1.35),Offset(cx,baseY-neckH-r*1.35-10),line);
+   canvas.drawCircle(Offset(cx,baseY-neckH-r*1.35-13),3,line);
+  }
+  void minaret(double cx,double baseY,double height){
+   final shaft=Rect.fromLTWH(cx-5,baseY-height,10,height);
+   canvas.drawRect(shaft,fill);canvas.drawRect(shaft,line);
+   canvas.drawRect(Rect.fromLTWH(cx-10,baseY-height*.62,20,5),fill);
+   final cap=Path()..moveTo(cx-9,baseY-height)..lineTo(cx,baseY-height-34)..lineTo(cx+9,baseY-height)..close();
+   canvas.drawPath(cap,fill);canvas.drawPath(cap,line);
+   canvas.drawLine(Offset(cx,baseY-height-34),Offset(cx,baseY-height-46),line);
+   canvas.drawCircle(Offset(cx,baseY-height-49),3.2,line);
+  }
+  final base=h-2;
+  // side domes and twin minarets framing the central logo, like the design
+  dome(w*.10,base,w*.075,14);dome(w*.90,base,w*.075,14);
+  dome(w*.21,base,w*.115,24);dome(w*.79,base,w*.115,24);
+  dome(w*.38,base,w*.07,12);dome(w*.62,base,w*.07,12);
+  minaret(w*.115,base,h*.80);minaret(w*.885,base,h*.80);
+  canvas.drawLine(Offset(0,base),Offset(w,base),line);
+  // scattered stars
+  final star=Paint()..color=pale.withValues(alpha:.8);
+  for(int i=0;i<36;i++){
+   final x=(i*97%100)/100*w;final y=(i*57%70)/100*h;
+   canvas.drawCircle(Offset(x,y),i%5==0?1.8:1.0,star);
+  }
+ }
+ @override bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
+}
+
+Widget _ornamentDivider()=>Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+ Container(width:52,height:1,color:gold.withValues(alpha:.6)),
+ const SizedBox(width:8),
+ Transform.rotate(angle:math.pi/4,child:Container(width:7,height:7,decoration:BoxDecoration(border:Border.all(color:gold),color:ink2))),
+ const SizedBox(width:8),
+ Container(width:52,height:1,color:gold.withValues(alpha:.6)),
+]);
+
+class LiveRadioScreen extends StatefulWidget{
+ final AudioPlayer player;final bool isCurrentRadio;final bool hasError;
+ final VoidCallback onBack;final Future<void> Function() onToggle;
+ final Future<void> Function() onRetry;final VoidCallback onClosePlayer;
+ const LiveRadioScreen({super.key,required this.player,required this.isCurrentRadio,required this.hasError,required this.onBack,required this.onToggle,required this.onRetry,required this.onClosePlayer});
+ @override State<LiveRadioScreen> createState()=>_LiveRadioScreenState();
+}
+class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProviderStateMixin{
+ late final AnimationController _eq;
+ @override void initState(){super.initState();_eq=AnimationController(vsync:this,duration:const Duration(milliseconds:1100))..repeat(reverse:true);}
+ @override void dispose(){_eq.dispose();super.dispose();}
+
+ Widget _waveform(bool playing,bool buffering)=>AnimatedBuilder(animation:_eq,builder:(c,_)=>SizedBox(height:54,child:Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.center,children:[
+  for(int i=0;i<37;i++)...[
+   Container(width:3.2,height:(playing||buffering)?8+44*(0.18+0.82*((math.sin(_eq.value*math.pi*2+i*0.62)+1)/2))*(1-(i-18).abs()/27):7,decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[gold.withValues(alpha:.4),pale]),borderRadius:BorderRadius.circular(3),boxShadow:playing?[BoxShadow(color:gold.withValues(alpha:.35),blurRadius:6)]:null)),
+   const SizedBox(width:3.0),
+  ],
+ ])));
+
+ Widget _infoItem(IconData icon,String label,{VoidCallback? onTap})=>Expanded(child:InkWell(
+  onTap:onTap,borderRadius:BorderRadius.circular(16),
+  child:Column(children:[
+   Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.75)),color:gold.withValues(alpha:.07)),child:Icon(icon,color:gold,size:22)),
+   const SizedBox(height:6),
+   Text(label,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:11.5,fontWeight:FontWeight.w600,height:1.3)),
+  ]),
+ ));
+
+ @override Widget build(BuildContext context)=>StreamBuilder<PlayerState>(
+  stream:widget.player.playerStateStream,
+  builder:(c,snap){
+   final state=snap.data;
+   final playing=widget.isCurrentRadio&&(state?.playing??false);
+   final buffering=widget.isCurrentRadio&&(state?.processingState==ProcessingState.buffering||state?.processingState==ProcessingState.loading);
+   final showError=widget.hasError&&!playing&&!buffering;
+   return Container(
+    decoration:const BoxDecoration(gradient:RadialGradient(center:Alignment(0,-.55),radius:1.25,colors:[Color(0xFF0B5C3D),Color(0xFF063F27),Color(0xFF032116)])),
+    child:LayoutBuilder(builder:(c,constraints)=>SingleChildScrollView(
+     child:ConstrainedBox(
+      constraints:BoxConstraints(minHeight:constraints.maxHeight),
+      child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,12),child:Column(children:[
+       // Header: back (right in RTL), title, bell opens background guide
+       Row(children:[
+        Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:widget.onBack,tooltip:'رجوع',icon:const Icon(Icons.arrow_forward,color:gold,size:24))),
+        Expanded(child:Column(children:[
+         const Text('البث المباشر',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:30,fontWeight:FontWeight.bold,height:1.2,shadows:[Shadow(color:Color(0x66000000),blurRadius:8,offset:Offset(0,2))])),
+         const SizedBox(height:2),_ornamentDivider(),
+        ])),
+        Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4),color:ink2.withValues(alpha:.6)),child:IconButton(onPressed:()=>showBackgroundRadioGuide(context),tooltip:'تشغيل البث في الخلفية',icon:const Icon(Icons.notifications_none_rounded,color:gold,size:24))),
+       ]),
+       // Skyline + logo
+       SizedBox(height:128,child:Stack(alignment:Alignment.bottomCenter,children:[
+        Positioned.fill(child:CustomPaint(painter:_MosqueSkylinePainter())),
+        Container(
+         margin:const EdgeInsets.only(bottom:2),
+         decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),border:Border.all(color:gold,width:1.8),boxShadow:[BoxShadow(color:gold.withValues(alpha:.4),blurRadius:24,spreadRadius:-2),const BoxShadow(color:Color(0x66000000),blurRadius:14,offset:Offset(0,6))]),
+         child:ClipRRect(borderRadius:BorderRadius.circular(24),child:zadLogo(92)),
+        ),
+       ])),
+       const SizedBox(height:12),
+       // Main ornate card
+       Container(
+        width:double.infinity,
+        padding:const EdgeInsets.fromLTRB(16,16,16,13),
+        decoration:BoxDecoration(
+         gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF085033),Color(0xFF04301F)]),
+         borderRadius:BorderRadius.circular(30),
+         border:Border.all(color:gold,width:1.8),
+         boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.45),blurRadius:20,offset:const Offset(0,8)),BoxShadow(color:gold.withValues(alpha:.14),blurRadius:26,spreadRadius:-8)],
+        ),
+        child:Container(
+         padding:const EdgeInsets.fromLTRB(10,13,10,10),
+         decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),border:Border.all(color:gold.withValues(alpha:.45))),
+         child:Column(children:[
+          // LIVE badge
+          Container(
+           padding:const EdgeInsets.symmetric(horizontal:18,vertical:6),
+           decoration:BoxDecoration(
+            gradient:LinearGradient(colors:(playing||buffering)?const [Color(0xFFD81F36),Color(0xFF9E0E22)]:[ink3,ink2]),
+            borderRadius:BorderRadius.circular(22),
+            border:Border.all(color:(playing||buffering)?Colors.redAccent:gold.withValues(alpha:.6)),
+            boxShadow:(playing||buffering)?[BoxShadow(color:Colors.red.withValues(alpha:.45),blurRadius:14)]:null,
+           ),
+           child:Row(mainAxisSize:MainAxisSize.min,children:[
+            AnimatedBuilder(animation:_eq,builder:(c,_)=>Container(width:9,height:9,decoration:BoxDecoration(shape:BoxShape.circle,color:Colors.white.withValues(alpha:playing?0.55+0.45*_eq.value:0.85)))),
+            const SizedBox(width:8),
+            Text(playing?'مباشر LIVE':(buffering?'جارٍ الاتصال':'بث مباشر'),style:const TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,letterSpacing:.4)),
+           ]),
+          ),
+          const SizedBox(height:16),
+          const Text('إذاعة القرآن الكريم\nمن القاهرة',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:33,fontWeight:FontWeight.bold,height:1.4,shadows:[Shadow(color:Color(0x80000000),blurRadius:10,offset:Offset(0,3))])),
+          const SizedBox(height:10),_ornamentDivider(),const SizedBox(height:10),
+          const Text('استماع مباشر من داخل التطبيق',style:TextStyle(color:pale,fontSize:15,fontWeight:FontWeight.w600)),
+          const SizedBox(height:14),
+          _waveform(playing,buffering),
+          const SizedBox(height:12),
+          // Big glowing play/pause
+          GestureDetector(
+           onTap:buffering?null:widget.onToggle,
+           child:Container(
+            width:98,height:98,
+            decoration:BoxDecoration(
+             shape:BoxShape.circle,
+             gradient:const RadialGradient(colors:[Color(0xFF0E6B47),Color(0xFF04301F)]),
+             border:Border.all(color:gold,width:3),
+             boxShadow:[BoxShadow(color:gold.withValues(alpha:.55),blurRadius:30,spreadRadius:2),const BoxShadow(color:Color(0x66000000),blurRadius:16,offset:Offset(0,6))],
+            ),
+            child:Container(
+             margin:const EdgeInsets.all(7),
+             decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:pale.withValues(alpha:.65),width:1.2)),
+             child:buffering
+              ?const Padding(padding:EdgeInsets.all(30),child:CircularProgressIndicator(color:pale,strokeWidth:3.5))
+              :Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:pale,size:50),
+            ),
+           ),
+          ),
+          const SizedBox(height:12),
+          Text(buffering?'جارٍ الاتصال بالبث…':(playing?'إيقاف البث':'تشغيل البث'),style:const TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),
+          const SizedBox(height:6),_ornamentDivider(),
+          if(showError)...[
+           const SizedBox(height:14),
+           Container(
+            padding:const EdgeInsets.all(12),
+            decoration:BoxDecoration(color:Colors.red.withValues(alpha:.1),borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.redAccent.withValues(alpha:.55))),
+            child:Column(children:[
+             const Text('تعذر الاتصال بالبث المباشر. تأكد من اتصال الإنترنت وحاول مرة أخرى.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,height:1.6)),
+             const SizedBox(height:8),
+             FilledButton.icon(onPressed:widget.onRetry,icon:const Icon(Icons.refresh_rounded),label:const Text('إعادة المحاولة')),
+            ]),
+           ),
+          ],
+          const SizedBox(height:16),
+          Row(children:[
+           _infoItem(Icons.radio_rounded,'بث مباشر\nمن المصدر'),
+           Container(width:1,height:52,color:gold.withValues(alpha:.35)),
+           _infoItem(Icons.headphones_rounded,'يعمل في\nالخلفية',onTap:()=>showBackgroundRadioGuide(context)),
+           Container(width:1,height:52,color:gold.withValues(alpha:.35)),
+           _infoItem(Icons.favorite_rounded,'صدقة جارية\nلكل من نشرها'),
+          ]),
+         ]),
+        ),
+       ),
+       const SizedBox(height:14),
+       const Text('«إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ»',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.w600,height:1.7)),
+       const Text('سورة الإسراء - 9',style:TextStyle(color:gold,fontSize:12)),
+       const SizedBox(height:12),
+       // Bottom player bar (same spirit as design; no fake progress)
+       Container(
+        padding:const EdgeInsets.fromLTRB(12,9,12,9),
+        decoration:BoxDecoration(
+         gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0A4A33),Color(0xFF04231A)]),
+         borderRadius:BorderRadius.circular(24),
+         border:Border.all(color:gold.withValues(alpha:.8),width:1.3),
+         boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.4),blurRadius:16,offset:const Offset(0,5))],
+        ),
+        child:Row(children:[
+         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),child:ClipOval(child:zadLogo(46))),
+         const SizedBox(width:10),
+         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('إذاعة القرآن الكريم',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:pale,fontSize:14.5,fontWeight:FontWeight.bold)),
+          const SizedBox(height:2),
+          Row(children:[
+           Container(width:7,height:7,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.redAccent:Colors.white38)),
+           const SizedBox(width:5),
+           Text(playing?'من القاهرة - بث مباشر':(buffering?'جارٍ الاتصال…':'من القاهرة - جاهز للتشغيل'),style:const TextStyle(color:Colors.white60,fontSize:11)),
+          ]),
+         ])),
+         Container(
+          width:54,height:54,
+          decoration:BoxDecoration(shape:BoxShape.circle,gradient:const RadialGradient(colors:[Color(0xFF0E6B47),Color(0xFF04301F)]),border:Border.all(color:gold,width:2),boxShadow:[BoxShadow(color:gold.withValues(alpha:.45),blurRadius:14)]),
+          child:buffering
+           ?const Padding(padding:EdgeInsets.all(15),child:CircularProgressIndicator(color:pale,strokeWidth:3))
+           :IconButton(onPressed:widget.onToggle,tooltip:playing?'إيقاف':'تشغيل',icon:Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:pale,size:28)),
+         ),
+         const SizedBox(width:8),
+         Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:.7))),child:IconButton(onPressed:widget.onClosePlayer,tooltip:'إغلاق المشغّل',padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:40,minHeight:40),icon:const Icon(Icons.close,color:pale,size:20))),
+        ]),
+       ),
+      ])),
+     ),
+    )),
+   );
+  },
+ );
+}
+
 class MiniPlayer extends StatefulWidget{
  final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;final Future<void> Function() onToggle;
  const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose,required this.onToggle});
@@ -1956,48 +2268,61 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
   builder:(c,s){
    if(widget.player.audioSource==null)return const SizedBox.shrink();
    final playing=s.data?.playing??false;
+   final buffering=s.data?.processingState==ProcessingState.buffering||s.data?.processingState==ProcessingState.loading;
    if(playing&&!_eq.isAnimating)_eq.repeat(reverse:true);
    if(!playing&&_eq.isAnimating)_eq.stop();
    return Container(
     margin:const EdgeInsets.fromLTRB(10,6,10,8),
-    padding:const EdgeInsets.fromLTRB(12,10,12,8),
+    padding:const EdgeInsets.fromLTRB(14,12,14,10),
     decoration:BoxDecoration(
-     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0A4A33),Color(0xFF04231A)]),
-     borderRadius:BorderRadius.circular(24),
-     border:Border.all(color:gold.withValues(alpha:.65)),
-     boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.35),blurRadius:14,offset:const Offset(0,4))],
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0C5A3B),Color(0xFF063F27),Color(0xFF04231A)]),
+     borderRadius:BorderRadius.circular(28),
+     border:Border.all(color:gold.withValues(alpha:.8),width:1.4),
+     boxShadow:[BoxShadow(color:Colors.black.withValues(alpha:.45),blurRadius:18,offset:const Offset(0,6)),BoxShadow(color:gold.withValues(alpha:.12),blurRadius:22,spreadRadius:-6)],
     ),
     child:Column(mainAxisSize:MainAxisSize.min,children:[
-     Row(children:[
-      zadLogo(46),
-      const SizedBox(width:10),
+     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.6),boxShadow:[BoxShadow(color:gold.withValues(alpha:.35),blurRadius:10)]),child:ClipOval(child:zadLogo(52))),
+      const SizedBox(width:12),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Row(children:[
-        Flexible(child:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:15,fontWeight:FontWeight.bold))),
-        if(widget.isRadio)...[
-         const SizedBox(width:8),
-         Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),decoration:BoxDecoration(color:Colors.red.withValues(alpha:.18),borderRadius:BorderRadius.circular(10),border:Border.all(color:Colors.redAccent.withValues(alpha:.7))),child:const Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.circle,color:Colors.redAccent,size:7),SizedBox(width:4),Text('مباشر LIVE',style:TextStyle(color:Colors.redAccent,fontSize:9,fontWeight:FontWeight.bold))])),
-        ],
-       ]),
        const SizedBox(height:2),
-       Text(widget.isRadio?'إذاعة القرآن الكريم • بث مباشر':widget.subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white60,fontSize:11)),
+       Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold,height:1.25)),
+       const SizedBox(height:4),
+       Row(children:[
+        if(widget.isRadio)...[
+         AnimatedBuilder(animation:_eq,builder:(c,_)=>Container(width:8,height:8,decoration:BoxDecoration(shape:BoxShape.circle,color:Colors.redAccent.withValues(alpha:playing?0.55+0.45*_eq.value:0.45),boxShadow:[BoxShadow(color:Colors.redAccent.withValues(alpha:.6),blurRadius:6)]))),
+         const SizedBox(width:5),
+         const Text('مباشر الآن',style:TextStyle(color:Colors.redAccent,fontSize:11,fontWeight:FontWeight.bold)),
+         const SizedBox(width:8),
+        ],
+        Flexible(child:Text(buffering?'جارٍ الاتصال بالبث…':(widget.isRadio?'إذاعة القرآن الكريم من القاهرة':widget.subtitle),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:buffering?gold:Colors.white60,fontSize:11,fontWeight:buffering?FontWeight.w600:FontWeight.normal))),
+       ]),
       ])),
-      _seekButton(-15,Icons.replay, !widget.isRadio),
       Container(
-       width:54,height:54,
-       decoration:const BoxDecoration(shape:BoxShape.circle,gradient:LinearGradient(colors:[Color(0xFFF0DDAA),gold])),
-       child:IconButton(onPressed:widget.onToggle,icon:Icon(playing?Icons.pause:Icons.play_arrow,color:ink,size:30)),
+       decoration:BoxDecoration(shape:BoxShape.circle,color:Colors.white.withValues(alpha:.07),border:Border.all(color:gold.withValues(alpha:.35))),
+       child:IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:34,minHeight:34),icon:const Icon(Icons.close,color:pale,size:18)),
       ),
-      _seekButton(15,Icons.forward, !widget.isRadio),
-      IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',icon:const Icon(Icons.close,color:Colors.white54,size:19)),
      ]),
-     const SizedBox(height:6),
-     AnimatedBuilder(animation:_eq,builder:(c,_)=>SizedBox(height:26,child:Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.center,children:[
-      for(int i=0;i<36;i++)...[
-       Container(width:2.6,height:playing?5+20*(0.25+0.75*((math.sin(_eq.value*math.pi*2+i*0.7)+1)/2))*(1-(i-18).abs()/24):4,decoration:BoxDecoration(color:gold.withValues(alpha:.9),borderRadius:BorderRadius.circular(2))),
-       const SizedBox(width:2.4),
+     const SizedBox(height:8),
+     AnimatedBuilder(animation:_eq,builder:(c,_)=>SizedBox(height:28,child:Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.center,children:[
+      for(int i=0;i<40;i++)...[
+       Container(width:2.8,height:playing?5+22*(0.25+0.75*((math.sin(_eq.value*math.pi*2+i*0.7)+1)/2))*(1-(i-20).abs()/27):4,decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[gold.withValues(alpha:.45),pale]),borderRadius:BorderRadius.circular(2))),
+       const SizedBox(width:2.6),
       ],
      ]))),
+     const SizedBox(height:4),
+     Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      if(!widget.isRadio)_seekButton(-15,Icons.replay,true),
+      Container(
+       width:62,height:62,
+       decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFFF6E7BE),gold]),border:Border.all(color:pale,width:1.4),boxShadow:[BoxShadow(color:gold.withValues(alpha:.45),blurRadius:16,offset:const Offset(0,4))]),
+       child:buffering
+        ?const Padding(padding:EdgeInsets.all(17),child:CircularProgressIndicator(color:ink,strokeWidth:3))
+        :IconButton(onPressed:widget.onToggle,tooltip:playing?'إيقاف مؤقت':'تشغيل',icon:Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:ink,size:34)),
+      ),
+      if(!widget.isRadio)_seekButton(15,Icons.forward,true),
+     ]),
+     if(!widget.isRadio)
      StreamBuilder<Duration>(stream:widget.player.positionStream,builder:(c,posSnap){
       final pos=posSnap.data??Duration.zero;
       final dur=widget.player.duration;
