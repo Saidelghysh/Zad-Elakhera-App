@@ -690,6 +690,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     await PrayerAlerts.init();
     final android=PrayerAlerts.plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
+    // After an update, replace previously scheduled (possibly silent-channel)
+    // adhan notifications with the current channel/sound without requiring
+    // the user to reopen prayer settings and save again.
+    try{
+     if(await PrayerAlerts.isEnabled()){
+      final times=await prayerTimes;
+      if(times!=null)await PrayerAlerts.schedule(times);
+     }
+    }catch(e){debugPrint('Adhan reschedule after update failed: $e');}
     final launch=await PrayerAlerts.plugin.getNotificationAppLaunchDetails();
     if(launch?.didNotificationLaunchApp==true&&launch?.notificationResponse?.payload=='zad_update'){
      if(mounted)_checkForUpdate();
@@ -1931,38 +1940,72 @@ class PrayerAlerts{
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
  }
- static Future<AndroidNotificationSound?> _resolveSound(Map<String,String> chosen)async{
+ static Future<AndroidNotificationSound> _resolveSound(Map<String,String> chosen)async{
   final raw=chosen['sound'];
   if(raw!=null)return RawResourceAndroidNotificationSound(raw);
   final url=chosen['url'];
-  if(url==null)return null;
-  // New muezzins are downloaded once into app storage and referenced by
-  // file URI, so no workflow/raw-resource change is needed for the trial.
-  final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان');
-  if(path==null)return null;
-  return _externalSound(path);
+  if(url!=null){
+   try{
+    final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان');
+    if(path!=null&&await File(path).exists()&&await File(path).length()>10000){
+     final external=await _externalSound(path);
+     if(external!=null)return external;
+    }
+   }catch(e){debugPrint('Muezzin notification sound resolve failed: $e');}
+  }
+  // Never schedule a silent adhan: if a downloaded muezzin file cannot be
+  // resolved/read by the notification service, fall back to a bundled raw
+  // adhan that Android can always play from the APK.
+  return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
+ }
+ static String _adhanChannelId(String selected)=>'adhan_${selected}_v7_alarm';
+ static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound)async{
+  final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  if(android==null)return;
+  // Android notification channel sound/importance are immutable after first
+  // creation. Earlier adhan channels could be created silent (sound not yet
+  // resolved / user-lowered importance), so delete them and create a fresh
+  // alarm-usage channel with the resolved sound before scheduling.
+  for(final oldId in ['adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+   try{await android.deleteNotificationChannel(oldId);}catch(_){}
+  }
+  await android.createNotificationChannel(AndroidNotificationChannel(
+   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
+   description:'تنبيه الأذان بصوت المؤذن المختار',
+   importance:Importance.max,playSound:true,sound:sound,
+   enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+  ));
  }
 
  static Future<UriAndroidNotificationSound?> _externalSound(String sourcePath)async{
-  // Notification sounds referenced from private app storage can be silent
-  // on Samsung/Android because the system cannot read the file. Copy to
-  // app-specific external storage, which the notification service can read.
+  // File-URI sounds in app-specific storage are silent on Samsung: the
+  // notification service cannot read them under scoped storage. Publish a
+  // copy to shared audio storage (MediaStore) and use its content:// URI,
+  // which the system can read. Cache the URI so scheduling does not create
+  // duplicate media entries.
   try{
+   final source=File(sourcePath);
+   if(!await source.exists()||await source.length()<=10000)return null;
+   final name=sourcePath.split('/').last;
+   final prefs=await SharedPreferences.getInstance();
+   final cacheKey='notif_sound_uri_${name}_${await source.length()}';
+   final cached=prefs.getString(cacheKey);
+   if(cached!=null&&cached.startsWith('content://'))return UriAndroidNotificationSound(cached);
    final ext=await getExternalStorageDirectory();
-   if(ext==null)return UriAndroidNotificationSound(Uri.file(sourcePath).toString());
-   final dir=Directory(ext.path+'/notification_sounds');
+   final base=ext??await getApplicationSupportDirectory();
+   final dir=Directory(base.path+'/notification_sounds');
    if(!await dir.exists())await dir.create(recursive:true);
-   final target=File(dir.path+'/'+sourcePath.split('/').last);
-   if(!await target.exists()||await target.length()==0){
-    await File(sourcePath).copy(target.path);
-   }
-   return UriAndroidNotificationSound(Uri.file(target.path).toString());
-  }catch(_){
-   return UriAndroidNotificationSound(Uri.file(sourcePath).toString());
-  }
+   final copy=File(dir.path+'/'+name);
+   if(await copy.exists())await copy.delete();
+   await source.copy(copy.path);
+   final uri=await FileDownloader().uri.moveFileToSharedStorage(
+    Uri.file(copy.path),SharedStorage.audio,directory:'ZadAlAkhira',mimeType:'audio/mpeg');
+   if(uri==null)return null;
+   await prefs.setString(cacheKey,uri.toString());
+   return UriAndroidNotificationSound(uri.toString());
+  }catch(e){debugPrint('Shared notification sound failed: $e');return null;}
  }
  static Future<AndroidNotificationSound?> _prePrayerSound()async{
-  // Bundled, content-verified spoken phrase; no network dependency.
   try{
    final ext=await getExternalStorageDirectory();
    final base=ext??await getApplicationSupportDirectory();
@@ -1973,7 +2016,7 @@ class PrayerAlerts{
    if(!await file.exists()||await file.length()!=bytes.length){
     await file.writeAsBytes(bytes,flush:true);
    }
-   return UriAndroidNotificationSound(Uri.file(file.path).toString());
+   return await _externalSound(file.path);
   }catch(_){return null;}
  }
  static Future<void> testAdhan(String selected)async{
@@ -1983,11 +2026,12 @@ class PrayerAlerts{
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
   final sound=await _resolveSound(chosen);
+  await _createAdhanChannel(selected,chosen,sound);
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
+   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
    channelDescription:'اختبار صوت الأذان المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:sound,
+   sound:sound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
    enableVibration:true,
   ));
   await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
@@ -2019,19 +2063,32 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   final adhanSound=await _resolveSound(chosen);
+  await _createAdhanChannel(selected,chosen,adhanSound);
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'adhan_${selected}_v5','الأذان — ${chosen['name']}',
+   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:adhanSound,
+   sound:adhanSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
    enableVibration:true,
   ));
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
   // downloaded once into app storage like the new muezzins; the prayer
   // name is in the notification title/body.
   final preSound=preMinutes>0?await _prePrayerSound():null;
+  if(preMinutes>0){
+   final androidPlugin=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+   for(final oldId in ['prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
+    try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
+   }
+   await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
+    'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
+    description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
+    importance:Importance.max,playSound:true,sound:preSound,
+    enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+   ));
+  }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v4','تذكير صوتي قبل الصلاة',
+   'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:preSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
