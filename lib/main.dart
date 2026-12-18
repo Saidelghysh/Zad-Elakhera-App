@@ -1184,27 +1184,34 @@ class _MushafScreenState extends State<MushafScreen>{
    if(q>=1&&q<=604)printedPageFile(q).catchError((_)=>File(''));
   }
  }
- // Crop the scan's white margins (binding side alternates by parity) so
- // the printed ornate border fills the screen width like the approved
- // design, without cropping any verse text or margin markers.
+ // Full-bleed (Said, 2026-12-18: «عايزها ملئ الشاشه»): scale the printed
+ // page to cover the whole screen height and width, centred on the
+ // printed content (binding side alternates by parity). The page is
+ // wider than the phone, so covering the height crops only the outer
+ // ornament/border at the sides; the verse text block stays fully
+ // inside and is never stretched. Opening pages 1-2 have wider
+ // ornament, so they use their own content centres.
  Widget printedPageImage(File file,int p){
-  // crop rect in source pixels (1382x1976)
-  final List<double> crop=p==1?[18,0,1252,1976]:p==2?[128,0,1362,1976]:p.isOdd?[52,78,1312,1882]:[222,78,1338,1882];
+  // content centre + vertical span in source pixels (1382x1976)
+  final double cx=p==1?635:p==2?700:p.isOdd?607:776;
+  final double cy=p<=2?988:980;
+  final double cropW=p<=2?1234:1260;
+  final double cropH=p<=2?1976:1804;
   return LayoutBuilder(builder:(ctx,constraints){
-   final w=constraints.maxWidth;
-   final cropW=crop[2]-crop[0],cropH=crop[3]-crop[1];
-   final scale=w/cropW;
+   final w=constraints.maxWidth,h=constraints.maxHeight;
+   final scaleW=w/cropW,scaleH=h/cropH;
+   final scale=scaleW>scaleH?scaleW:scaleH;
    final imgW=1382*scale,imgH=1976*scale;
-   final viewH=cropH*scale;
-   double align(double offset,double child,double view)=>child<=view?0:(2*offset/(child-view)-1).clamp(-1.0,1.0).toDouble();
-   return Center(child:SizedBox(
-    width:w,height:viewH,
+   final left=w/2-cx*scale,top=h/2-cy*scale;
+   double align(double pos,double child,double view)=>child<=view?0:(2*pos/(view-child)-1).clamp(-1.0,1.0).toDouble();
+   return SizedBox(
+    width:w,height:h,
     child:ClipRect(child:OverflowBox(
      maxWidth:imgW,maxHeight:imgH,
-     alignment:Alignment(align(crop[0]*scale,imgW,w),align(crop[1]*scale,imgH,viewH)),
+     alignment:Alignment(align(left,imgW,w),align(top,imgH,h)),
      child:Image.file(file,width:imgW,height:imgH,fit:BoxFit.fill,gaplessPlayback:true),
     )),
-   ));
+   );
   });
  }
  Widget printedPage(int p,BuildContext c){
