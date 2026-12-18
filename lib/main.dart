@@ -991,7 +991,7 @@ class _MushafScreenState extends State<MushafScreen>{
  int surahStart=1;
  int surahEnd=1;
  bool full=false;
- // Trial (2.3.25): organised index first + 3 reading modes.
+ // Trial (2.3.25): organised index first + 3 reading modes. Test build only.
  // mode 0 = classic Madani page (approved default), 1 = comfortable
  // large text, 2 = simplified extra-large text. Text modes render the
  // same bundled verified verse text (qcf_quran getVerse), never altered.
