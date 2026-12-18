@@ -558,7 +558,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      backgroundColor:const Color(0xFF052A1F),
      indicatorColor:gold.withValues(alpha:.18),
      selectedIndex:tab,
-     onDestinationSelected:(i){setState(()=>tab=i);if(i==1)_mushafKey.currentState?.showIndexFirst();},
+     onDestinationSelected:(i)=>setState(()=>tab=i),
      destinations:const[
       NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),
       NavigationDestination(icon:Icon(Icons.menu_book_outlined),selectedIcon:Icon(Icons.menu_book),label:'المصحف'),
@@ -961,7 +961,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   SliverToBoxAdapter(child:_countdownCard()),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
-   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'فهرس منظم و3 أنماط قراءة',tap:()=>widget.go(1),featured:true),
+   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
    HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
    HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
    HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'حسب موقعك الجغرافي',tap:()=>widget.go(3)),
@@ -991,51 +991,36 @@ class _MushafScreenState extends State<MushafScreen>{
  int surahStart=1;
  int surahEnd=1;
  bool full=false;
- // Trial (2.3.25): organised index first + 3 reading modes. Test build only.
- // mode 0 = classic Madani page (approved default), 1 = comfortable
- // large text, 2 = simplified extra-large text. Text modes render the
- // same bundled verified verse text (qcf_quran getVerse), never altered.
- bool showIndex=true;
- int mode=0;
- final TextEditingController _indexSearch=TextEditingController();
- final Map<String,List<InlineSpan>> _spanCache={};
  int? bookmark;
  String? reminderTime;
  PageController? _pageCtl;
  int _ctlRevision=-1;
+ Future<List<dynamic>>? surahs;
  static const surahNames=['سورة الفاتحة','سورة البقرة','سورة آل عمران','سورة النساء','سورة المائدة','سورة الأنعام','سورة الأعراف','سورة الأنفال','سورة التوبة','سورة يونس','سورة هود','سورة يوسف','سورة الرعد','سورة إبراهيم','سورة الحجر','سورة النحل','سورة الإسراء','سورة الكهف','سورة مريم','سورة طه','سورة الأنبياء','سورة الحج','سورة المؤمنون','سورة النور','سورة الفرقان','سورة الشعراء','سورة النمل','سورة القصص','سورة العنكبوت','سورة الروم','سورة لقمان','سورة السجدة','سورة الأحزاب','سورة سبأ','سورة فاطر','سورة يس','سورة الصافات','سورة ص','سورة الزمر','سورة غافر','سورة فصلت','سورة الشورى','سورة الزخرف','سورة الدخان','سورة الجاثية','سورة الأحقاف','سورة محمد','سورة الفتح','سورة الحجرات','سورة ق','سورة الذاريات','سورة الطور','سورة النجم','سورة القمر','سورة الرحمن','سورة الواقعة','سورة الحديد','سورة المجادلة','سورة الحشر','سورة الممتحنة','سورة الصف','سورة الجمعة','سورة المنافقون','سورة التغابن','سورة الطلاق','سورة التحريم','سورة الملك','سورة القلم','سورة الحاقة','سورة المعارج','سورة نوح','سورة الجن','سورة المزمل','سورة المدثر','سورة القيامة','سورة الإنسان','سورة المرسلات','سورة النبأ','سورة النازعات','سورة عبس','سورة التكوير','سورة الانفطار','سورة المطففين','سورة الانشقاق','سورة البروج','سورة الطارق','سورة الأعلى','سورة الغاشية','سورة الفجر','سورة البلد','سورة الشمس','سورة الليل','سورة الضحى','سورة الشرح','سورة التين','سورة العلق','سورة القدر','سورة البينة','سورة الزلزلة','سورة العاديات','سورة القارعة','سورة التكاثر','سورة العصر','سورة الهمزة','سورة الفيل','سورة قريش','سورة الماعون','سورة الكوثر','سورة الكافرون','سورة النصر','سورة المسد','سورة الإخلاص','سورة الفلق','سورة الناس'];
 
  @override void initState(){
   super.initState();
+  surahs=loadSurahs();
   SharedPreferences.getInstance().then((p){
    if(!mounted)return;
    setState((){
     page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
     bookmark=p.getInt('mushaf_bookmark_page');
-    mode=(p.getInt('mushaf_mode')??0).clamp(0,2).toInt();
     reminderTime=p.getString('mushaf_reminder_time');
     syncSurahFromPage(page);
     revision++;
    });
   });
  }
- @override void dispose(){_pageCtl?.dispose();_indexSearch.dispose();super.dispose();}
+ @override void dispose(){_pageCtl?.dispose();super.dispose();}
 
- bool handleBack(){
-  if(full){setState(()=>full=false);return true;}
-  if(!showIndex){setState(()=>showIndex=true);return true;}
-  return false;
+ bool handleBack(){if(full){setState(()=>full=false);return true;}return false;}
+ Future<List<dynamic>> loadSurahs() async {
+  final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
+  if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
+  return (jsonDecode(r.body)['data'] as List);
  }
- // Called when the Mushaf tab is opened: index first, as Said asked,
- // with a one-tap resume card so nobody is forced through the list.
- void showIndexFirst(){if(mounted&&!showIndex)setState(()=>showIndex=true);}
- Future<void> setMode(int m) async {
-  setState(()=>mode=m);
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setInt('mushaf_mode',m);
- }
- static const modeNames=['الكلاسيكي','المريح','المبسّط'];
- static const modeSubs=['مصحف المدينة — صفحة كاملة','خط كبير مريح للعين','خط أكبر لكبار السن وضعاف النظر'];
+
  void setSurahRange(int number){
   surahNumber=number.clamp(1,114).toInt();
   surahStart=getPageNumber(surahNumber,1);
@@ -1060,7 +1045,7 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  void goToPage(int value){
   final next=value.clamp(1,604).toInt();
-  setState((){page=next;showIndex=false;syncSurahFromPage(next);revision++;});
+  setState((){page=next;syncSurahFromPage(next);revision++;});
   savePage(next);
  }
  void onPageSwiped(int index){
@@ -1071,7 +1056,7 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Future<void> openSurah(int number,[String? name]) async {
   final targetPage=getPageNumber(number,1);
-  setState((){setSurahRange(number);if(name!=null)surahName=name;page=targetPage;showIndex=false;revision++;});
+  setState((){setSurahRange(number);if(name!=null)surahName=name;page=targetPage;revision++;});
   savePage(targetPage);
  }
  Future<void> saveBookmark() async {
@@ -1173,223 +1158,86 @@ class _MushafScreenState extends State<MushafScreen>{
    _ctlRevision=revision;
   }
   return PageView.builder(
-   key:ValueKey('pages$revision-$mode'),
+   key:ValueKey('pages$revision'),
    controller:_pageCtl,
    itemCount:604,
    onPageChanged:onPageSwiped,
-   itemBuilder:(c,i)=>mode==0?qcfPage(i+1,c):textPage(i+1),
+   itemBuilder:(c,i)=>qcfPage(i+1,c),
   );
  }
- // Comfortable / simplified modes: the exact verses of this Madani page,
- // from the bundled verified text, in large type. Page boundaries, page
- // numbers and navigation stay identical to the classic mode.
- List<InlineSpan> pageSpans(int p){
-  final key='$p-$mode';
-  final cached=_spanCache[key];
-  if(cached!=null)return cached;
-  final size=mode==1?27.0:34.0;
-  final spans=<InlineSpan>[];
-  try{
-   for(final r in getPageData(p)){
-    final surah=int.parse(r['surah'].toString());
-    final start=int.parse(r['start'].toString());
-    final end=int.parse(r['end'].toString());
-    if(start==1){
-     spans.add(TextSpan(text:'\n${surahNames[surah-1]}\n',style:TextStyle(color:ink,fontSize:size+3,fontWeight:FontWeight.bold,height:1.9)));
-     if(surah!=1&&surah!=9){
-      spans.add(TextSpan(text:'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ\n',style:TextStyle(color:ink,fontSize:size,height:2.0)));
-     }
-    }
-    for(var v=start;v<=end;v++){
-     spans.add(TextSpan(text:'${getVerse(surah,v)} '));
-     spans.add(TextSpan(text:'${getVerseEndSymbol(v)} ',style:const TextStyle(color:Color(0xFF9A7B2D),fontWeight:FontWeight.bold)));
-    }
-   }
-  }catch(_){
-   spans.add(const TextSpan(text:'تعذر عرض نص هذه الصفحة'));
-  }
-  _spanCache[key]=spans;
-  return spans;
- }
- Widget textPage(int p){
-  final size=mode==1?27.0:34.0;
-  return Container(
-   color:paper,
-   child:SingleChildScrollView(
-    padding:const EdgeInsets.fromLTRB(20,14,20,26),
-    child:RichText(
-     textAlign:TextAlign.justify,
-     textDirection:TextDirection.rtl,
-     text:TextSpan(
-      style:TextStyle(color:const Color(0xFF28251F),fontSize:size,height:mode==1?2.05:2.15),
-      children:pageSpans(p),
-     ),
-    ),
-   ),
-  );
- }
- void showModeSheet(){
+ void showIndex(){
+  final search=TextEditingController();
   showModalBottomSheet(
    context:context,
+   isScrollControlled:true,
    backgroundColor:ink2,
    shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),
-   builder:(ctx)=>Padding(
-    padding:const EdgeInsets.fromLTRB(18,16,18,26),
-    child:Column(mainAxisSize:MainAxisSize.min,children:[
-     Container(width:42,height:4,decoration:BoxDecoration(color:gold.withValues(alpha:.55),borderRadius:BorderRadius.circular(8))),
-     const SizedBox(height:14),
-     const Text('نمط قراءة المصحف',style:TextStyle(color:pale,fontSize:19,fontWeight:FontWeight.bold)),
-     const SizedBox(height:4),
-     const Text('اختر النمط المناسب لعينيك',style:TextStyle(color:Colors.white54,fontSize:11)),
-     const SizedBox(height:14),
-     for(var m=0;m<3;m++)
+   builder:(ctx)=>StatefulBuilder(
+    builder:(ctx,update)=>SizedBox(
+     height:MediaQuery.of(ctx).size.height*.88,
+     child:Column(children:[
+      const SizedBox(height:12),
+      Container(width:42,height:4,decoration:BoxDecoration(color:gold.withValues(alpha:.55),borderRadius:BorderRadius.circular(8))),
       Padding(
-       padding:const EdgeInsets.only(bottom:10),
-       child:Material(
-        color:mode==m?ink3:ink,
-        borderRadius:BorderRadius.circular(16),
-        child:InkWell(
-         borderRadius:BorderRadius.circular(16),
-         onTap:(){Navigator.pop(ctx);setMode(m);},
-         child:Container(
-          padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),border:Border.all(color:mode==m?gold:gold.withValues(alpha:.25),width:mode==m?1.6:1)),
-          child:Row(children:[
-           Icon(m==0?Icons.menu_book_rounded:(m==1?Icons.text_fields_rounded:Icons.format_size_rounded),color:gold,size:26),
-           const SizedBox(width:12),
-           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(modeNames[m],style:TextStyle(color:pale,fontSize:m==2?19:16,fontWeight:FontWeight.bold)),
-            Text(modeSubs[m],style:const TextStyle(color:Colors.white54,fontSize:11)),
-           ])),
-           if(mode==m)const Icon(Icons.check_circle,color:gold,size:22),
-          ]),
+       padding:const EdgeInsets.fromLTRB(18,18,18,12),
+       child:Column(children:[
+        Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+         const Icon(Icons.auto_awesome,color:gold,size:19),
+         const SizedBox(width:8),
+         const Text('فهرس سور القرآن الكريم',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),
+        ]),
+        const SizedBox(height:5),
+        const Text('114 سورة · اختر السورة للانتقال إلى بدايتها',style:TextStyle(color:Colors.white54,fontSize:11)),
+        const SizedBox(height:14),
+        TextField(
+         controller:search,
+         onChanged:(_)=>update((){}),
+         style:const TextStyle(color:pale),
+         decoration:InputDecoration(
+          hintText:'ابحث باسم السورة أو رقمها',
+          hintStyle:const TextStyle(color:Colors.white38,fontSize:12),
+          prefixIcon:const Icon(Icons.search,color:gold),
+          filled:true,fillColor:ink,
+          contentPadding:const EdgeInsets.symmetric(vertical:12),
+          enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:BorderSide(color:gold.withValues(alpha:.22))),
+          focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:const BorderSide(color:gold)),
          ),
         ),
-       ),
+       ]),
       ),
-    ]),
-   ),
-  );
- }
- Widget modeChips()=>Row(children:[
-  for(var m=0;m<3;m++)...[
-   if(m>0)const SizedBox(width:8),
-   Expanded(child:Material(
-    color:mode==m?ink3:ink2,
-    borderRadius:BorderRadius.circular(14),
-    child:InkWell(
-     borderRadius:BorderRadius.circular(14),
-     onTap:()=>setMode(m),
-     child:Container(
-      padding:const EdgeInsets.symmetric(vertical:10),
-      decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),border:Border.all(color:mode==m?gold:gold.withValues(alpha:.25),width:mode==m?1.6:1)),
-      child:Column(children:[
-       Icon(m==0?Icons.menu_book_rounded:(m==1?Icons.text_fields_rounded:Icons.format_size_rounded),color:gold,size:22),
-       const SizedBox(height:4),
-       Text(modeNames[m],style:TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold)),
-      ]),
-     ),
-    ),
-   )),
-  ],
- ]);
- // Organised index shown first when the Mushaf opens.
- Widget indexView(){
-  final q=_indexSearch.text.trim();
-  final items=<int>[for(var i=1;i<=114;i++)if(q.isEmpty||surahNames[i-1].contains(q)||i.toString()==q)i];
-  return Column(children:[
-   Container(
-    padding:const EdgeInsets.fromLTRB(18,18,18,14),
-    decoration:BoxDecoration(
-     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink]),
-     border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
-    ),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Row(children:[
-      zadLogo(42),const SizedBox(width:12),
-      const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Text('فهرس المصحف الشريف',style:TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold)),
-       Text('114 سورة · 604 صفحة · اختر سورة للبدء',style:TextStyle(color:Colors.white60,fontSize:11)),
-      ])),
-      IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.home_outlined,color:gold,size:22)),
+      Expanded(
+       child:Builder(builder:(c){
+        // Offline index: built from the bundled surah names, no network.
+        final q=search.text.trim();
+        final items=<int>[for(var i=1;i<=114;i++)if(q.isEmpty||surahNames[i-1].contains(q)||i.toString()==q)i];
+        if(items.isEmpty)return const Center(child:Text('لا توجد سورة بهذا الاسم',style:TextStyle(color:pale)));
+        return ListView.separated(
+         padding:const EdgeInsets.fromLTRB(14,0,14,18),
+         itemCount:items.length,
+         separatorBuilder:(_,__)=>Divider(height:1,color:gold.withValues(alpha:.10),indent:58),
+         itemBuilder:(c,i){
+          final number=items[i];
+          return ListTile(
+           contentPadding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
+           leading:Container(
+            width:42,height:42,
+            decoration:BoxDecoration(color:ink,borderRadius:BorderRadius.circular(13),border:Border.all(color:gold.withValues(alpha:.45))),
+            alignment:Alignment.center,
+            child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:13,fontWeight:FontWeight.bold)),
+           ),
+           title:Text(surahNames[number-1],style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:16)),
+           subtitle:Text('صفحة ${getPageNumber(number,1)} من 604',style:const TextStyle(color:Colors.white54,fontSize:11)),
+           trailing:const Icon(Icons.chevron_left,color:gold,size:20),
+           onTap:(){Navigator.pop(ctx);openSurah(number,surahNames[number-1]);},
+          );
+         },
+        );
+       }),
+      ),
      ]),
-     const SizedBox(height:14),
-     Material(
-      color:ink2,borderRadius:BorderRadius.circular(16),
-      child:InkWell(
-       borderRadius:BorderRadius.circular(16),
-       onTap:()=>goToPage(page),
-       child:Container(
-        padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),
-        decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),border:Border.all(color:gold,width:1.4)),
-        child:Row(children:[
-         const Icon(Icons.play_circle_fill,color:gold,size:30),const SizedBox(width:12),
-         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('أكمل من حيث وقفت',style:TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold)),
-          Text('$surahName · صفحة $page من 604 · نمط ${modeNames[mode]}',style:const TextStyle(color:Colors.white60,fontSize:11)),
-         ])),
-         const Icon(Icons.chevron_left,color:gold),
-        ]),
-       ),
-      ),
-     ),
-     if(bookmark!=null&&bookmark!=page)...[
-      const SizedBox(height:8),
-      OutlinedButton.icon(
-       onPressed:goBookmark,
-       icon:const Icon(Icons.bookmark,color:gold,size:18),
-       label:Text('مرجعك المحفوظ: صفحة $bookmark',style:const TextStyle(color:pale,fontSize:12)),
-       style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2,minimumSize:const Size.fromHeight(42)),
-      ),
-     ],
-     const SizedBox(height:12),
-     const Text('نمط القراءة',style:TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold)),
-     const SizedBox(height:8),
-     modeChips(),
-     const SizedBox(height:12),
-     TextField(
-      controller:_indexSearch,
-      onChanged:(_)=>setState((){}),
-      style:const TextStyle(color:pale),
-      decoration:InputDecoration(
-       hintText:'ابحث باسم السورة أو رقمها',
-       hintStyle:const TextStyle(color:Colors.white38,fontSize:12),
-       prefixIcon:const Icon(Icons.search,color:gold),
-       filled:true,fillColor:ink,
-       contentPadding:const EdgeInsets.symmetric(vertical:12),
-       enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:BorderSide(color:gold.withValues(alpha:.22))),
-       focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:const BorderSide(color:gold)),
-      ),
-     ),
-    ]),
+    ),
    ),
-   Expanded(
-    child:items.isEmpty
-     ?const Center(child:Text('لا توجد سورة بهذا الاسم',style:TextStyle(color:pale)))
-     :ListView.separated(
-      padding:const EdgeInsets.fromLTRB(14,6,14,18),
-      itemCount:items.length,
-      separatorBuilder:(_,__)=>Divider(height:1,color:gold.withValues(alpha:.10),indent:58),
-      itemBuilder:(c,i){
-       final number=items[i];
-       final startPage=getPageNumber(number,1);
-       return ListTile(
-        contentPadding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-        leading:Container(
-         width:44,height:44,
-         decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(13),border:Border.all(color:gold.withValues(alpha:.45))),
-         alignment:Alignment.center,
-         child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:14,fontWeight:FontWeight.bold)),
-        ),
-        title:Text(surahNames[number-1],style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:18)),
-        subtitle:Text('صفحة $startPage · الجزء ${getJuzNumber(number,1)} · ${getVerseCount(number)} آية',style:const TextStyle(color:Colors.white54,fontSize:11)),
-        trailing:const Icon(Icons.chevron_left,color:gold,size:20),
-        onTap:()=>openSurah(number,surahNames[number-1]),
-       );
-      },
-     ),
-   ),
-  ]);
+  ).whenComplete(search.dispose);
  }
  void jump(){
   final c=TextEditingController(text:page.toString());
@@ -1415,7 +1263,6 @@ class _MushafScreenState extends State<MushafScreen>{
  }
 
  @override Widget build(BuildContext context){
-  if(showIndex&&!full)return indexView();
   if(full){
    return Stack(children:[
     Positioned.fill(child:Container(color:paper,child:mushafBody())),
@@ -1437,12 +1284,11 @@ class _MushafScreenState extends State<MushafScreen>{
      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
     ])),
     IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',icon:const Icon(Icons.home_outlined,color:gold)),
-    IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold,size:22)),
-    IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold,size:22)),
-    IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.fullscreen,color:gold,size:22)),
-    IconButton(onPressed:showModeSheet,tooltip:'نمط القراءة',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.text_format_rounded,color:gold,size:22)),
-    IconButton(onPressed:()=>setState(()=>showIndex=true),tooltip:'فهرس السور',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.list_alt_rounded,color:gold,size:22)),
-    IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.find_in_page_outlined,color:gold,size:22)),
+    IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
+    IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
+    IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
+    IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
+    IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
    ]),
   ),
   if(bookmark!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,8),child:Row(children:[
