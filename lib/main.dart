@@ -990,7 +990,9 @@ class _MushafScreenState extends State<MushafScreen>{
  String surahName='سورة الفاتحة';
  int surahStart=1;
  int surahEnd=1;
- bool full=false;
+ bool overlay=false;
+ Timer? _overlayTimer;
+ final Set<int> _textFallback={};
  int? bookmark;
  String? reminderTime;
  PageController? _pageCtl;
@@ -1012,9 +1014,9 @@ class _MushafScreenState extends State<MushafScreen>{
    });
   });
  }
- @override void dispose(){_pageCtl?.dispose();super.dispose();}
+ @override void dispose(){_overlayTimer?.cancel();_pageCtl?.dispose();super.dispose();}
 
- bool handleBack(){if(full){setState(()=>full=false);return true;}return false;}
+ bool handleBack(){if(overlay){setState(()=>overlay=false);return true;}return false;}
  Future<List<dynamic>> loadSurahs() async {
   final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
   if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
@@ -1151,6 +1153,109 @@ class _MushafScreenState extends State<MushafScreen>{
    }),
   );
  }
+
+ // Coloured printed Madani pages (King Fahd Complex, Hafs, 1441 printing),
+ // served per page from archive.org item Green-standard-39-1441
+ // (CC BY-NC-ND 4.0 as listed on the item; attribution in About/settings
+ // is unchanged, source noted here and in the test report).
+ // Leaf mapping verified visually: leaf n(page+2) = printed page
+ // (n3=page1 Al-Fatiha, n130=page128 Al-An'am, n295=page293 Al-Kahf,
+ // n606=page604 An-Nas). Pages download on demand (~0.4-0.7 MB each)
+ // and are cached in app documents, so viewed pages read offline.
+ static final Map<int,Future<File>> _pageFiles={};
+ Future<File> printedPageFile(int p){
+  return _pageFiles.putIfAbsent(p,()async{
+   final dir=await getApplicationDocumentsDirectory();
+   final folder=Directory('${dir.path}/mushaf_pages');
+   await folder.create(recursive:true);
+   final file=File('${folder.path}/page_${p.toString().padLeft(3,'0')}.jpg');
+   if(await file.exists()&&await file.length()>50000)return file;
+   final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
+   final b=r.bodyBytes;
+   if(r.statusCode!=200||b.length<50000||b[0]!=0xFF||b[1]!=0xD8)throw Exception('page download failed');
+   final tmp=File('${file.path}.tmp');
+   await tmp.writeAsBytes(b,flush:true);
+   await tmp.rename(file.path);
+   return file;
+  });
+ }
+ void prefetchAround(int p){
+  for(final q in [p-2,p-1,p+1,p+2]){
+   if(q>=1&&q<=604)printedPageFile(q).catchError((_)=>File(''));
+  }
+ }
+ // Crop the scan's white margins (binding side alternates by parity) so
+ // the printed ornate border fills the screen width like the approved
+ // design, without cropping any verse text or margin markers.
+ Widget printedPageImage(File file,int p){
+  // crop rect in source pixels (1382x1976)
+  final List<double> crop=p==1?[18,0,1252,1976]:p==2?[128,0,1362,1976]:p.isOdd?[52,78,1312,1882]:[222,78,1338,1882];
+  return LayoutBuilder(builder:(ctx,constraints){
+   final w=constraints.maxWidth;
+   final cropW=crop[2]-crop[0],cropH=crop[3]-crop[1];
+   final scale=w/cropW;
+   final imgW=1382*scale,imgH=1976*scale;
+   final viewH=cropH*scale;
+   double align(double offset,double child,double view)=>child<=view?0:(2*offset/(child-view)-1).clamp(-1.0,1.0).toDouble();
+   return Center(child:SizedBox(
+    width:w,height:viewH,
+    child:ClipRect(child:OverflowBox(
+     maxWidth:imgW,maxHeight:imgH,
+     alignment:Alignment(align(crop[0]*scale,imgW,w),align(crop[1]*scale,imgH,viewH)),
+     child:Image.file(file,width:imgW,height:imgH,fit:BoxFit.fill,gaplessPlayback:true),
+    )),
+   ));
+  });
+ }
+ Widget printedPage(int p,BuildContext c){
+  if(_textFallback.contains(p))return qcfPage(p,c);
+  return Container(
+   color:Colors.white,
+   child:FutureBuilder<File>(
+    future:printedPageFile(p),
+    builder:(ctx,snap){
+     if(snap.hasData){
+      if(p==page)prefetchAround(p);
+      return printedPageImage(snap.data!,p);
+     }
+     if(snap.hasError){
+      return Center(child:Padding(
+       padding:const EdgeInsets.all(28),
+       child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(Icons.cloud_off_rounded,color:ink3,size:44),
+        const SizedBox(height:14),
+        Text('تعذر تحميل صورة صفحة $p',style:const TextStyle(color:ink,fontSize:17,fontWeight:FontWeight.bold)),
+        const SizedBox(height:8),
+        const Text('الصفحات التي فتحتها من قبل تعمل بدون إنترنت. تأكد من الاتصال ثم حاول مرة أخرى.',textAlign:TextAlign.center,style:TextStyle(color:Colors.black54,height:1.6)),
+        const SizedBox(height:18),
+        FilledButton.icon(
+         onPressed:()=>setState(()=>_pageFiles.remove(p)),
+         icon:const Icon(Icons.refresh_rounded),label:const Text('حاول مرة أخرى'),
+         style:FilledButton.styleFrom(backgroundColor:ink3,foregroundColor:pale),
+        ),
+        TextButton(
+         onPressed:()=>setState(()=>_textFallback.add(p)),
+         child:const Text('عرض الصفحة كنص بدون صورة',style:TextStyle(color:ink3)),
+        ),
+       ]),
+      ));
+     }
+     return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      const CircularProgressIndicator(color:ink3),
+      const SizedBox(height:16),
+      Text('جارٍ تحميل صفحة $p…',style:const TextStyle(color:ink,fontSize:16,fontWeight:FontWeight.bold)),
+      const SizedBox(height:6),
+      const Text('تُحفظ الصفحة على جهازك لتقرأها بعد ذلك بدون إنترنت',style:TextStyle(color:Colors.black45,fontSize:12)),
+     ]));
+    },
+   ),
+  );
+ }
+ void toggleOverlay(){
+  _overlayTimer?.cancel();
+  setState(()=>overlay=!overlay);
+  if(overlay)_overlayTimer=Timer(const Duration(seconds:5),(){if(mounted)setState(()=>overlay=false);});
+ }
  Widget mushafBody(){
   if(_ctlRevision!=revision){
    _pageCtl?.dispose();
@@ -1162,7 +1267,7 @@ class _MushafScreenState extends State<MushafScreen>{
    controller:_pageCtl,
    itemCount:604,
    onPageChanged:onPageSwiped,
-   itemBuilder:(c,i)=>qcfPage(i+1,c),
+   itemBuilder:(c,i)=>printedPage(i+1,c),
   );
  }
  void showIndex(){
@@ -1263,57 +1368,65 @@ class _MushafScreenState extends State<MushafScreen>{
  }
 
  @override Widget build(BuildContext context){
-  if(full){
-   return Stack(children:[
-    Positioned.fill(child:Container(color:paper,child:mushafBody())),
-    Positioned(top:10,right:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:()=>setState(()=>full=false),tooltip:'خروج من ملء الشاشة',icon:const Icon(Icons.fullscreen_exit,color:pale)))),
-    Positioned(top:10,left:10,child:Material(color:ink.withValues(alpha:.72),shape:const CircleBorder(),child:IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)))),
-    Positioned(bottom:12,left:0,right:0,child:Center(child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),decoration:BoxDecoration(color:ink.withValues(alpha:.72),borderRadius:BorderRadius.circular(20)),child:Text('صفحة $page من 604',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600))))),
-   ]);
-  }
-  return Column(children:[
-  Container(
-   padding:const EdgeInsets.symmetric(horizontal:10,vertical:2),
-   decoration:BoxDecoration(
-    gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
-    border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
-   ),
-   child:Row(children:[
-    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Text(surahName,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
-     Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
-    ])),
-    IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',icon:const Icon(Icons.home_outlined,color:gold)),
-    IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
-    IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
-    IconButton(onPressed:()=>setState(()=>full=true),tooltip:'ملء الشاشة',icon:const Icon(Icons.fullscreen,color:gold)),
-    IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
-    IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
-   ]),
-  ),
-  if(bookmark!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,8),child:Row(children:[
-   Expanded(child:OutlinedButton.icon(onPressed:goBookmark,icon:const Icon(Icons.bookmark,color:gold,size:18),label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2))),
-  ])),
-  Expanded(child:Container(color:paper,child:mushafBody())),
-  Container(
-   padding:const EdgeInsets.fromLTRB(10,0,10,0),
-   decoration:BoxDecoration(
-    gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
-    border:Border(top:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
-   ),
-   child:Row(children:[
-    TextButton(onPressed:page>1?()=>goToPage(page-1):null,child:const Text('السابق',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
-    Expanded(child:SliderTheme(
-     data:SliderTheme.of(context).copyWith(activeTrackColor:gold,inactiveTrackColor:Colors.white24,thumbColor:gold,overlayColor:gold.withValues(alpha:.2),trackHeight:3),
-     child:Slider(min:1,max:604,divisions:603,value:page.toDouble(),label:'صفحة $page',onChanged:(_){},onChangeEnd:(v)=>goToPage(v.round())),
-    )),
-    TextButton(onPressed:page<604?()=>goToPage(page+1):null,child:const Text('التالي',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
-   ]),
-  ),
+  // Approved design: the coloured printed page itself fills the screen
+  // (white continuous background, no outer frame/title/bottom bar).
+  // Controls live in a tap-to-show overlay that auto-hides.
+  return Stack(children:[
+   Positioned.fill(child:Container(color:Colors.white,child:mushafBody())),
+   // Tap zones: centre toggles controls, edges turn pages
+   // (left = next, right = previous, matching swipe direction).
+   Positioned.fill(child:Row(children:[
+    Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page<604?goToPage(page+1):null)),
+    Expanded(flex:6,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:toggleOverlay)),
+    Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page>1?goToPage(page-1):null)),
+   ])),
+   if(overlay)Positioned(top:0,left:0,right:0,child:Container(
+    padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
+    decoration:BoxDecoration(
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
+     border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
+    ),
+    child:Row(children:[
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(surahName,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
+      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
+     ])),
+     IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',icon:const Icon(Icons.home_outlined,color:gold)),
+     IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
+     IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
+     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
+     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
+    ]),
+   )),
+   if(overlay)Positioned(bottom:0,left:0,right:0,child:Container(
+    padding:const EdgeInsets.fromLTRB(10,4,10,8),
+    decoration:BoxDecoration(
+     gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
+     border:Border(top:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
+    ),
+    child:Column(mainAxisSize:MainAxisSize.min,children:[
+     if(bookmark!=null&&bookmark!=page)Padding(
+      padding:const EdgeInsets.only(bottom:4),
+      child:OutlinedButton.icon(
+       onPressed:goBookmark,
+       icon:const Icon(Icons.bookmark,color:gold,size:18),
+       label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),
+       style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2),
+      ),
+     ),
+     Row(children:[
+      TextButton(onPressed:page>1?()=>goToPage(page-1):null,child:const Text('السابق',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+      Expanded(child:SliderTheme(
+       data:SliderTheme.of(context).copyWith(activeTrackColor:gold,inactiveTrackColor:Colors.white24,thumbColor:gold,overlayColor:gold.withValues(alpha:.2),trackHeight:3),
+       child:Slider(min:1,max:604,divisions:603,value:page.toDouble(),label:'صفحة $page',onChanged:(_){},onChangeEnd:(v)=>goToPage(v.round())),
+      )),
+      TextButton(onPressed:page<604?()=>goToPage(page+1):null,child:const Text('التالي',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
+     ]),
+    ]),
+   )),
   ]);
  }
 }
-
 class AudioScreen extends StatefulWidget{
  final Future<void> Function(String,String,{String album,bool isRadio}) onPlay;
  final VoidCallback? onOpenLive;
