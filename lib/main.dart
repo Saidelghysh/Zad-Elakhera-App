@@ -29,6 +29,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'logo_data.dart';
 import 'opening_pages_data.dart';
+import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
@@ -1723,6 +1724,46 @@ class _AudioScreenState extends State<AudioScreen>{
   onTap:()=>widget.onPlay(url,title,album:album),
  );
  final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
+ // Instant catalogue (Said: «الابتهالات وخواطر الشعراوي بتتاخر»): bundled
+ // metadata shows immediately; archive.org refresh replaces it in background.
+ final Map<String,List<List<String>>> _ibtihalLive={};
+ final Set<String> _ibtihalRefreshing={};
+ final Map<int,List<List<String>>> _sharawyLive={};
+ bool _sharawyRefreshing=false;
+ void _refreshIbtihal(String singer,List<(String,String)> sources){
+  if(!_ibtihalRefreshing.add(singer))return;
+  ()async{
+   try{
+    final lists=await Future.wait(sources.map((src)=>archiveCached(src.$1)));
+    final tracks=<List<String>>[];
+    for(var i=0;i<sources.length;i++){
+     final src=sources[i];
+     for(final raw in lists[i]){
+      final name=(raw as Map)['name'].toString();
+      if(src.$2.startsWith('!')){
+       if(src.$2.substring(1).split('|').any((k)=>name.contains(k)))continue;
+      }else if(src.$2.isNotEmpty&&!name.contains(src.$2))continue;
+      tracks.add([cleanIbtihalTitle(name),'https://archive.org/download/'+src.$1+'/'+Uri.encodeComponent(name)]);
+     }
+    }
+    if(mounted&&tracks.isNotEmpty)setState(()=>_ibtihalLive[singer]=tracks);
+   }catch(_){/* bundled catalogue stays */}
+  }();
+ }
+ void _refreshSharawy(){
+  if(_sharawyRefreshing)return;_sharawyRefreshing=true;
+  ()async{
+   try{
+    for(var n=1;n<=114;n++){
+     try{
+      final eps=await loadSharawyEpisodes(n);
+      _sharawyLive[n]=eps.map((e)=>[e['title']!,e['url']!]).toList();
+     }catch(_){}
+    }
+    if(mounted)setState((){});
+   }catch(_){/* bundled catalogue stays */}
+  }();
+ }
  final Set<String> _expanded={};
  Future<List<dynamic>>? _sharawyCollection;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
@@ -1893,7 +1934,7 @@ class _AudioScreenState extends State<AudioScreen>{
      title:Text(e.$1,style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),
      subtitle:const Text('اضغط لعرض الابتهالات',style:TextStyle(color:Colors.white54,fontSize:11)),
      trailing:const Icon(Icons.chevron_left,color:gold),
-     onTap:()=>setState((){ibtihalSinger=e.$1;ibtihalQuery='';}),
+     onTap:(){setState((){ibtihalSinger=e.$1;ibtihalQuery='';});_refreshIbtihal(e.$1,e.$2);},
     ))),
    ]);
   }
@@ -1912,33 +1953,16 @@ class _AudioScreenState extends State<AudioScreen>{
      focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:const BorderSide(color:gold)),
     ),
    )),
-   Expanded(child:FutureBuilder<List<List<dynamic>>>(
-    future:Future.wait(entry.$2.map((src)=>archiveCached(src.$1))),
-    builder:(c,s){
-     if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
-     if(s.hasError||!s.hasData)return retry('تعذر تحميل قائمة الابتهالات — تحقق من الإنترنت، أو شغّل المحمّل أوفلاين من المكتبة',()=>setState((){archiveCache.clear();}));
-     final tracks=<({String title,String url})>[];
-     for(var i=0;i<entry.$2.length;i++){
-      final src=entry.$2[i];
-      for(final raw in s.data![i]){
-       final name=(raw as Map)['name'].toString();
-       if(src.$2.startsWith('!')){
-        final excluded=src.$2.substring(1).split('|');
-        if(excluded.any((k)=>name.contains(k)))continue;
-       }else if(src.$2.isNotEmpty&&!name.contains(src.$2))continue;
-       final title=cleanIbtihalTitle(name);
-       if(ibtihalQuery.isNotEmpty&&!title.contains(ibtihalQuery))continue;
-       tracks.add((title:title,url:'https://archive.org/download/'+src.$1+'/'+Uri.encodeComponent(name)));
-      }
-     }
+   Expanded(child:Builder(builder:(c){
+     final all=_ibtihalLive[singer]??bundledIbtihalat[singer]??const <List<String>>[];
+     final tracks=all.where((t)=>ibtihalQuery.isEmpty||t[0].contains(ibtihalQuery)).toList();
      if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
      return ListView.builder(padding:const EdgeInsets.all(14),itemCount:tracks.length+1,itemBuilder:(c,i){
       if(i==0)return section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت');
       final t=tracks[i-1];
-      return Card(color:ink2,child:audioTile(title:t.title,url:t.url,album:'الابتهالات — $singer',dense:true));
+      return Card(color:ink2,child:audioTile(title:t[0],url:t[1],album:'الابتهالات — $singer',dense:true));
      });
-    },
-   )),
+    })),
   ]);
  }
  Widget staticAudioTab(List<(String,String,String)> items,String heading)=>ListView(padding:const EdgeInsets.all(14),children:[
@@ -2101,25 +2125,18 @@ class _AudioScreenState extends State<AudioScreen>{
        color:ink2,
        margin:const EdgeInsets.only(bottom:7),
        child:ExpansionTile(
-        onExpansionChanged:(v)=>setState(()=>v?_expanded.add('sh$number'):_expanded.remove('sh$number')),
+        onExpansionChanged:(v){setState(()=>v?_expanded.add('sh$number'):_expanded.remove('sh$number'));if(v)_refreshSharawy();},
         leading:CircleAvatar(backgroundColor:ink3,child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:12))),
         title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),
         subtitle:Text('خواطر سورة '+name,style:const TextStyle(color:Colors.white54,fontSize:10)),
         children:[
-         if(_expanded.contains('sh$number'))FutureBuilder<List<Map<String,String>>>(
-          future:sharawyCache.putIfAbsent(number,()=>loadSharawyEpisodes(number)),
-          builder:(c,episodes){
-           if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
-           if(episodes.hasError)return const Padding(padding:EdgeInsets.all(14),child:Text('لا توجد تسجيلات متاحة لهذه السورة في فهرس المصدر أو تعذر تحميلها. يمكنك تجربة سورة أخرى.',style:TextStyle(color:Colors.white54,fontSize:11)));
-           return Column(children:episodes.data!.map((item)=>audioTile(
-            title:item['title']!,
-            url:item['url']!,
+         if(_expanded.contains('sh$number'))Column(children:(_sharawyLive[number]??bundledSharawy[number]??const <List<String>>[]).map((item)=>audioTile(
+            title:item[0],
+            url:item[1],
             album:'خواطر الشيخ الشعراوي — '+name,
             subtitle:'تشغيل داخل زاد الآخرة',
             dense:true,
-           )).toList());
-          },
-         ),
+           )).toList()),
         ],
        ),
       );
