@@ -1184,23 +1184,26 @@ class _MushafScreenState extends State<MushafScreen>{
    if(q>=1&&q<=604)printedPageFile(q).catchError((_)=>File(''));
   }
  }
- // Full-bleed (Said, 2026-12-18: «عايزها ملئ الشاشه»): scale the printed
- // page to cover the whole screen height and width, centred on the
- // printed content (binding side alternates by parity). The page is
- // wider than the phone, so covering the height crops only the outer
- // ornament/border at the sides; the verse text block stays fully
- // inside and is never stretched. Opening pages 1-2 have wider
- // ornament, so they use their own content centres.
+ // Full printed frame inside the screen (Said, 2026-12-19:
+ // «الجناب مانقدرش ندخلها جوه الصفحه»): scale the coloured page so
+ // the complete ornate border on all four sides, the printed
+ // surah/juz' corner headers and the page number are all visible,
+ // as large as that allows. Fit by width; the remaining space is
+ // split evenly above/below on continuous white. No distortion and
+ // no verse cropping. Source rects (1382x1976) measured from the
+ // scans: binding side alternates by parity; opening pages 1-2 have
+ // wider ornament reaching the scan edges.
  Widget printedPageImage(File file,int p){
-  // content centre + vertical span in source pixels (1382x1976)
-  final double cx=p==1?635:p==2?700:p.isOdd?607:776;
-  final double cy=p<=2?988:980;
-  final double cropW=p<=2?1234:1260;
-  final double cropH=p<=2?1976:1804;
+  // source rect containing the full printed frame + headers + number
+  final double rx=p==1?20:p==2?130:p.isOdd?62:230;
+  final double ry=p<=2?0:92;
+  final double rw=p<=2?1232:1088;
+  final double rh=p<=2?1976:1780;
+  final double cx=rx+rw/2,cy=ry+rh/2;
   return LayoutBuilder(builder:(ctx,constraints){
    final w=constraints.maxWidth,h=constraints.maxHeight;
-   final scaleW=w/cropW,scaleH=h/cropH;
-   final scale=scaleW>scaleH?scaleW:scaleH;
+   final scaleW=w/rw,scaleH=h/rh;
+   final scale=scaleW<scaleH?scaleW:scaleH;
    final imgW=1382*scale,imgH=1976*scale;
    final left=w/2-cx*scale,top=h/2-cy*scale;
    double align(double pos,double child,double view)=>child<=view?0:(2*pos/(view-child)-1).clamp(-1.0,1.0).toDouble();
