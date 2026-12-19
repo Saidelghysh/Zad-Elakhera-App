@@ -1192,13 +1192,23 @@ class _MushafScreenState extends State<MushafScreen>{
  // design sat offset to one edge. They get a one-time selective
  // recolour (saturated greens -> deep emerald, pinks/reds -> gold,
  // near-white -> warm cream, verse text untouched) cached as PNG in
- // mushaf_pages_emerald_v2, and are centred standalone with the full
+ // mushaf_pages_emerald_v3, and are centred standalone with the full
  // ornate frame inside the screen (see printedPageImage). All other
  // pages keep the instant display-time matrix unchanged.
- Future<File> openingPageEmerald(File src,File dst)async{
+ Future<File> openingPageEmerald(File src,File dst,int p)async{
   final codec=await ui.instantiateImageCodec(await src.readAsBytes());
   final frame=await codec.getNextFrame();
-  final img=frame.image;
+  final full=frame.image;
+  // Pre-crop to the standalone page rect (v3 cache): the displayed file
+  // IS one complete page, so no OverflowBox alignment math can show
+  // the facing page or offset it to an edge (Said screenshot 2026-12-19
+  // showed pages 1+2 side by side with the old overflow layout).
+  final double cropX=p==1?30:141;
+  const double cropW=1209;
+  final rec=ui.PictureRecorder();
+  final canvas=Canvas(rec);
+  canvas.drawImageRect(full,Rect.fromLTWH(cropX,0,cropW,full.height.toDouble()),Rect.fromLTWH(0,0,cropW,full.height.toDouble()),Paint());
+  final img=await rec.endRecording().toImage(cropW.toInt(),full.height);
   final data=await img.toByteData(format:ui.ImageByteFormat.rawRgba);
   if(data==null)throw Exception('page decode failed');
   final px=data.buffer.asUint8List();
@@ -1233,9 +1243,9 @@ class _MushafScreenState extends State<MushafScreen>{
    final file=File('${folder.path}/page_${p.toString().padLeft(3,'0')}.jpg');
    final png=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
    if(p<=2){
-    final v2=File('${dir.path}/mushaf_pages_emerald_v2/page_${p.toString().padLeft(3,'0')}.png');
+    final v2=File('${dir.path}/mushaf_pages_emerald_v3/page_${p.toString().padLeft(3,'0')}.png');
     if(await v2.exists()&&await v2.length()>50000)return v2;
-    if(await file.exists()&&await file.length()>50000)return openingPageEmerald(file,v2);
+    if(await file.exists()&&await file.length()>50000)return openingPageEmerald(file,v2,p);
     try{
      final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
      final b=r.bodyBytes;
@@ -1243,9 +1253,9 @@ class _MushafScreenState extends State<MushafScreen>{
      final tmp=File('${file.path}.tmp');
      await tmp.writeAsBytes(b,flush:true);
      await tmp.rename(file.path);
-     return await openingPageEmerald(file,v2);
+     return await openingPageEmerald(file,v2,p);
     }catch(_){
-     if(await png.exists()&&await png.length()>50000)return openingPageEmerald(png,v2);
+     if(await png.exists()&&await png.length()>50000)return openingPageEmerald(png,v2,p);
      rethrow;
     }
    }
@@ -1273,7 +1283,7 @@ class _MushafScreenState extends State<MushafScreen>{
   for(var p=1;p<=604;p++){
    final j=File('${dir.path}/mushaf_pages/page_${p.toString().padLeft(3,'0')}.jpg');
    final g=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
-   final v2=File('${dir.path}/mushaf_pages_emerald_v2/page_${p.toString().padLeft(3,'0')}.png');
+   final v2=File('${dir.path}/mushaf_pages_emerald_v3/page_${p.toString().padLeft(3,'0')}.png');
    if((await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000)||(await v2.exists()&&await v2.length()>50000))n++;
   }
   return n;
@@ -1328,6 +1338,10 @@ class _MushafScreenState extends State<MushafScreen>{
  // scans: binding side alternates by parity; opening pages 1-2 have
  // wider ornament reaching the scan edges.
  Widget printedPageImage(File file,int p){
+  if(p<=2){
+   // Standalone pre-cropped opening page: contain + centre, hard clip.
+   return Container(color:paper,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.file(file,fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
+  }
   // source rect containing the full printed frame + headers + number
   final double rx=p==1?30:p==2?141:p.isOdd?62:230;
   final double ry=p<=2?0:92;
@@ -1396,14 +1410,21 @@ class _MushafScreenState extends State<MushafScreen>{
   );
  }
  Widget mushafBody(){
+  // Stable controller: recreating it (and the PageView key) on every
+  // revision could leave the view resting between two pages, which is
+  // how pages 1+2 appeared side by side on Said's device. External
+  // page changes jump the existing controller instead.
+  _pageCtl??=PageController(initialPage:page-1);
   if(_ctlRevision!=revision){
-   _pageCtl?.dispose();
-   _pageCtl=PageController(initialPage:page-1);
    _ctlRevision=revision;
+   final target=page-1;
+   WidgetsBinding.instance.addPostFrameCallback((_){
+    if(_pageCtl!=null&&_pageCtl!.hasClients&&(_pageCtl!.page??target).round()!=target)_pageCtl!.jumpToPage(target);
+   });
   }
   return PageView.builder(
-   key:ValueKey('pages$revision'),
    controller:_pageCtl,
+   physics:const PageScrollPhysics(),
    itemCount:604,
    onPageChanged:onPageSwiped,
    itemBuilder:(c,i)=>printedPage(i+1,c),
