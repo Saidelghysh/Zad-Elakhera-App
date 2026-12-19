@@ -26,6 +26,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:archive/archive.dart';
 import 'logo_data.dart';
 import 'opening_pages_data.dart';
 import 'pre_prayer_sound.dart';
@@ -1012,7 +1013,9 @@ class _MushafScreenState extends State<MushafScreen>{
     syncSurahFromPage(page);
     revision++;
    });
-   if(p.getBool('mushaf_download_all')==true)downloadAllPages();
+   // Said wants Mushaf offline/instant: fetch the fast pack automatically
+   // in the background on first open (resumable, reuses cached pages).
+   if(p.getBool('mushaf_pack_done')!=true)downloadAllPages();
   });
  }
  @override void dispose(){_pageCtl?.dispose();super.dispose();}
@@ -1260,6 +1263,8 @@ class _MushafScreenState extends State<MushafScreen>{
      rethrow;
     }
    }
+   final webp=File('${dir.path}/mushaf_pages_webp/page_${p.toString().padLeft(3,'0')}.webp');
+   if(await webp.exists()&&await webp.length()>20000)return webp;
    if(await file.exists()&&await file.length()>50000)return file;
    if(await png.exists()&&await png.length()>50000)return png;
    final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
@@ -1272,11 +1277,10 @@ class _MushafScreenState extends State<MushafScreen>{
   });
  }
  void prefetchAround(int p){
-  for(var d=1;d<=10;d++){
-   for(final q in [p+d,p-d]){
-    if(q>=1&&q<=604)printedPageFile(q).catchError((_)=>File(''));
-   }
-  }
+  // Forward-biased: next pages are what reading needs; the fast pack
+  // download fills everything else in the background.
+  for(var d=1;d<=6;d++){final q=p+d;if(q<=604)printedPageFile(q).catchError((_)=>File(''));}
+  for(var d=1;d<=2;d++){final q=p-d;if(q>=1)printedPageFile(q).catchError((_)=>File(''));}
  }
  Future<int> cachedPageCount()async{
   final dir=await getApplicationDocumentsDirectory();
@@ -1285,28 +1289,73 @@ class _MushafScreenState extends State<MushafScreen>{
    final j=File('${dir.path}/mushaf_pages/page_${p.toString().padLeft(3,'0')}.jpg');
    final g=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
    final v2=File('${dir.path}/mushaf_pages_emerald_v3/page_${p.toString().padLeft(3,'0')}.png');
-   if((await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000)||(await v2.exists()&&await v2.length()>50000))n++;
+   final w=File('${dir.path}/mushaf_pages_webp/page_${p.toString().padLeft(3,'0')}.webp');
+   if((await w.exists()&&await w.length()>20000)||(await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000)||(await v2.exists()&&await v2.length()>50000))n++;
   }
   return n;
  }
+ // Fast offline pack (Said 2026-12-19: «تحميل الصفحات بتفضل تحمل»):
+ // archive.org measured 30-86 KB/s per connection here, so a page took
+ // 4-14 s. Pages are recompressed WebP 1080w (~190 KB vs ~430 KB) and
+ // hosted as 6 zip parts on GitHub releases (measured ~1.4 MB/s).
+ // Download-all fetches parts in parallel, extracts to
+ // mushaf_pages_webp, resumable per part, reusing cached pages.
+ static const _packBase='https://github.com/Saidelghysh/Zad-Elakhera-App/releases/download/mushaf-pages-v1';
  Future<void> downloadAllPages([StateSetter? update])async{
   if(_dlAll)return;
   _dlAll=true;_dlCancel=false;
   final prefs=await SharedPreferences.getInstance();
   await prefs.setBool('mushaf_download_all',true);
   _dlDone=await cachedPageCount();update?.call((){});
-  var next=1;
-  Future<void> worker()async{
-   while(!_dlCancel){
-    final p=next++;
-    if(p>604)return;
-    try{await printedPageFile(p);_dlDone++;}catch(_){_pageFiles.remove(p);}
-    update?.call((){});
-   }
+  final dir=await getApplicationDocumentsDirectory();
+  final outDir=Directory('${dir.path}/mushaf_pages_webp');
+  await outDir.create(recursive:true);
+  Future<void> part(int i)async{
+   if(_dlCancel)return;
+   final doneKey='mushaf_pack_part_$i';
+   if(prefs.getBool(doneKey)==true)return;
+   try{
+    final req=http.Request('GET',Uri.parse('$_packBase/mushaf-part$i.zip'));
+    final resp=await http.Client().send(req).timeout(const Duration(minutes:10));
+    if(resp.statusCode!=200)throw Exception('pack $i ${resp.statusCode}');
+    final bytes=await resp.stream.toBytes();
+    final zip=ZipDecoder().decodeBytes(bytes);
+    for(final f in zip.files){
+     if(!f.isFile)continue;
+     final name=f.name.split('/').last;
+     if(!name.endsWith('.webp'))continue;
+     final target=File('${outDir.path}/$name');
+     if(!(await target.exists()&&await target.length()>20000)){
+      final tmp=File('${target.path}.tmp');
+      await tmp.writeAsBytes(f.content as List<int>,flush:true);
+      await tmp.rename(target.path);
+     }
+     final num=int.tryParse(name.substring(5,8))??0;
+     if(num>0)_pageFiles.remove(num);
+    }
+    await prefs.setBool(doneKey,true);
+   }catch(_){/* part retries next run; per-page fallback still works */}
+   _dlDone=await cachedPageCount();update?.call((){});
   }
-  await Future.wait([for(var i=0;i<6;i++)worker()]);
+  await Future.wait([for(var i=1;i<=6;i++)part(i)]);
+  // Any pages still missing (pack unreachable) fall back to the
+  // original per-page source so offline can still complete.
+  _dlDone=await cachedPageCount();update?.call((){});
+  if(_dlDone<604&&!_dlCancel){
+   var next=1;
+   Future<void> worker()async{
+    while(!_dlCancel){
+     final p=next++;
+     if(p>604)return;
+     try{await printedPageFile(p);}catch(_){_pageFiles.remove(p);}
+     _dlDone=await cachedPageCount();update?.call((){});
+    }
+   }
+   await Future.wait([for(var i=0;i<6;i++)worker()]);
+  }
   _dlAll=false;
-  if(_dlDone>=604)await prefs.setBool('mushaf_download_all',false);
+  _dlDone=await cachedPageCount();
+  if(_dlDone>=604){await prefs.setBool('mushaf_download_all',false);await prefs.setBool('mushaf_pack_done',true);}
   update?.call((){});
  }
  Future<void> showDownloadAll()async{
@@ -1316,7 +1365,7 @@ class _MushafScreenState extends State<MushafScreen>{
    backgroundColor:ink2,
    title:const Text('المصحف بدون إنترنت',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(_dlDone>=604?'المصحف كاملًا محفوظ على جهازك ويعمل بدون إنترنت.':'حمّل صفحات المصحف الـ604 مرة واحدة (حوالي 260 ميجا) وبعدها القراءة كلها بدون إنترنت ومن غير انتظار. لو وقفت التحميل يكمل من حيث وقف.',style:const TextStyle(color:Colors.white70,height:1.6)),
+    Text(_dlDone>=604?'المصحف كاملًا محفوظ على جهازك ويعمل بدون إنترنت.':'حمّل صفحات المصحف الـ604 مرة واحدة (حوالي 115 ميجا من مصدر سريع) وبعدها القراءة كلها بدون إنترنت ومن غير انتظار. لو وقفت التحميل يكمل من حيث وقف.',style:const TextStyle(color:Colors.white70,height:1.6)),
     const SizedBox(height:16),
     LinearProgressIndicator(value:_dlDone/604,color:gold,backgroundColor:Colors.white12,minHeight:8,borderRadius:BorderRadius.circular(8)),
     const SizedBox(height:10),
@@ -1405,13 +1454,19 @@ class _MushafScreenState extends State<MushafScreen>{
        ]),
       ));
      }
-     return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      const CircularProgressIndicator(color:ink3),
-      const SizedBox(height:16),
-      Text('جارٍ تحميل صفحة $p…',style:const TextStyle(color:ink,fontSize:16,fontWeight:FontWeight.bold)),
-      const SizedBox(height:6),
-      const Text('تُحفظ الصفحة على جهازك لتقرأها بعد ذلك بدون إنترنت',style:TextStyle(color:Colors.black45,fontSize:12)),
-     ]));
+     // Never stare at a spinner: show the page as text instantly
+     // while its image downloads, with a slim loading banner.
+     return Stack(children:[
+      qcfPage(p,c),
+      Positioned(top:0,left:0,right:0,child:Container(
+       color:ink2.withValues(alpha:.92),padding:const EdgeInsets.symmetric(vertical:6,horizontal:12),
+       child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        const SizedBox(width:14,height:14,child:CircularProgressIndicator(color:gold,strokeWidth:2)),
+        const SizedBox(width:10),
+        Text('جارٍ تحميل صورة صفحة $p… النص ظاهر لحد ما تجهز',style:const TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.bold)),
+       ]),
+      )),
+     ]);
     },
    ),
   );
