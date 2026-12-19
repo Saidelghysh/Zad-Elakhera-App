@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
@@ -1163,18 +1164,75 @@ class _MushafScreenState extends State<MushafScreen>{
  // n606=page604 An-Nas). Pages download on demand (~0.4-0.7 MB each)
  // and are cached in app documents, so viewed pages read offline.
  static final Map<int,Future<File>> _pageFiles={};
+ // App-identity recolour (Said, 2026-12-19: «خلي الصفحات واخده طابع
+ // التطبيق في اللون»): the printed bright-green/pink ornament is
+ // remapped to the app emerald/gold identity. Only saturated pixels
+ // change: greens -> deep emerald (darkened), pinks/reds -> gold.
+ // Verse text is near-black/low-saturation and is left untouched, as
+ // is the white page background. Processed once per page and cached
+ // in mushaf_pages_emerald_v1 (cache-versioned folder, so pages cached
+ // by older builds are recoloured too, reusing the old download).
+ Future<Uint8List> recolorPage(Uint8List jpg)async{
+  final codec=await ui.instantiateImageCodec(jpg);
+  final frame=await codec.getNextFrame();
+  final img=frame.image;
+  final data=await img.toByteData(format:ui.ImageByteFormat.rawRgba);
+  final px=data!.buffer.asUint8List();
+  for(var i=0;i<px.length;i+=4){
+   if(i%800000==0&&i>0)await Future<void>.delayed(Duration.zero);
+   final r=px[i]/255,g=px[i+1]/255,b=px[i+2]/255;
+   final mx=math.max(r,math.max(g,b)),mn=math.min(r,math.min(g,b));
+   final d=mx-mn;
+   if(d<0.12)continue;
+   final light=(mx+mn)/2;
+   final sat=light==0||light==1?0.0:d/(1-(2*light-1).abs());
+   double hue;
+   if(mx==r)hue=((g-b)/d)%6;
+   else if(mx==g)hue=(b-r)/d+2;
+   else hue=(r-g)/d+4;
+   hue*=60;if(hue<0)hue+=360;
+   double nh,ns,nl;
+   if(hue>=60&&hue<200){nh=155;ns=math.min(1,sat*1.1);nl=light*0.55;}
+   else if(hue>=300||hue<60){nh=41;ns=math.min(1,sat*1.05);nl=math.min(0.72,light*0.95+0.08);}
+   else continue;
+   final c=(1-(2*nl-1).abs())*ns;
+   final x=c*(1-((nh/60)%2-1).abs());
+   final m=nl-c/2;
+   double nr,ng,nb;
+   if(nh<60){nr=c;ng=x;nb=0;}
+   else if(nh<120){nr=x;ng=c;nb=0;}
+   else if(nh<180){nr=0;ng=c;nb=x;}
+   else if(nh<240){nr=0;ng=x;nb=c;}
+   else if(nh<300){nr=x;ng=0;nb=c;}
+   else{nr=c;ng=0;nb=x;}
+   px[i]=((nr+m)*255).round().clamp(0,255);
+   px[i+1]=((ng+m)*255).round().clamp(0,255);
+   px[i+2]=((nb+m)*255).round().clamp(0,255);
+  }
+  final completer=Completer<ui.Image>();
+  ui.decodeImageFromPixels(px,img.width,img.height,ui.PixelFormat.rgba8888,completer.complete);
+  final out=await completer.future;
+  final png=await out.toByteData(format:ui.ImageByteFormat.png);
+  return png!.buffer.asUint8List();
+ }
  Future<File> printedPageFile(int p){
   return _pageFiles.putIfAbsent(p,()async{
    final dir=await getApplicationDocumentsDirectory();
-   final folder=Directory('${dir.path}/mushaf_pages');
+   final folder=Directory('${dir.path}/mushaf_pages_emerald_v1');
    await folder.create(recursive:true);
-   final file=File('${folder.path}/page_${p.toString().padLeft(3,'0')}.jpg');
+   final file=File('${folder.path}/page_${p.toString().padLeft(3,'0')}.png');
    if(await file.exists()&&await file.length()>50000)return file;
-   final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
-   final b=r.bodyBytes;
-   if(r.statusCode!=200||b.length<50000||b[0]!=0xFF||b[1]!=0xD8)throw Exception('page download failed');
+   Uint8List? b;
+   final old=File('${dir.path}/mushaf_pages/page_${p.toString().padLeft(3,'0')}.jpg');
+   if(await old.exists()&&await old.length()>50000)b=await old.readAsBytes();
+   if(b==null){
+    final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
+    b=r.bodyBytes;
+    if(r.statusCode!=200||b.length<50000||b[0]!=0xFF||b[1]!=0xD8)throw Exception('page download failed');
+   }
+   final png=await recolorPage(b);
    final tmp=File('${file.path}.tmp');
-   await tmp.writeAsBytes(b,flush:true);
+   await tmp.writeAsBytes(png,flush:true);
    await tmp.rename(file.path);
    return file;
   });
