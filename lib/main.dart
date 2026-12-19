@@ -1243,7 +1243,7 @@ class _MushafScreenState extends State<MushafScreen>{
      final tmp=File('${file.path}.tmp');
      await tmp.writeAsBytes(b,flush:true);
      await tmp.rename(file.path);
-     return openingPageEmerald(file,v2);
+     return await openingPageEmerald(file,v2);
     }catch(_){
      if(await png.exists()&&await png.length()>50000)return openingPageEmerald(png,v2);
      rethrow;
