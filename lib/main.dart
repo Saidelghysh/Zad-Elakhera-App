@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
@@ -1185,14 +1186,70 @@ class _MushafScreenState extends State<MushafScreen>{
   0,0,0,1,0];
  bool _textMode=false;
  bool _dlAll=false;int _dlDone=0;bool _dlCancel=false;
+ // Opening pages 1-2 only (Said 2026-12-19: version excellent except
+ // Al-Fatiha and the next page): their large bright-green ornament
+ // looked brighter than the app emerald and the facing-page spread
+ // design sat offset to one edge. They get a one-time selective
+ // recolour (saturated greens -> deep emerald, pinks/reds -> gold,
+ // near-white -> warm cream, verse text untouched) cached as PNG in
+ // mushaf_pages_emerald_v2, and are centred standalone with the full
+ // ornate frame inside the screen (see printedPageImage). All other
+ // pages keep the instant display-time matrix unchanged.
+ Future<File> openingPageEmerald(File src,File dst)async{
+  final codec=await ui.instantiateImageCodec(await src.readAsBytes());
+  final frame=await codec.getNextFrame();
+  final img=frame.image;
+  final data=await img.toByteData(format:ui.ImageByteFormat.rawRgba);
+  if(data==null)throw Exception('page decode failed');
+  final px=data.buffer.asUint8List();
+  for(var i=0;i<px.length;i+=4){
+   final r=px[i],g=px[i+1],b=px[i+2];
+   final mx=math.max(r,math.max(g,b)),mn=math.min(r,math.min(g,b));
+   final sat=mx==0?0:(mx-mn)/mx;
+   if(g>r*1.15&&g>b*1.05&&sat>0.25){
+    px[i]=(mx*0.10).round();px[i+1]=(mx*0.48).round();px[i+2]=(mx*0.34).round();
+   }else if(r>g*1.08&&r>b*1.05&&sat>0.18&&mx>89){
+    px[i]=(mx*0.92).round();px[i+1]=(mx*0.70).round();px[i+2]=(mx*0.34).round();
+   }else if(mx>235&&sat<0.12){
+    px[i]=247;px[i+1]=240;px[i+2]=226;
+   }
+  }
+  final completer=Completer<ui.Image>();
+  ui.decodeImageFromPixels(px,img.width,img.height,ui.PixelFormat.rgba8888,completer.complete);
+  final out=await completer.future;
+  final png=await out.toByteData(format:ui.ImageByteFormat.png);
+  if(png==null)throw Exception('page encode failed');
+  await dst.parent.create(recursive:true);
+  final tmp=File('${dst.path}.tmp');
+  await tmp.writeAsBytes(png.buffer.asUint8List(),flush:true);
+  await tmp.rename(dst.path);
+  return dst;
+ }
  Future<File> printedPageFile(int p){
   return _pageFiles.putIfAbsent(p,()async{
    final dir=await getApplicationDocumentsDirectory();
    final folder=Directory('${dir.path}/mushaf_pages');
    await folder.create(recursive:true);
    final file=File('${folder.path}/page_${p.toString().padLeft(3,'0')}.jpg');
-   if(await file.exists()&&await file.length()>50000)return file;
    final png=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
+   if(p<=2){
+    final v2=File('${dir.path}/mushaf_pages_emerald_v2/page_${p.toString().padLeft(3,'0')}.png');
+    if(await v2.exists()&&await v2.length()>50000)return v2;
+    if(await file.exists()&&await file.length()>50000)return openingPageEmerald(file,v2);
+    try{
+     final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
+     final b=r.bodyBytes;
+     if(r.statusCode!=200||b.length<50000||b[0]!=0xFF||b[1]!=0xD8)throw Exception('page download failed');
+     final tmp=File('${file.path}.tmp');
+     await tmp.writeAsBytes(b,flush:true);
+     await tmp.rename(file.path);
+     return openingPageEmerald(file,v2);
+    }catch(_){
+     if(await png.exists()&&await png.length()>50000)return openingPageEmerald(png,v2);
+     rethrow;
+    }
+   }
+   if(await file.exists()&&await file.length()>50000)return file;
    if(await png.exists()&&await png.length()>50000)return png;
    final r=await http.get(Uri.parse('https://archive.org/download/Green-standard-39-1441/page/n${p+2}.jpg')).timeout(const Duration(seconds:60));
    final b=r.bodyBytes;
@@ -1216,7 +1273,8 @@ class _MushafScreenState extends State<MushafScreen>{
   for(var p=1;p<=604;p++){
    final j=File('${dir.path}/mushaf_pages/page_${p.toString().padLeft(3,'0')}.jpg');
    final g=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
-   if((await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000))n++;
+   final v2=File('${dir.path}/mushaf_pages_emerald_v2/page_${p.toString().padLeft(3,'0')}.png');
+   if((await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000)||(await v2.exists()&&await v2.length()>50000))n++;
   }
   return n;
  }
@@ -1271,14 +1329,14 @@ class _MushafScreenState extends State<MushafScreen>{
  // wider ornament reaching the scan edges.
  Widget printedPageImage(File file,int p){
   // source rect containing the full printed frame + headers + number
-  final double rx=p==1?15:p==2?125:p.isOdd?62:230;
+  final double rx=p==1?30:p==2?141:p.isOdd?62:230;
   final double ry=p<=2?0:92;
-  final double rw=p<=2?1240:1088;
+  final double rw=p<=2?1209:1088;
   final double rh=p<=2?1976:1780;
   final double cx=rx+rw/2,cy=ry+rh/2;
   return LayoutBuilder(builder:(ctx,constraints){
    final w=constraints.maxWidth,h=constraints.maxHeight;
-   final scaleW=w/rw,scaleH=h/rh;
+   final scaleW=(p<=2?w*0.94:w)/rw,scaleH=h/rh;
    final scale=scaleW<scaleH?scaleW:scaleH;
    final imgW=1382*scale,imgH=1976*scale;
    final left=w/2-cx*scale,top=h/2-cy*scale;
@@ -1296,7 +1354,7 @@ class _MushafScreenState extends State<MushafScreen>{
  Widget printedPage(int p,BuildContext c){
   if(_textMode||_textFallback.contains(p))return qcfPage(p,c);
   return Container(
-   color:Colors.white,
+   color:p<=2?paper:Colors.white,
    child:FutureBuilder<File>(
     future:printedPageFile(p),
     builder:(ctx,snap){
