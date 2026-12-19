@@ -952,11 +952,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   Navigator.push(context,MaterialPageRoute(builder:(_)=>ZadSettingsScreen(
    onUpdate:_checkForUpdate,onShare:_shareApp,onAbout:_showAbout)));
  }
- void _showAbout(){
+ Future<void> _showAbout()async{
+  final info=await PackageInfo.fromPlatform();
+  if(!mounted)return;
   showAboutDialog(
    context:context,
    applicationName:'زاد الآخرة',
-   applicationVersion:'2.3.24',
+   applicationVersion:info.version,
    applicationIcon:zadLogo(52),
    applicationLegalese:'صدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.',
    children:const [
