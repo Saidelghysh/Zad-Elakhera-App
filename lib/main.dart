@@ -35,7 +35,7 @@ const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
-Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover));
+Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
 
@@ -111,6 +111,10 @@ void zadUpdateCallbackDispatcher(){
 
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
+ // Perf (Said 2026-12-19: app heavy): cap decoded-image memory so full-page
+ // Mushaf images cannot crowd out the rest of the app.
+ PaintingBinding.instance.imageCache.maximumSizeBytes=64<<20;
+ PaintingBinding.instance.imageCache.maximumSize=60;
  // Background audio: foreground media service + notification so live radio
  // and recitations keep playing when the app is minimized.
  try {
@@ -302,6 +306,12 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  late final Future<void> audioReady;
  bool audioReadyState=false;
  int tab=0;String title='';String subtitle='';bool radio=false;
+ // Perf: only build a tab the first time it is opened. IndexedStack used to
+ // build all five screens at startup, so audio-library network calls, the
+ // Mushaf pack auto-download and two 1s timers all ran before first frame
+ // of anything Said actually asked for.
+ final Set<int> _visited={0};
+ void _goTab(int i)=>setState((){tab=i;_visited.add(i);});
  // Startup verse plays with no on-screen player bar (Said: it shrinks the
  // Mushaf). Any user-started audio/radio clears this and shows the bar.
  bool _hidePlayerBar=false;
@@ -523,7 +533,17 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   });
  }
  @override Widget build(BuildContext context){
-  final pages=[HomeScreen(go:(i)=>setState(()=>tab=i),onRadio:_openLive,openLibrarySection:(i){setState(()=>tab=2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),MushafScreen(key:_mushafKey,onHome:()=>setState(()=>tab=0)),AudioScreen(key:_audioKey,onPlay:play,onOpenLive:_openLive),PrayerScreen(onPlay:play),const AzkarScreen()];
+  Widget pageAt(int i){
+   if(!_visited.contains(i))return const SizedBox.shrink();
+   return switch(i){
+    0=>HomeScreen(active:tab==0,go:_goTab,onRadio:_openLive,openLibrarySection:(i){_goTab(2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),
+    1=>MushafScreen(key:_mushafKey,onHome:()=>_goTab(0)),
+    2=>AudioScreen(key:_audioKey,onPlay:play,onOpenLive:_openLive),
+    3=>PrayerScreen(active:tab==3,onPlay:play),
+    _=>const AzkarScreen(),
+   };
+  }
+  final pages=[for(var i=0;i<5;i++)TickerMode(enabled:tab==i,child:pageAt(i))];
   return MaterialApp(
    scaffoldMessengerKey:_messengerKey,
    debugShowCheckedModeBanner:false,
@@ -546,7 +566,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      // only exit from the home tab itself.
      if(tab==2&&(_audioKey.currentState?.handleBack()??false))return;
      if(tab==1&&(_mushafKey.currentState?.handleBack()??false))return;
-     if(tab!=0){setState(()=>tab=0);return;}
+     if(tab!=0){_goTab(0);return;}
      SystemNavigator.pop();
     },
     child:Scaffold(
@@ -561,7 +581,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      backgroundColor:const Color(0xFF052A1F),
      indicatorColor:gold.withValues(alpha:.18),
      selectedIndex:tab,
-     onDestinationSelected:(i)=>setState(()=>tab=i),
+     onDestinationSelected:_goTab,
      destinations:const[
       NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),
       NavigationDestination(icon:Icon(Icons.menu_book_outlined),selectedIcon:Icon(Icons.menu_book),label:'المصحف'),
@@ -684,7 +704,11 @@ class PrayerTimeService{
   return {'Fajr':adj('Fajr',times.fajr),'Sunrise':adj('Sunrise',times.sunrise),'Dhuhr':adj('Dhuhr',times.dhuhr),'Asr':adj('Asr',times.asr),'Maghrib':adj('Maghrib',times.maghrib),'Isha':adj('Isha',times.isha)};
  }
  static Future<Map<String,dynamic>> loadToday()async{
-  await ensureLocation();
+  // Perf: never block first content on GPS (up to 12s + permission).
+  // Show times for the saved/default location instantly; refresh the
+  // device location in the background for the next load.
+  await _loadSavedLocation();
+  unawaited(ensureLocation());
   final today=DateTime.now();
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(today));
@@ -713,17 +737,18 @@ class PrayerTimeService{
  }
 }
 class HomeScreen extends StatefulWidget{
+ final bool active;
  final ValueChanged<int> go;
  final Future<void> Function() onRadio;
  final ValueChanged<int> openLibrarySection;
- const HomeScreen({super.key,required this.go,required this.onRadio,required this.openLibrarySection});
+ const HomeScreen({super.key,this.active=true,required this.go,required this.onRadio,required this.openLibrarySection});
  @override State<HomeScreen> createState()=>_HomeScreenState();
 }
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
  Future<Map<String,dynamic>>? prayerTimes;
  Timer? clock;
  DateTime now=DateTime.now();
- @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});WidgetsBinding.instance.addObserver(this);
+ @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});WidgetsBinding.instance.addObserver(this);
   if(!kDebugMode)Future.delayed(const Duration(seconds:3),()async{
    if(!mounted)return;
    // Ask once for notification permission so update alerts can reach the user.
@@ -981,6 +1006,24 @@ class HomeTile extends StatelessWidget{
  @override Widget build(BuildContext context)=>Material(color:ink2,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:featured?gold.withValues(alpha:.7):Colors.white.withValues(alpha:.08)),gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:featured?[const Color(0xFF0E5A3E),ink2]:[const Color(0xFF083E2C),ink2])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.12),border:Border.all(color:gold.withValues(alpha:.4))),child:Icon(icon,color:gold,size:24)),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:10))])]))));
 }
 
+List<int> _extractPackPart((List<int>,String) args){
+ final zip=ZipDecoder().decodeBytes(args.$1);
+ final written=<int>[];
+ for(final f in zip.files){
+  if(!f.isFile)continue;
+  final name=f.name.split('/').last;
+  if(!name.endsWith('.webp'))continue;
+  final target=File('${args.$2}/$name');
+  if(!(target.existsSync()&&target.lengthSync()>20000)){
+   final tmp=File('${target.path}.tmp');
+   tmp.writeAsBytesSync(f.content as List<int>,flush:true);
+   tmp.renameSync(target.path);
+  }
+  final num=int.tryParse(name.substring(5,8))??0;
+  if(num>0)written.add(num);
+ }
+ return written;
+}
 class MushafScreen extends StatefulWidget{
  final VoidCallback? onHome;
  const MushafScreen({super.key,this.onHome});
@@ -1283,16 +1326,23 @@ class _MushafScreenState extends State<MushafScreen>{
   for(var d=1;d<=2;d++){final q=p-d;if(q>=1)printedPageFile(q).catchError((_)=>File(''));}
  }
  Future<int> cachedPageCount()async{
+  // Perf: one directory listing per folder instead of up to 604x4
+  // sequential exists()+length() calls, which ran repeatedly during
+  // pack download and stalled the UI.
   final dir=await getApplicationDocumentsDirectory();
-  var n=0;
-  for(var p=1;p<=604;p++){
-   final j=File('${dir.path}/mushaf_pages/page_${p.toString().padLeft(3,'0')}.jpg');
-   final g=File('${dir.path}/mushaf_pages_emerald_v1/page_${p.toString().padLeft(3,'0')}.png');
-   final v2=File('${dir.path}/mushaf_pages_emerald_v3/page_${p.toString().padLeft(3,'0')}.png');
-   final w=File('${dir.path}/mushaf_pages_webp/page_${p.toString().padLeft(3,'0')}.webp');
-   if((await w.exists()&&await w.length()>20000)||(await j.exists()&&await j.length()>50000)||(await g.exists()&&await g.length()>50000)||(await v2.exists()&&await v2.length()>50000))n++;
+  final found=<int>{};
+  for(final folder in ['mushaf_pages_webp','mushaf_pages','mushaf_pages_emerald_v1','mushaf_pages_emerald_v3']){
+   final d=Directory('${dir.path}/$folder');
+   if(!await d.exists())continue;
+   await for(final e in d.list()){
+    if(e is! File)continue;
+    final name=e.path.split('/').last;
+    final m=RegExp(r'page_(\d{3})\.').firstMatch(name);
+    if(m==null)continue;
+    if(await e.length()>20000)found.add(int.parse(m.group(1)!));
+   }
   }
-  return n;
+  return found.length;
  }
  // Fast offline pack (Said 2026-12-19: «تحميل الصفحات بتفضل تحمل»):
  // archive.org measured 30-86 KB/s per connection here, so a page took
@@ -1319,20 +1369,10 @@ class _MushafScreenState extends State<MushafScreen>{
     final resp=await http.Client().send(req).timeout(const Duration(minutes:10));
     if(resp.statusCode!=200)throw Exception('pack $i ${resp.statusCode}');
     final bytes=await resp.stream.toBytes();
-    final zip=ZipDecoder().decodeBytes(bytes);
-    for(final f in zip.files){
-     if(!f.isFile)continue;
-     final name=f.name.split('/').last;
-     if(!name.endsWith('.webp'))continue;
-     final target=File('${outDir.path}/$name');
-     if(!(await target.exists()&&await target.length()>20000)){
-      final tmp=File('${target.path}.tmp');
-      await tmp.writeAsBytes(f.content as List<int>,flush:true);
-      await tmp.rename(target.path);
-     }
-     final num=int.tryParse(name.substring(5,8))??0;
-     if(num>0)_pageFiles.remove(num);
-    }
+    // Perf: unzip+write ~18MB off the UI isolate; it used to freeze the
+    // whole app (library included) while each part extracted.
+    final written=await compute(_extractPackPart,(bytes,outDir.path));
+    for(final num in written)_pageFiles.remove(num);
     await prefs.setBool(doneKey,true);
    }catch(_){/* part retries next run; per-page fallback still works */}
    _dlDone=await cachedPageCount();update?.call((){});
@@ -1648,6 +1688,12 @@ class _MushafScreenState extends State<MushafScreen>{
   ]);
  }
 }
+List<dynamic> _parseArchiveFiles(String body){
+ final f=(jsonDecode(body)['files'] as List?)??[];
+ final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')&&(x['name']??'').toString().toLowerCase()!='muslem.mp3').toList();
+ a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));
+ return a;
+}
 class AudioScreen extends StatefulWidget{
  final Future<void> Function(String,String,{String album,bool isRadio}) onPlay;
  final VoidCallback? onOpenLive;
@@ -1677,6 +1723,8 @@ class _AudioScreenState extends State<AudioScreen>{
   onTap:()=>widget.onPlay(url,title,album:album),
  );
  final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
+ final Set<String> _expanded={};
+ Future<List<dynamic>>? _sharawyCollection;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
@@ -1692,13 +1740,34 @@ class _AudioScreenState extends State<AudioScreen>{
   ('عبد الحميد البساتيني',[('20240220_20240220_0219','بساتين')]),
   ('ابتهالات وتواشيح — غير منسوبة',[('20240220_20240220_0219','!بساتين|النقشبندي|طوبار|جل المنادي')]),
  ];
- @override void initState(){super.initState();reciters=load(api+'/reciters?language=ar','reciters');radios=load(api+'/radios?language=ar','radios');surahs=load('https://api.alquran.cloud/v1/surah','data').catchError((_)=>staticSurahs());}
+ @override void initState(){super.initState();reciters=cachedLoad(api+'/reciters?language=ar','reciters');radios=cachedLoad(api+'/radios?language=ar','radios');surahs=Future.value(staticSurahs());}
  static const ayahCounts=[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
  List<dynamic> staticSurahs()=>[for(var i=1;i<=114;i++){'number':i,'name':_MushafScreenState.surahNames[i-1],'numberOfAyahs':ayahCounts[i-1]}];
-  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=jsonDecode(r.body);final d=j[key]??j['data'];if(d is! List)throw Exception('format');return d;}
+  Future<List<dynamic>> load(String url,String key)async{final r=await http.get(Uri.parse(url)).timeout(const Duration(seconds:20));if(r.statusCode!=200)throw Exception('network');final j=await compute(jsonDecode,r.body);final d=(j as Map)[key]??j['data'];if(d is! List)throw Exception('format');return d;}
+  // Time-to-first-content (Said: «بتغيب اوى لما بتحمل»): show the last
+  // good response instantly from local cache, refresh in the background.
+  // No blocking spinner on repeat opens; first ever open still loads once.
+  Future<List<dynamic>> cachedLoad(String url,String key)async{
+   final prefs=await SharedPreferences.getInstance();
+   final cached=prefs.getString('lib_cache_$key');
+   Future<void> refresh()async{
+    try{
+     final fresh=await load(url,key);
+     await prefs.setString('lib_cache_$key',jsonEncode(fresh));
+     if(cached==null&&mounted)setState((){if(key=='reciters')reciters=Future.value(fresh);else radios=Future.value(fresh);});
+    }catch(_){/* keep showing cache; retry button covers first-load failure */}
+   }
+   if(cached!=null){
+    unawaited(refresh());
+    try{return (jsonDecode(cached) as List);}catch(_){}
+   }
+   final fresh=await load(url,key);
+   await prefs.setString('lib_cache_$key',jsonEncode(fresh));
+   return fresh;
+  }
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
  String archiveTitle(Map f){var t=(f['title']??'').toString().trim();t=t.replaceFirst(RegExp(r'^\d+\s*-\s*'),'');if(t.isEmpty||t=='المنشاوي')t=(f['name']??'').toString().replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');return t;}
- Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');final f=(jsonDecode(r.body)['files'] as List?)??[];final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')&&(x['name']??'').toString().toLowerCase()!='muslem.mp3').toList();a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));return a;}
+ Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');return compute(_parseArchiveFiles,r.body);}
  static const adhkarAudio=<(String,String,String)>[
   ('أذكار الصباح — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_assaba7.mp3'),
   ('أذكار المساء — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_lmasae.mp3'),
@@ -1731,14 +1800,14 @@ class _AudioScreenState extends State<AudioScreen>{
  @override Widget build(BuildContext context){
   final titles=['المسجد الأموي','تلاوات نادرة','بث الإذاعة','خواطر الشيخ الشعراوي','أذكار الصباح والمساء','المصحف المرتل','الرقية الشرعية','الابتهالات'];
   if(librarySection!=null){
-   final bodies=[umayyadTab(),rareHaflasTab(),radioTab(),sharawyTab(),staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),reciterTab(),staticAudioTab(ruqyahAudio,'الرقية الشرعية'),ibtihalatTab()];
+   final body=switch(librarySection){0=>umayyadTab(),1=>rareHaflasTab(),2=>radioTab(),3=>sharawyTab(),4=>staticAudioTab(adhkarAudio,'أذكار الصباح والمساء'),5=>reciterTab(),6=>staticAudioTab(ruqyahAudio,'الرقية الشرعية'),_=>ibtihalatTab()};
    return Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(10,10,10,4),child:Row(children:[
      IconButton(onPressed:()=>setState(()=>librarySection=null),icon:const Icon(Icons.arrow_forward,color:gold,size:28)),
      Expanded(child:Text(titles[librarySection!],textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:22,fontWeight:FontWeight.bold))),
      const SizedBox(width:48),
     ])),
-    Expanded(child:bodies[librarySection!]),
+    Expanded(child:body),
    ]);
   }
   return Container(color:const Color(0xFF075233),child:ListView(padding:const EdgeInsets.fromLTRB(16,14,16,18),children:[
@@ -1863,10 +1932,11 @@ class _AudioScreenState extends State<AudioScreen>{
       }
      }
      if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
-     return ListView(padding:const EdgeInsets.all(14),children:[
-      section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت'),
-      ...tracks.map((t)=>Card(color:ink2,child:audioTile(title:t.title,url:t.url,album:'الابتهالات — $singer',dense:true))),
-     ]);
+     return ListView.builder(padding:const EdgeInsets.all(14),itemCount:tracks.length+1,itemBuilder:(c,i){
+      if(i==0)return section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت');
+      final t=tracks[i-1];
+      return Card(color:ink2,child:audioTile(title:t.title,url:t.url,album:'الابتهالات — $singer',dense:true));
+     });
     },
    )),
   ]);
@@ -1893,16 +1963,18 @@ class _AudioScreenState extends State<AudioScreen>{
  });
  Widget reciterCard(Map<String,dynamic> r){
   final ms=(r['moshaf'] as List?)??[];final m=ms.isEmpty?null:Map<String,dynamic>.from(ms.first as Map);final server=(m?['server']??'').toString();final name=(r['_display']??r['name']??'قارئ').toString();
-  return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.16))),child:ExpansionTile(leading:CircleAvatar(backgroundColor:ink3,child:const Icon(Icons.headphones,color:gold)),title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),subtitle:Text((m?['name']??'تلاوات').toString(),style:const TextStyle(color:Colors.white54,fontSize:11)),children:[if(server.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا يوجد رابط صوت متاح')),if(server.isNotEmpty)FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(!s.hasData)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));return Column(children:s.data!.map((raw){final x=Map<String,dynamic>.from(raw as Map);final no=x['number'] as int;final url=server+no.toString().padLeft(3,'0')+'.mp3';return audioTile(title:name+' — '+x['name'].toString(),url:url,album:'تلاوات القرآن الكريم',subtitle:x['numberOfAyahs'].toString()+' آية',dense:true);}).toList());})]));
+  return Card(color:ink2,margin:const EdgeInsets.only(bottom:8),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:gold.withValues(alpha:.16))),child:ExpansionTile(onExpansionChanged:(v)=>setState(()=>v?_expanded.add('rec$name'):_expanded.remove('rec$name')),leading:CircleAvatar(backgroundColor:ink3,child:const Icon(Icons.headphones,color:gold)),title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),subtitle:Text((m?['name']??'تلاوات').toString(),style:const TextStyle(color:Colors.white54,fontSize:11)),children:[if(_expanded.contains('rec$name')&&server.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('لا يوجد رابط صوت متاح')),if(_expanded.contains('rec$name')&&server.isNotEmpty)FutureBuilder<List<dynamic>>(future:surahs,builder:(c,s){if(!s.hasData)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));return Column(children:s.data!.map((raw){final x=Map<String,dynamic>.from(raw as Map);final no=x['number'] as int;final url=server+no.toString().padLeft(3,'0')+'.mp3';return audioTile(title:name+' — '+x['name'].toString(),url:url,album:'تلاوات القرآن الكريم',subtitle:x['numberOfAyahs'].toString()+' آية',dense:true);}).toList());})]));
  }
  Widget radioTab()=>FutureBuilder<List<dynamic>>(future:radios,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return retry('تعذر تحميل الإذاعات',()=>setState(()=>radios=load(api+'/radios?language=ar','radios')));
   final list=s.data!.map((x)=>Map<String,dynamic>.from(x as Map)).toList();
-  return ListView(padding:const EdgeInsets.all(14),children:[
-   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.radio,color:gold,size:38),const SizedBox(height:8),const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('بث مباشر من المصدر',style:TextStyle(color:Colors.white60,fontSize:11)),const SizedBox(height:12),FilledButton.icon(onPressed:()=>widget.onOpenLive?.call(),icon:const Icon(Icons.play_arrow),label:const Text('استمع الآن'))])),
-   section('كل الإذاعات','اختر الإذاعة التي تفضلها'),...list.map((r)=>ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold))))
-  ]);
+  return ListView.builder(padding:const EdgeInsets.all(14),itemCount:list.length+2,itemBuilder:(c,i){
+   if(i==0)return Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[const Icon(Icons.radio,color:gold,size:38),const SizedBox(height:8),const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold)),const Text('بث مباشر من المصدر',style:TextStyle(color:Colors.white60,fontSize:11)),const SizedBox(height:12),FilledButton.icon(onPressed:()=>widget.onOpenLive?.call(),icon:const Icon(Icons.play_arrow),label:const Text('استمع الآن'))]));
+   if(i==1)return section('كل الإذاعات','اختر الإذاعة التي تفضلها');
+   final r=list[i-2];
+   return ListTile(leading:const Icon(Icons.podcasts,color:gold),title:Text((r['name']??'إذاعة').toString(),style:const TextStyle(color:Colors.white)),trailing:IconButton(onPressed:()=>playRadio(r),icon:const Icon(Icons.play_circle,color:gold)));
+  });
  });
 
  // تلاوات موثقة من المسجد الأموي بدمشق (مصدرها archive.org، تم التحقق من كل ملف)
@@ -1961,10 +2033,11 @@ class _AudioScreenState extends State<AudioScreen>{
   return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
    ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
+    onExpansionChanged:(v)=>setState(()=>v?_expanded.add('rare${e.$2}'):_expanded.remove('rare${e.$2}')),
     leading:const Icon(Icons.library_music,color:gold),
     title:Text(e.$1,style:const TextStyle(color:pale)),
     subtitle:const Text('تسجيلات أرشيفية',style:TextStyle(color:Colors.white54,fontSize:11)),
-    children:[FutureBuilder<List<dynamic>>(future:archiveCached(e.$2),builder:(c,s){
+    children:[if(_expanded.contains('rare${e.$2}'))FutureBuilder<List<dynamic>>(future:archiveCached(e.$2),builder:(c,s){
      if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
      if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
      return Column(children:(s.data??[]).map((f){
@@ -1980,7 +2053,7 @@ class _AudioScreenState extends State<AudioScreen>{
   // elsharawy.com now blocks automated access, so use the complete
   // archive.org collection of the Shaykh's Khawatir recordings.
   const collection='Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm';
-  final files=await archive(collection);
+  final files=await (_sharawyCollection??=archive(collection));
   final prefix=surahNumber<=50?surahNumber.toString().padLeft(3,'0')+'_':(surahNumber<=60?'051_':'061_');
   final found=<Map<String,String>>[];
   for(final raw in files){
@@ -1998,9 +2071,11 @@ class _AudioScreenState extends State<AudioScreen>{
    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
    if(s.hasError||!s.hasData)return retry('تعذر تحميل فهرس السور',()=>setState(()=>surahs=load('https://api.alquran.cloud/v1/surah','data')));
    final items=s.data!.take(114).toList();
-   return ListView(
+   return ListView.builder(
     padding:const EdgeInsets.all(14),
-    children:[
+    itemCount:items.length+3,
+    itemBuilder:(c,idx){
+     if(idx==0)return Column(children:[
      Container(
       padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0E5A3E),ink2]),border:Border.all(color:gold.withValues(alpha:.42))),
@@ -2016,7 +2091,9 @@ class _AudioScreenState extends State<AudioScreen>{
      ),
      const SizedBox(height:14),
      section('خواطر القرآن الكريم','افتح السورة لعرض الحلقات الصوتية المتاحة'),
-     ...items.map((raw){
+     ]);
+     if(idx<=items.length){
+      final raw=items[idx-1];
       final surah=Map<String,dynamic>.from(raw as Map);
       final number=surah['number'] as int;
       final name=surah['name'].toString();
@@ -2024,11 +2101,12 @@ class _AudioScreenState extends State<AudioScreen>{
        color:ink2,
        margin:const EdgeInsets.only(bottom:7),
        child:ExpansionTile(
+        onExpansionChanged:(v)=>setState(()=>v?_expanded.add('sh$number'):_expanded.remove('sh$number')),
         leading:CircleAvatar(backgroundColor:ink3,child:Text(number.toString(),style:const TextStyle(color:gold,fontSize:12))),
         title:Text(name,style:const TextStyle(color:pale,fontWeight:FontWeight.w600)),
         subtitle:Text('خواطر سورة '+name,style:const TextStyle(color:Colors.white54,fontSize:10)),
         children:[
-         FutureBuilder<List<Map<String,String>>>(
+         if(_expanded.contains('sh$number'))FutureBuilder<List<Map<String,String>>>(
           future:sharawyCache.putIfAbsent(number,()=>loadSharawyEpisodes(number)),
           builder:(c,episodes){
            if(episodes.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(14),child:LinearProgressIndicator(color:gold));
@@ -2045,7 +2123,8 @@ class _AudioScreenState extends State<AudioScreen>{
         ],
        ),
       );
-     }),
+     }
+     return Column(children:[
      const SizedBox(height:8),
      Card(color:ink2,child:ListTile(
       leading:const Icon(Icons.radio,color:gold),
@@ -2054,22 +2133,23 @@ class _AudioScreenState extends State<AudioScreen>{
       trailing:const Icon(Icons.open_in_new,color:gold),
       onTap:()=>launchUrl(Uri.parse('https://misrquran.gov.eg/programmes/details/b0bcd502-20c1-4b53-a342-3d3f2f99b3c8'),mode:LaunchMode.externalApplication),
      )),
-    ],
+     ]);
+    },
    );
   },
- );
- Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
+ ); Widget section(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),Text(b,style:const TextStyle(color:Colors.white54,fontSize:11))]));
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
 
 class PrayerScreen extends StatefulWidget{
+ final bool active;
  final Future<void> Function(String,String,{String album,bool isRadio})? onPlay;
- const PrayerScreen({super.key,this.onPlay});
+ const PrayerScreen({super.key,this.active=true,this.onPlay});
  @override State<PrayerScreen> createState()=>_PrayerScreenState();
 }
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
- @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState(()=>now=DateTime.now());});_restoreAlerts();}
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
  @override void dispose(){timer?.cancel();super.dispose();}
  Future<void> _restoreAlerts()async{
   try{
