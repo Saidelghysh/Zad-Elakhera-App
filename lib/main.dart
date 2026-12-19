@@ -844,7 +844,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    activeTransfer=await FileDownloader().transfers.start(task);
    final transfer=activeTransfer;
    if(!mounted)return;
-   showDialog(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
+   await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
     canPop:false,
     child:AlertDialog(
      backgroundColor:ink2,
@@ -1241,10 +1241,10 @@ class _MushafScreenState extends State<MushafScreen>{
   if(_dlDone>=604)await prefs.setBool('mushaf_download_all',false);
   update?.call((){});
  }
- void showDownloadAll()async{
+ Future<void> showDownloadAll()async{
   _dlDone=await cachedPageCount();
   if(!mounted)return;
-  showDialog(context:context,barrierDismissible:false,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+  await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
    backgroundColor:ink2,
    title:const Text('المصحف بدون إنترنت',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
