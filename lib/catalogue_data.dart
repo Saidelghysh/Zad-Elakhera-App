@@ -122,6 +122,7 @@ const bundledIbtihalat=<String,List<List<String>>>{
   ['6 يا مؤنسي في وحدتي  _.','https://archive.org/download/20240220_20240220_0219/056%20%206%20%D9%8A%D8%A7%20%D9%85%D8%A4%D9%86%D8%B3%D9%8A%20%D9%81%D9%8A%20%D9%88%D8%AD%D8%AF%D8%AA%D9%8A%20%20_..mp3'],
  ],
 };
+const bundledSharawy=<int,List<List<String>>>{
  1:[
   ['سورة الفاتحة','https://archive.org/download/Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm/001_Al-Fatihah.mp3'],
  ],

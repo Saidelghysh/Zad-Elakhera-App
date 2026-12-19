@@ -737,6 +737,44 @@ class PrayerTimeService{
   return loadToday();
  }
 }
+
+// Umm al-Qura Hijri conversion, in-app table 1440-1465 AH (no network).
+// Verified: 19 Dec 2026 = 10 Rajab 1448. Day rolls over at local midnight.
+const _ummAlQuraMonthDays=<List<int>>[[29,30,29,30,30,30,29,30,29,30,29,29],[30,29,30,29,30,30,29,30,30,29,30,29],[29,30,29,30,29,30,29,30,30,29,30,29],[30,29,30,29,30,29,30,29,30,29,30,30],[29,30,29,30,30,29,29,30,29,30,29,30],[29,30,30,30,29,30,29,29,30,29,29,30],[29,30,30,30,29,30,30,29,29,30,29,29],[30,29,30,30,30,29,30,29,30,29,30,29],[29,30,29,30,30,29,30,30,29,30,29,30],[29,29,30,29,30,29,30,30,29,30,30,29],[30,29,30,29,29,30,29,30,29,30,30,29],[30,30,29,30,29,29,30,29,30,29,30,29],[30,30,30,29,30,29,29,30,29,30,29,30],[29,30,30,30,29,29,30,29,30,29,30,29],[29,30,30,30,29,30,29,30,29,30,29,30],[29,29,30,30,29,30,29,30,30,29,30,29],[30,29,29,30,29,30,29,30,30,30,29,30],[29,30,29,29,30,29,29,30,30,29,30,30],[30,29,30,29,29,30,29,29,30,30,29,30],[30,30,29,30,29,29,30,29,29,30,30,29],[30,30,29,30,29,30,29,30,29,29,30,30],[29,30,29,30,30,29,30,29,30,29,30,29],[30,29,30,29,30,29,30,29,30,30,29,30],[29,30,29,29,30,29,30,30,29,30,30,29],[30,29,30,29,29,30,29,30,29,30,30,30],[29,30,29,30,29,29,30,29,29,30,30,30]];
+(int,int,int) hijriFromGregorian(DateTime date){
+ var days=DateTime(date.year,date.month,date.day).difference(DateTime(2018,9,11)).inDays;
+ var year=1440;
+ while(days>=_ummAlQuraMonthDays[year-1440].fold(0,(a,b)=>a+b)){days-=_ummAlQuraMonthDays[year-1440].fold(0,(a,b)=>a+b);year++;}
+ var month=1;
+ while(days>=_ummAlQuraMonthDays[year-1440][month-1]){days-=_ummAlQuraMonthDays[year-1440][month-1];month++;}
+ return (year,month,days+1);
+}
+String _arabicIndic(int n)=>n.toString().replaceAllMapped(RegExp(r'[0-9]'),(m)=>'٠١٢٣٤٥٦٧٨٩'[int.parse(m.group(0)!)]);
+Widget hijriPill(){
+ final now=DateTime.now();
+ final h=hijriFromGregorian(now);
+ const weekdays=['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+ const months=['محرم','صفر','ربيع الأول','ربيع الآخر','جمادى الأولى','جمادى الآخرة','رجب','شعبان','رمضان','شوال','ذو القعدة','ذو الحجة'];
+ const gregMonths=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+ return Container(
+  margin:const EdgeInsets.only(top:16),
+  padding:const EdgeInsets.all(3),
+  decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold,width:1.6)),
+  child:Container(
+   padding:const EdgeInsets.symmetric(horizontal:18,vertical:8),
+   decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.75)),color:ink.withValues(alpha:.35)),
+   child:Column(children:[
+    Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+     const Icon(Icons.nightlight_round,color:gold,size:26),
+     const SizedBox(width:10),
+     Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text('${weekdays[now.weekday-1]} ${_arabicIndic(h.$3)} ${months[h.$2-1]} ${_arabicIndic(h.$1)} هـ',style:const TextStyle(color:gold,fontSize:24,fontWeight:FontWeight.bold)))),
+    ]),
+    Text('${now.day} ${gregMonths[now.month-1]} ${now.year}',style:const TextStyle(color:paper,fontSize:12)),
+   ]),
+  ),
+ );
+}
+
 class HomeScreen extends StatefulWidget{
  final bool active;
  final ValueChanged<int> go;
@@ -982,7 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]))),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
-    const SizedBox(height:26),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
+    hijriPill(),const SizedBox(height:22),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
     const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
    ])
