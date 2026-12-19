@@ -27,6 +27,7 @@ import 'package:workmanager/workmanager.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'logo_data.dart';
+import 'opening_pages_data.dart';
 import 'pre_prayer_sound.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
@@ -1367,6 +1368,12 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Widget printedPage(int p,BuildContext c){
   if(_textMode||_textFallback.contains(p))return qcfPage(p,c);
+  if(p<=2){
+   // Definitive opening-page path (2.3.33): bundled pre-cropped
+   // standalone image decoded from embedded data. No download, no
+   // cache file, no runtime crop/recolour can bypass or stale this.
+   return Container(color:paper,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.memory(base64Decode(p==1?openingPage1Base64:openingPage2Base64),fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
+  }
   return Container(
    color:p<=2?paper:Colors.white,
    child:FutureBuilder<File>(
@@ -1419,7 +1426,7 @@ class _MushafScreenState extends State<MushafScreen>{
    _ctlRevision=revision;
    final target=page-1;
    WidgetsBinding.instance.addPostFrameCallback((_){
-    if(_pageCtl!=null&&_pageCtl!.hasClients&&(_pageCtl!.page??target).round()!=target)_pageCtl!.jumpToPage(target);
+    if(_pageCtl!=null&&_pageCtl!.hasClients)_pageCtl!.jumpToPage(target);
    });
   }
   return PageView.builder(
@@ -1547,7 +1554,7 @@ class _MushafScreenState extends State<MushafScreen>{
     child:Row(children:[
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(surahName,style:const TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold),maxLines:1,overflow:TextOverflow.ellipsis),
-      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1),
+      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604 · 2.3.33',style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1),
      ])),
      hdrBtn(Icons.home_outlined,'الرئيسية',widget.onHome),
      if(bookmark!=null&&bookmark!=page)hdrBtn(Icons.bookmarks_outlined,'مرجعك: صفحة $bookmark — أكمل من حيث وقفت',goBookmark),
