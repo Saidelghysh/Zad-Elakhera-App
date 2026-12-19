@@ -1554,7 +1554,7 @@ class _MushafScreenState extends State<MushafScreen>{
     child:Row(children:[
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(surahName,style:const TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold),maxLines:1,overflow:TextOverflow.ellipsis),
-      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604 · 2.3.33',style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1),
+      FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page/604',style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1)),
      ])),
      hdrBtn(Icons.home_outlined,'الرئيسية',widget.onHome),
      if(bookmark!=null&&bookmark!=page)hdrBtn(Icons.bookmarks_outlined,'مرجعك: صفحة $bookmark — أكمل من حيث وقفت',goBookmark),
