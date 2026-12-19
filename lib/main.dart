@@ -1007,7 +1007,7 @@ class _MushafScreenState extends State<MushafScreen>{
    setState((){
     page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
     bookmark=p.getInt('mushaf_bookmark_page');
-    reminderTime=p.getString('mushaf_reminder_time');
+    reminderTime=p.getString('mushaf_reminder_time');_textMode=p.getBool('mushaf_text_mode')??false;
     syncSurahFromPage(page);
     revision++;
    });
@@ -1184,6 +1184,7 @@ class _MushafScreenState extends State<MushafScreen>{
   0.487,0.421,0.039,0,3.4,
   -0.319,0.199,1.001,0,-3.8,
   0,0,0,1,0];
+ bool _textMode=false;
  bool _dlAll=false;int _dlDone=0;bool _dlCancel=false;
  Future<File> printedPageFile(int p){
   return _pageFiles.putIfAbsent(p,()async{
@@ -1271,9 +1272,9 @@ class _MushafScreenState extends State<MushafScreen>{
  // wider ornament reaching the scan edges.
  Widget printedPageImage(File file,int p){
   // source rect containing the full printed frame + headers + number
-  final double rx=p==1?20:p==2?130:p.isOdd?62:230;
+  final double rx=p==1?15:p==2?125:p.isOdd?62:230;
   final double ry=p<=2?0:92;
-  final double rw=p<=2?1232:1088;
+  final double rw=p<=2?1240:1088;
   final double rh=p<=2?1976:1780;
   final double cx=rx+rw/2,cy=ry+rh/2;
   return LayoutBuilder(builder:(ctx,constraints){
@@ -1294,7 +1295,7 @@ class _MushafScreenState extends State<MushafScreen>{
   });
  }
  Widget printedPage(int p,BuildContext c){
-  if(_textFallback.contains(p))return qcfPage(p,c);
+  if(_textMode||_textFallback.contains(p))return qcfPage(p,c);
   return Container(
    color:Colors.white,
    child:FutureBuilder<File>(
@@ -1476,6 +1477,7 @@ class _MushafScreenState extends State<MushafScreen>{
      hdrBtn(reminderTime==null?Icons.notifications_none:Icons.notifications_active,'تذكير يومي بالتلاوة',setReminder),
      hdrBtn(Icons.list_alt_rounded,'فهرس السور',showIndex),
      hdrBtn(Icons.find_in_page_outlined,'الانتقال إلى صفحة',jump),
+     hdrBtn(_textMode?Icons.image_outlined:Icons.menu_book_outlined,_textMode?'قراءة الصورة':'قراءة النص بدلًا من الصورة',()async{setState(()=>_textMode=!_textMode);final pr=await SharedPreferences.getInstance();await pr.setBool('mushaf_text_mode',_textMode);}),
      hdrBtn(Icons.download_for_offline_outlined,'تحميل المصحف كاملًا بدون إنترنت',showDownloadAll),
     ]),
    ),
