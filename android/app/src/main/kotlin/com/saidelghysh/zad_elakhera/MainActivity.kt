@@ -66,6 +66,7 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
                     "permissionStatus" -> result.success(permissionStatus())
+                    "canInstallPackages" -> result.success(canInstallPackages())
                     "updateWidget" -> {
                         val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                         prefs.edit()
@@ -243,11 +244,20 @@ class MainActivity : AudioServiceActivity() {
             } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 .setData(Uri.parse("package:$packageName"))
             "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            "install" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                    .setData(Uri.parse("package:$packageName"))
+            } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:$packageName"))
             else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 .setData(Uri.parse("package:$packageName"))
         }
         try { startActivity(intent) } catch (_: Exception) {}
     }
+
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
 
     private fun permissionStatus(): Map<String, Boolean> {
         fun granted(permission: String) =

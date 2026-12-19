@@ -825,6 +825,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    text:'تطبيق زاد الآخرة 🌙\nرفيقٌ إلى الطمأنينة والنور، يضم المصحف الشريف والأذكار ومواقيت الصلاة ومكتبة التلاوات.\nصدقة جارية على روح الحاج عبدالحميد إبراهيم الغايش رحمه الله.\n\nلتحميل التطبيق مباشرة (آخر إصدار):\nhttps://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk',
   ));
  }
+ bool _updateDownloadActive=false;
  bool _isNewerVersion(String latest,String current)=>zadIsNewerVersion(latest,current);
  Future<void> _checkForUpdate({bool silent=false}) async {
   try{
@@ -848,7 +849,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    showDialog(context:context,builder:(ctx)=>AlertDialog(
     backgroundColor:ink2,
     title:const Text('يتوفر تحديث جديد',style:TextStyle(color:pale)),
-    content:Text('الإصدار المتاح: $latest\nاضغط «تحديث الآن» وسيتم التنزيل داخل التطبيق مباشرة مع شريط تقدم، ثم تظهر شاشة تثبيت أندرويد — بدون متصفح وبدون البحث عن ملفات. بياناتك وإعداداتك ستظل محفوظة.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
+    content:Text('الإصدار المتاح: $latest\nاضغط «تحديث الآن» وسيتم التنزيل داخل التطبيق مباشرة مع شريط تقدم، ثم تظهر شاشة تثبيت أندرويد — بدون متصفح وبدون البحث عن ملفات. بياناتك وإعداداتك ستظل محفوظة.\n\nلو لم تظهر شاشة التثبيت، يمكنك تنزيل أحدث إصدار من الرابط الثابت وتثبيته فوق التطبيق دون حذف بياناتك.',style:const TextStyle(color:Colors.white70,height:1.6)),
     actions:[
      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
      FilledButton.icon(onPressed:(){Navigator.pop(ctx);_downloadAndInstallUpdate(download,latest);},icon:const Icon(Icons.system_update_alt),label:const Text('تحديث الآن')),
@@ -858,36 +859,59 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
   }
  }
- Future<void> _installDownloadedApk(String path,String version)async{
-  final result=await OpenFilex.open(path,type:'application/vnd.android.package-archive');
-  if(!mounted||result.type==ResultType.done)return;
-  showDialog(context:context,builder:(ctx)=>AlertDialog(
+ Future<void> _showInstallFallback(String path,String version,{required bool permissionMissing,String? detail})async{
+  if(!mounted)return;
+  await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
    backgroundColor:ink2,
-   title:const Text('السماح بالتثبيت',style:TextStyle(color:pale)),
-   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق، لكن أندرويد يحتاج إذنك للتثبيت.\n\nإذا ظهرت شاشة «تثبيت تطبيقات غير معروفة» فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:const TextStyle(color:Colors.white70,height:1.6)),
+   title:Text(permissionMissing?'السماح بالتثبيت':'اكتمل التنزيل',style:const TextStyle(color:pale)),
+   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق${permissionMissing?'، لكن أندرويد يحتاج إذنك لتثبيت التطبيقات من زاد الآخرة':''}.\n\n${permissionMissing?'اضغط «فتح إعدادات السماح»، فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.':'اضغط «تثبيت الآن» لفتح شاشة تثبيت أندرويد. إذا لم تظهر، استخدم «تنزيل من الرابط الثابت».'}${detail==null?'':'\n\n$detail'}',style:const TextStyle(color:Colors.white70,height:1.6)),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
     TextButton.icon(onPressed:(){launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('تنزيل من الرابط الثابت')),
+    if(permissionMissing)TextButton.icon(onPressed:()async{try{await const AndroidIntent(action:'android.settings.MANAGE_UNKNOWN_APP_SOURCES',data:'package:com.saidelghysh.zad_elakhera').launch();}catch(_){await ZadNative.openSettings('install');}},icon:const Icon(Icons.settings_rounded),label:const Text('فتح إعدادات السماح')),
     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_installDownloadedApk(path,version);},icon:const Icon(Icons.system_update_alt),label:const Text('تثبيت الآن')),
    ],
   ));
  }
+ Future<void> _installDownloadedApk(String path,String version)async{
+  final file=File(path);
+  if(!await file.exists()||await file.length()<1024*1024){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('ملف التحديث غير مكتمل، حاول التنزيل مرة أخرى.')));
+   return;
+  }
+  if(!await ZadNative.canInstallPackages()){
+   await _showInstallFallback(path,version,permissionMissing:true);
+   return;
+  }
+  try{
+   final result=await OpenFilex.open(path,type:'application/vnd.android.package-archive').timeout(const Duration(seconds:20));
+   if(result.type==ResultType.done)return;
+   debugPrint('APK installer did not open: ${result.type} ${result.message}');
+   await _showInstallFallback(path,version,permissionMissing:result.type==ResultType.permissionDenied,detail:'لم تظهر شاشة التثبيت تلقائيًا، لكن ملف التحديث محفوظ داخل التطبيق.');
+  }catch(e){
+   debugPrint('APK installer launch failed: $e');
+   await _showInstallFallback(path,version,permissionMissing:false,detail:'لم تظهر شاشة التثبيت تلقائيًا، لكن ملف التحديث محفوظ داخل التطبيق.');
+  }
+ }
  Future<void> _downloadAndInstallUpdate(String url,String version) async {
-  // Reuse an already-downloaded APK for this version: no re-download, no browser.
+  if(_updateDownloadActive){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تنزيل التحديث جارٍ بالفعل.')));
+   return;
+  }
+  _updateDownloadActive=true;
   try{
-   final prefs=await SharedPreferences.getInstance();
-   final savedPath=prefs.getString('update_downloaded_path');
-   if(prefs.getString('update_downloaded_version')==version&&savedPath!=null){
-    final saved=File(savedPath);
-    if(await saved.exists()&&await saved.length()>1024*1024){
-     await _installDownloadedApk(savedPath,version);
-     return;
+   // Reuse an already-downloaded APK for this version: no re-download, no browser.
+   try{
+    final prefs=await SharedPreferences.getInstance();
+    final savedPath=prefs.getString('update_downloaded_path');
+    if(prefs.getString('update_downloaded_version')==version&&savedPath!=null){
+     final saved=File(savedPath);
+     if(await saved.exists()&&await saved.length()>1024*1024){
+      await _installDownloadedApk(savedPath,version);
+      return;
+     }
     }
-   }
-  }catch(e){debugPrint('Saved update check failed: $e');}
-  Transfer? activeTransfer;
-  var dialogOpen=true;
-  try{
+   }catch(e){debugPrint('Saved update check failed: $e');}
    await FileDownloader().start(autoCleanDatabase:true);
    FileDownloader().configureNotification(
     running:const TaskNotification('زاد الآخرة','جارٍ تنزيل التحديث: {filename}'),
@@ -907,10 +931,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     updates:Updates.statusAndProgress,
     transferHints:{TransferHint.userInitiated,TransferHint.largeFile},
    );
-   activeTransfer=await FileDownloader().transfers.start(task);
-   final transfer=activeTransfer;
+   final transfer=await FileDownloader().transfers.start(task);
    if(!mounted)return;
-   await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>PopScope(
+
+   var dialogOpen=true;
+   var dialogShown=false;
+   var closeRequested=false;
+   var cancelRequested=false;
+   void closeDialog(){
+    if(!dialogOpen)return;
+    dialogOpen=false;
+    if(dialogShown&&mounted){
+     Navigator.of(context,rootNavigator:true).pop();
+    }else{
+     // Completion beat the first frame: builder closes it as soon as shown,
+     // instead of popping whatever route is underneath.
+     closeRequested=true;
+    }
+   }
+
+   // IMPORTANT: do not await this dialog. It is intentionally
+   // non-dismissible; awaiting it before transfer.file deadlocked the old
+   // flow at 100%, so completion/install code below was never reached.
+   unawaited(showDialog<void>(context:context,barrierDismissible:false,builder:(ctx){
+    dialogShown=true;
+    if(closeRequested){
+     WidgetsBinding.instance.addPostFrameCallback((_){
+      if(ctx.mounted)Navigator.of(ctx,rootNavigator:true).pop();
+     });
+    }
+    return PopScope(
     canPop:false,
     child:AlertDialog(
      backgroundColor:ink2,
@@ -924,28 +974,87 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
        Align(alignment:Alignment.centerLeft,child:Text('${((v??0)*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
       ])),
       const SizedBox(height:8),
-      const Text('ستصلك أيضًا رسالة عند اكتمال التنزيل.',style:TextStyle(color:Colors.white54,fontSize:11)),
+      ValueListenableBuilder<TaskStatus>(valueListenable:transfer.statusNotifier,builder:(c,status,_)=>Text(
+       status==TaskStatus.complete?'اكتمل التنزيل، جارٍ تجهيز التثبيت…':status==TaskStatus.paused?'التنزيل متوقف مؤقتًا…':'ستصلك أيضًا رسالة عند اكتمال التنزيل.',
+       style:const TextStyle(color:Colors.white54,fontSize:11))),
      ]),
+     actions:[
+      TextButton(onPressed:(){
+       cancelRequested=true;
+       closeDialog();
+       unawaited(FileDownloader().cancelTaskWithId(transfer.taskId));
+      },child:const Text('إلغاء التنزيل')),
+      TextButton.icon(onPressed:(){launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('الرابط الثابت')),
+     ],
     ),
-   ));
-   final file=await transfer.file;
+   );}).whenComplete(()=>dialogOpen=false));
+
+   File file;
+   try{
+    // Watchdog: no progress/status change for three minutes surfaces an
+    // error/fallback instead of leaving the dialog stuck (including 100%).
+    var lastProgress=transfer.progress;
+    var lastStatus=transfer.status;
+    var lastChange=DateTime.now();
+    final completion=Completer<File>();
+    final watchdog=Timer.periodic(const Duration(seconds:5),(_){
+     if(completion.isCompleted)return;
+     if(transfer.progress!=lastProgress||transfer.status!=lastStatus){
+      lastProgress=transfer.progress;
+      lastStatus=transfer.status;
+      lastChange=DateTime.now();
+     }else if(DateTime.now().difference(lastChange)>const Duration(minutes:3)){
+      completion.completeError(TimeoutException('توقف تنزيل التحديث دون تقدم'));
+     }
+    });
+    unawaited(transfer.file.then((downloaded){
+     if(!completion.isCompleted)completion.complete(downloaded);
+    },onError:(Object error,StackTrace stack){
+     if(!completion.isCompleted)completion.completeError(error,stack);
+    }));
+    try{
+     file=await completion.future.timeout(const Duration(minutes:30),onTimeout:(){
+      throw TimeoutException('استغرق تنزيل التحديث وقتًا طويلًا');
+     });
+    }finally{
+     watchdog.cancel();
+    }
+   }catch(e){
+    closeDialog();
+    if(cancelRequested)return;
+    // If bytes reached disk despite a stalled final status, offer install
+    // from the saved file instead of trapping the user in the dialog.
+    try{
+     final partial=File(await task.filePath());
+     if((transfer.progress??0)>=1&&await partial.exists()&&await partial.length()>1024*1024){
+      final prefs=await SharedPreferences.getInstance();
+      await prefs.setString('update_downloaded_path',partial.path);
+      await prefs.setString('update_downloaded_version',version);
+      await _showInstallFallback(partial.path,version,permissionMissing:!await ZadNative.canInstallPackages(),detail:'وصل التنزيل إلى 100% لكن تأكيد الاكتمال تأخر. يمكنك محاولة التثبيت الآن أو استخدام الرابط الثابت.');
+      return;
+     }
+    }catch(_){}
+    rethrow;
+   }
+   closeDialog();
    if(!await file.exists()||await file.length()<1024*1024)throw Exception('ملف التحديث غير مكتمل');
-   if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
    final prefs=await SharedPreferences.getInstance();
    await prefs.setString('update_downloaded_path',file.path);
    await prefs.setString('update_downloaded_version',version);
    await _installDownloadedApk(file.path,version);
   }catch(e){
-   if(dialogOpen&&mounted){Navigator.of(context,rootNavigator:true).pop();dialogOpen=false;}
-   if(mounted)showDialog(context:context,builder:(ctx)=>AlertDialog(
+   debugPrint('Update download/install failed: $e');
+   if(mounted)await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
      backgroundColor:ink2,
      title:const Text('تعذر إتمام التحديث',style:TextStyle(color:pale)),
-     content:const Text('حدثت مشكلة أثناء تنزيل التحديث داخل التطبيق.\n\nملحوظة: لو حصلت مشكلة في التحديث، رجاءً حذف التطبيق وتنزيله مرة أخرى.',style:TextStyle(color:Colors.white70,height:1.6)),
+     content:const Text('حدثت مشكلة أو توقف أثناء تنزيل التحديث داخل التطبيق. جرّب مرة أخرى، أو نزّل أحدث إصدار من الرابط الثابت وثبّته فوق التطبيق دون حذف بياناتك.',style:TextStyle(color:Colors.white70,height:1.6)),
      actions:[
       TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),
       FilledButton.icon(onPressed:(){Navigator.pop(ctx);launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('تنزيل من الرابط الثابت')),
      ],
     ));
+  }finally{
+   _updateDownloadActive=false;
   }
  }
  void _showSettings(){
@@ -3076,6 +3185,9 @@ class ZadNative{
  }
  static Future<void> openSettings(String which)async{
   try{await _ch.invokeMethod('openSettings',{'which':which});}catch(_){}
+ }
+ static Future<bool> canInstallPackages()async{
+  try{return await _ch.invokeMethod<bool>('canInstallPackages')??true;}catch(_){return true;}
  }
  static Future<Map<String,bool>> permissionStatus()async{
   try{final r=await _ch.invokeMapMethod<String,dynamic>('permissionStatus');
