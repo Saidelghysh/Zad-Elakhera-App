@@ -1723,7 +1723,6 @@ class _AudioScreenState extends State<AudioScreen>{
   ]),
   onTap:()=>widget.onPlay(url,title,album:album),
  );
- final Map<int,Future<List<Map<String,String>>>> sharawyCache={};
  // Instant catalogue (Said: «الابتهالات وخواطر الشعراوي بتتاخر»): bundled
  // metadata shows immediately; archive.org refresh replaces it in background.
  final Map<String,List<List<String>>> _ibtihalLive={};
@@ -1938,7 +1937,6 @@ class _AudioScreenState extends State<AudioScreen>{
     ))),
    ]);
   }
-  final entry=ibtihalSingers.firstWhere((e)=>e.$1==singer);
   return Column(children:[
    Padding(padding:const EdgeInsets.fromLTRB(14,12,14,4),child:TextField(
     onChanged:(v)=>setState(()=>ibtihalQuery=v.trim()),
