@@ -991,8 +991,6 @@ class _MushafScreenState extends State<MushafScreen>{
  String surahName='سورة الفاتحة';
  int surahStart=1;
  int surahEnd=1;
- bool overlay=false;
- Timer? _overlayTimer;
  final Set<int> _textFallback={};
  int? bookmark;
  String? reminderTime;
@@ -1015,9 +1013,9 @@ class _MushafScreenState extends State<MushafScreen>{
    });
   });
  }
- @override void dispose(){_overlayTimer?.cancel();_pageCtl?.dispose();super.dispose();}
+ @override void dispose(){_pageCtl?.dispose();super.dispose();}
 
- bool handleBack(){if(overlay){setState(()=>overlay=false);return true;}return false;}
+ bool handleBack()=>false; // Said 2026-12-19: phone back returns straight to the main list/home
  Future<List<dynamic>> loadSurahs() async {
   final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
   if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
@@ -1319,11 +1317,6 @@ class _MushafScreenState extends State<MushafScreen>{
    ),
   );
  }
- void toggleOverlay(){
-  _overlayTimer?.cancel();
-  setState(()=>overlay=!overlay);
-  if(overlay)_overlayTimer=Timer(const Duration(seconds:5),(){if(mounted)setState(()=>overlay=false);});
- }
  Widget mushafBody(){
   if(_ctlRevision!=revision){
    _pageCtl?.dispose();
@@ -1436,62 +1429,59 @@ class _MushafScreenState extends State<MushafScreen>{
  }
 
  @override Widget build(BuildContext context){
-  // Approved design: the coloured printed page itself fills the screen
-  // (white continuous background, no outer frame/title/bottom bar).
-  // Controls live in a tap-to-show overlay that auto-hides.
-  return Stack(children:[
-   Positioned.fill(child:Container(color:Colors.white,child:mushafBody())),
-   // Tap zones: centre toggles controls, edges turn pages
-   // (left = next, right = previous, matching swipe direction).
-   Positioned.fill(child:Row(children:[
-    Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page<604?goToPage(page+1):null)),
-    Expanded(flex:6,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:toggleOverlay)),
-    Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page>1?goToPage(page-1):null)),
-   ])),
-   if(overlay)Positioned(top:0,left:0,right:0,child:Container(
-    padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
+  // Said 2026-12-19: «مش عايز المس الشاشه يظهرلي الترويسه خليها ثابته»
+  // The header (and bottom page bar) are FIXED and always visible;
+  // no tap-to-show overlay. Centre tap does nothing; edges turn pages.
+  // Header+bar are slim enough to sit in the white space the printed
+  // frame leaves above/below, so the page itself does not shrink.
+  Widget hdrBtn(IconData icon,String tip,VoidCallback? fn)=>IconButton(
+   onPressed:fn,tooltip:tip,icon:Icon(icon,color:gold,size:21),
+   constraints:const BoxConstraints(minWidth:38,minHeight:38),
+   padding:EdgeInsets.zero,visualDensity:VisualDensity.compact);
+  return Column(children:[
+   Container(
+    padding:const EdgeInsets.symmetric(horizontal:6,vertical:2),
     decoration:BoxDecoration(
      gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
      border:Border(bottom:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
     ),
     child:Row(children:[
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(surahName,style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold)),
-      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11)),
+      Text(surahName,style:const TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold),maxLines:1,overflow:TextOverflow.ellipsis),
+      Text('الجزء $juzNumber · الحزب $hizbNumber · صفحة $page من 604',style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1),
      ])),
-     IconButton(onPressed:widget.onHome,tooltip:'الرئيسية',icon:const Icon(Icons.home_outlined,color:gold)),
-     IconButton(onPressed:saveBookmark,tooltip:'حفظ مرجع هنا',icon:Icon(bookmark==page?Icons.bookmark:Icons.bookmark_border,color:gold)),
-     IconButton(onPressed:setReminder,tooltip:'تذكير يومي بالتلاوة',icon:Icon(reminderTime==null?Icons.notifications_none:Icons.notifications_active,color:gold)),
-     IconButton(onPressed:showIndex,tooltip:'فهرس السور',icon:const Icon(Icons.list_alt_rounded,color:gold)),
-     IconButton(onPressed:jump,tooltip:'الانتقال إلى صفحة',icon:const Icon(Icons.find_in_page_outlined,color:gold)),
+     hdrBtn(Icons.home_outlined,'الرئيسية',widget.onHome),
+     if(bookmark!=null&&bookmark!=page)hdrBtn(Icons.bookmarks_outlined,'مرجعك: صفحة $bookmark — أكمل من حيث وقفت',goBookmark),
+     hdrBtn(bookmark==page?Icons.bookmark:Icons.bookmark_border,'حفظ مرجع هنا',saveBookmark),
+     hdrBtn(reminderTime==null?Icons.notifications_none:Icons.notifications_active,'تذكير يومي بالتلاوة',setReminder),
+     hdrBtn(Icons.list_alt_rounded,'فهرس السور',showIndex),
+     hdrBtn(Icons.find_in_page_outlined,'الانتقال إلى صفحة',jump),
     ]),
-   )),
-   if(overlay)Positioned(bottom:0,left:0,right:0,child:Container(
-    padding:const EdgeInsets.fromLTRB(10,4,10,8),
+   ),
+   Expanded(child:Stack(children:[
+    Positioned.fill(child:Container(color:Colors.white,child:mushafBody())),
+    // Tap edges turn pages (left = next, right = previous).
+    Positioned.fill(child:Row(children:[
+     Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page<604?goToPage(page+1):null)),
+     const Expanded(flex:6,child:SizedBox.expand()),
+     Expanded(flex:2,child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>page>1?goToPage(page-1):null)),
+    ])),
+   ])),
+   Container(
+    padding:const EdgeInsets.fromLTRB(6,0,6,2),
     decoration:BoxDecoration(
      gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[ink3,ink2]),
      border:Border(top:BorderSide(color:gold.withValues(alpha:.55),width:1.2)),
     ),
-    child:Column(mainAxisSize:MainAxisSize.min,children:[
-     if(bookmark!=null&&bookmark!=page)Padding(
-      padding:const EdgeInsets.only(bottom:4),
-      child:OutlinedButton.icon(
-       onPressed:goBookmark,
-       icon:const Icon(Icons.bookmark,color:gold,size:18),
-       label:Text('مرجعك: صفحة $bookmark — أكمل من حيث وقفت',style:const TextStyle(color:pale,fontSize:12)),
-       style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.5)),backgroundColor:ink2),
-      ),
-     ),
-     Row(children:[
-      TextButton(onPressed:page>1?()=>goToPage(page-1):null,child:const Text('السابق',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
-      Expanded(child:SliderTheme(
-       data:SliderTheme.of(context).copyWith(activeTrackColor:gold,inactiveTrackColor:Colors.white24,thumbColor:gold,overlayColor:gold.withValues(alpha:.2),trackHeight:3),
-       child:Slider(min:1,max:604,divisions:603,value:page.toDouble(),label:'صفحة $page',onChanged:(_){},onChangeEnd:(v)=>goToPage(v.round())),
-      )),
-      TextButton(onPressed:page<604?()=>goToPage(page+1):null,child:const Text('التالي',style:TextStyle(color:pale,fontWeight:FontWeight.bold))),
-     ]),
+    child:Row(children:[
+     TextButton(onPressed:page>1?()=>goToPage(page-1):null,style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:6),minimumSize:const Size(0,38),tapTargetSize:MaterialTapTargetSize.shrinkWrap),child:const Text('السابق',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:13))),
+     Expanded(child:SliderTheme(
+      data:SliderTheme.of(context).copyWith(activeTrackColor:gold,inactiveTrackColor:Colors.white24,thumbColor:gold,overlayColor:gold.withValues(alpha:.2),trackHeight:3),
+      child:Slider(min:1,max:604,divisions:603,value:page.toDouble(),label:'صفحة $page',onChanged:(_){},onChangeEnd:(v)=>goToPage(v.round())),
+     )),
+     TextButton(onPressed:page<604?()=>goToPage(page+1):null,style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:6),minimumSize:const Size(0,38),tapTargetSize:MaterialTapTargetSize.shrinkWrap),child:const Text('التالي',style:TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:13))),
     ]),
-   )),
+   ),
   ]);
  }
 }
