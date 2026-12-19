@@ -25,6 +25,39 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Restore Zad Al-Akhira launcher icon
+        run: git checkout -- android/app/src/main/res || true
+      - name: Install Zad Al-Akhira launcher icon PNGs
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          res='android/app/src/main/res'
+          for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']:
+              data=base64.b64decode(open(f'tools/icon/{d}.b64').read())
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              os.makedirs(f'{res}/mipmap-{d}',exist_ok=True)
+              open(f'{res}/mipmap-{d}/ic_launcher.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_round.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad_round.png','wb').write(data)
+          data=base64.b64decode(open('tools/icon/foreground.b64').read())
+          os.makedirs(f'{res}/drawable-xxxhdpi',exist_ok=True)
+          open(f'{res}/drawable-xxxhdpi/ic_launcher_foreground.png','wb').write(data)
+          for f in [f'{res}/drawable/ic_launcher_foreground.xml',f'{res}/drawable-v21/ic_launcher_foreground.xml']:
+              if os.path.exists(f): os.remove(f)
+          import pathlib, glob
+          mf=pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s=mf.read_text()
+          s=s.replace('android:icon="@mipmap/ic_launcher"','android:icon="@mipmap/ic_launcher_zad" android:roundIcon="@mipmap/ic_launcher_zad_round"')
+          assert 'ic_launcher_zad' in s
+          mf.write_text(s)
+          for f in glob.glob('android/app/src/main/kotlin/**/MainActivity.kt',recursive=True):
+              t=pathlib.Path(f).read_text()
+              t=t.replace('import io.flutter.embedding.android.FlutterActivity','import com.ryanheise.audioservice.AudioServiceActivity')
+              t=t.replace(': FlutterActivity()',': AudioServiceActivity()')
+              pathlib.Path(f).write_text(t)
+          PY
+        
       - name: Work around Android Lint crash in WebView dependency
         run: |
           cat >> android/build.gradle.kts <<'GRADLE'
@@ -173,7 +206,6 @@ jobs:
           PY
       - name: Configure stable Android signing key
         id: signing
-        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
