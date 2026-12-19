@@ -1232,7 +1232,7 @@ class _MushafScreenState extends State<MushafScreen>{
    while(!_dlCancel){
     final p=next++;
     if(p>604)return;
-    try{await printedPageFile(p);_dlDone++;}catch(_){}
+    try{await printedPageFile(p);_dlDone++;}catch(_){_pageFiles.remove(p);}
     update?.call((){});
    }
   }
