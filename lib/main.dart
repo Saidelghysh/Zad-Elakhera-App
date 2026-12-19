@@ -859,16 +859,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر التحقق من التحديث: $e')));
   }
  }
+ String _installFallbackMessage(String version,bool permissionMissing,String? detail){
+  final buffer=StringBuffer('اكتمل تنزيل التحديث $version داخل التطبيق');
+  if(permissionMissing){
+   buffer.write('، لكن أندرويد يحتاج إذنك لتثبيت التطبيقات من زاد الآخرة.\n\nاضغط «فتح إعدادات السماح»، فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.');
+  }else{
+   buffer.write('.\n\nاضغط «تثبيت الآن» لفتح شاشة تثبيت أندرويد. إذا لم تظهر، استخدم «تنزيل من الرابط الثابت».');
+  }
+  if(detail!=null)buffer.write('\n\n$detail');
+  return buffer.toString();
+ }
  Future<void> _showInstallFallback(String path,String version,{required bool permissionMissing,String? detail})async{
   if(!mounted)return;
   await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
    backgroundColor:ink2,
    title:Text(permissionMissing?'السماح بالتثبيت':'اكتمل التنزيل',style:const TextStyle(color:pale)),
-   content:Text('اكتمل تنزيل التحديث $version داخل التطبيق${permissionMissing?'، لكن أندرويد يحتاج إذنك لتثبيت التطبيقات من زاد الآخرة':''}.\n\n${permissionMissing?'اضغط «فتح إعدادات السماح»، فعّل السماح لتطبيق زاد الآخرة، ثم ارجع واضغط «تثبيت الآن» — لن يتم التنزيل مرة أخرى.':'اضغط «تثبيت الآن» لفتح شاشة تثبيت أندرويد. إذا لم تظهر، استخدم «تنزيل من الرابط الثابت».'}${detail==null?'':'\n\n$detail'}',style:const TextStyle(color:Colors.white70,height:1.6)),
+   content:Text(_installFallbackMessage(version,permissionMissing,detail),style:const TextStyle(color:Colors.white70,height:1.6)),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لاحقًا')),
     TextButton.icon(onPressed:(){launchUrl(Uri.parse('https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk'),mode:LaunchMode.externalApplication);},icon:const Icon(Icons.download_rounded),label:const Text('تنزيل من الرابط الثابت')),
-    if(permissionMissing)TextButton.icon(onPressed:()async{try{await const AndroidIntent(action:'android.settings.MANAGE_UNKNOWN_APP_SOURCES',data:'package:com.saidelghysh.zad_elakhera').launch();}catch(_){await ZadNative.openSettings('install');}},icon:const Icon(Icons.settings_rounded),label:const Text('فتح إعدادات السماح')),
+    if(permissionMissing)TextButton.icon(onPressed:()=>ZadNative.openSettings('install'),icon:const Icon(Icons.settings_rounded),label:const Text('فتح إعدادات السماح')),
     FilledButton.icon(onPressed:(){Navigator.pop(ctx);_installDownloadedApk(path,version);},icon:const Icon(Icons.system_update_alt),label:const Text('تثبيت الآن')),
    ],
   ));
@@ -974,9 +984,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
        Align(alignment:Alignment.centerLeft,child:Text('${((v??0)*100).toStringAsFixed(0)}%',style:const TextStyle(color:pale,fontSize:12))),
       ])),
       const SizedBox(height:8),
-      ValueListenableBuilder<TaskStatus>(valueListenable:transfer.statusNotifier,builder:(c,status,_)=>Text(
-       status==TaskStatus.complete?'اكتمل التنزيل، جارٍ تجهيز التثبيت…':status==TaskStatus.paused?'التنزيل متوقف مؤقتًا…':'ستصلك أيضًا رسالة عند اكتمال التنزيل.',
-       style:const TextStyle(color:Colors.white54,fontSize:11))),
+      const Text('ستصلك أيضًا رسالة عند اكتمال التنزيل، وعند 100% ستظهر شاشة التثبيت أو خيارات بديلة.',style:TextStyle(color:Colors.white54,fontSize:11)),
      ]),
      actions:[
       TextButton(onPressed:(){
@@ -1007,11 +1015,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
       completion.completeError(TimeoutException('توقف تنزيل التحديث دون تقدم'));
      }
     });
-    unawaited(transfer.file.then((downloaded){
-     if(!completion.isCompleted)completion.complete(downloaded);
-    },onError:(Object error,StackTrace stack){
-     if(!completion.isCompleted)completion.completeError(error,stack);
-    }));
+    unawaited(()async{
+     try{
+      final downloaded=await transfer.file;
+      if(!completion.isCompleted)completion.complete(downloaded);
+     }catch(error,stack){
+      if(!completion.isCompleted)completion.completeError(error,stack);
+     }
+    }());
     try{
      file=await completion.future.timeout(const Duration(minutes:30),onTimeout:(){
       throw TimeoutException('استغرق تنزيل التحديث وقتًا طويلًا');
@@ -1030,7 +1041,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
       final prefs=await SharedPreferences.getInstance();
       await prefs.setString('update_downloaded_path',partial.path);
       await prefs.setString('update_downloaded_version',version);
-      await _showInstallFallback(partial.path,version,permissionMissing:!await ZadNative.canInstallPackages(),detail:'وصل التنزيل إلى 100% لكن تأكيد الاكتمال تأخر. يمكنك محاولة التثبيت الآن أو استخدام الرابط الثابت.');
+      await _showInstallFallback(partial.path,version,permissionMissing:!(await ZadNative.canInstallPackages()),detail:'وصل التنزيل إلى 100% لكن تأكيد الاكتمال تأخر. يمكنك محاولة التثبيت الآن أو استخدام الرابط الثابت.');
       return;
      }
     }catch(_){}
