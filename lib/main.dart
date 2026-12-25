@@ -1151,16 +1151,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
      ])),
     ]),
     const SizedBox(height:14),
+    // Hero: everything that used to sit below the Umayyad image now lives
+    // inside it as an elegant text layer (Said's request), over a dark
+    // gradient so the words stay readable on the sunset photo.
     Stack(children:[
-     ClipRRect(borderRadius:BorderRadius.circular(22),child:Image.memory(umayyadSunsetBytes,height:196,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080)),
-     Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.6),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x66031A12)])))),
-     const Positioned(left:12,bottom:12,child:ZadAnalogClock(size:104)),
-     const Positioned(right:14,bottom:14,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black54,blurRadius:6)])),Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black54,blurRadius:6)]))])),
+     ClipRRect(borderRadius:BorderRadius.circular(22),child:Image.memory(umayyadSunsetBytes,height:452,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080)),
+     Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.6),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.34,.62,1],colors:[Colors.transparent,Color(0x33031A12),Color(0xB3031A12),Color(0xF2031A12)])))),
+     Positioned.fill(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+       const ZadAnalogClock(size:104),
+       const Spacer(),
+       const Padding(padding:EdgeInsets.only(bottom:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black54,blurRadius:6)])),Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black54,blurRadius:6)]))])),
+      ]),
+      const Spacer(),
+      hijriPill(),
+      const SizedBox(height:14),
+      const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:24,height:1.7,fontWeight:FontWeight.w600,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+      const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+      const SizedBox(height:16),
+      Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),
+      const SizedBox(height:12),
+      const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12,shadows:[Shadow(color:Colors.black87,blurRadius:8)]))]),
+      const SizedBox(height:4),
+      const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+      const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white70,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+     ]))),
     ]),
-    const SizedBox(height:14),
-    hijriPill(),const SizedBox(height:22),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
-    const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
-    const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
    ])
   ]))),
   SliverToBoxAdapter(child:_countdownCard()),
