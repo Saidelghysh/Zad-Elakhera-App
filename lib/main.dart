@@ -1206,11 +1206,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
      Text(status,style:TextStyle(color:widget.radioError?const Color(0xFFFFB4A2):Colors.white70,fontSize:12,shadows:const [Shadow(color:Colors.black87,blurRadius:6)])),
     ])),
     Positioned(left:16,top:38,child:SizedBox(width:124,height:124,child:Stack(alignment:Alignment.center,children:[
-     for(final d in const [124.0,102.0,82.0])Container(width:d,height:d,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:playing?.75:.4),width:1.3))),
+     for(final d in const [124.0,102.0,82.0])Container(width:d,height:d,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:playing ? .75:.4),width:1.3))),
      Container(width:64,height:64,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFF0D79A),Color(0xFFC79A4B)]),border:Border.all(color:const Color(0xFF8A6A2F),width:1.6),boxShadow:const [BoxShadow(color:Colors.black45,blurRadius:10,offset:Offset(0,3))]),child:buffering?const Padding(padding:EdgeInsets.all(18),child:CircularProgressIndicator(color:Color(0xFF063F27),strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:const Color(0xFF063F27),size:38)),
     ]))),
-    Positioned(left:18,right:18,bottom:9,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[for(final (i,h) in const [6.0,11.0,16.0,9.0,19.0,13.0,7.0,15.0,21.0,12.0,17.0,8.0,14.0,20.0,10.0,16.0,7.0,13.0,18.0,11.0,15.0,9.0,17.0,12.0,19.0,8.0,14.0,16.0,10.0,13.0].indexed)Expanded(child:AnimatedContainer(duration:const Duration(milliseconds:450),height:playing?(now.second.isEven?h:23-h):h*.5,margin:const EdgeInsets.symmetric(horizontal:1.5),decoration:BoxDecoration(color:gold.withValues(alpha:playing?.9:.45),borderRadius:BorderRadius.circular(2))))])),
-   ])))));})),
+    Positioned(left:18,right:18,bottom:9,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[for(final (i,h) in const [6.0,11.0,16.0,9.0,19.0,13.0,7.0,15.0,21.0,12.0,17.0,8.0,14.0,20.0,10.0,16.0,7.0,13.0,18.0,11.0,15.0,9.0,17.0,12.0,19.0,8.0,14.0,16.0,10.0,13.0].indexed)Expanded(child:AnimatedContainer(duration:const Duration(milliseconds:450),height:playing?(now.second.isEven?h:23-h):h*.5,margin:const EdgeInsets.symmetric(horizontal:1.5),decoration:BoxDecoration(color:gold.withValues(alpha:playing ? .9:.45),borderRadius:BorderRadius.circular(2))))])),
+   ]))))));})),
 
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,22,18,12),child:Row(children:[
    const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),
