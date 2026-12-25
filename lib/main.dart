@@ -355,8 +355,8 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    androidLoadControl:AndroidLoadControl(
     minBufferDuration:Duration(seconds:30),
     maxBufferDuration:Duration(seconds:60),
-    bufferForPlaybackDuration:Duration(seconds:2),
-    bufferForPlaybackAfterRebufferDuration:Duration(seconds:4),
+    bufferForPlaybackDuration:Duration(seconds:3),
+    bufferForPlaybackAfterRebufferDuration:Duration(seconds:10),
     prioritizeTimeOverSizeThresholds:true,
    ),
    darwinLoadControl:DarwinLoadControl(preferredForwardBufferDuration:Duration(seconds:60)),
@@ -383,7 +383,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     // clear _wantPlay: only an explicit user pause/close does that.
     _stableTimer?.cancel();
     _stallTimer?.cancel();
-    final wait=_retryCount==0?8:math.min(30,8+_retryCount*5);
+    final wait=_retryCount==0?20:math.min(40,20+_retryCount*5);
     _stallTimer=Timer(Duration(seconds:wait),(){
      if(radio&&_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering){
       // Never leave an endless spinner: surface error + retry in the UI.
@@ -437,7 +437,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    // no audible ready state, surface the Arabic error + retry and reload
    // with a fresh redirect token.
    _connectTimer?.cancel();
-   _connectTimer=Timer(const Duration(seconds:12),(){
+   _connectTimer=Timer(const Duration(seconds:20),(){
     if(radio&&_wantPlay&&gen==_loadGen&&!(player.playing&&player.processingState==ProcessingState.ready)){
      _loading=false;_loadGen++;
      if(mounted)setState(()=>_radioError=true);
