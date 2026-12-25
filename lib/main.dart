@@ -2042,7 +2042,7 @@ class _AudioScreenState extends State<AudioScreen>{
  final Set<String> _expanded={};
  Future<List<dynamic>>? _sharawyCollection;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
- static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
+ static const modern=['عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
  static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('الشحات محمد أنور','alsha77aat-mo7ammad-anwar----reeding-quran-____telawat--khashe3ah---7aflat-mog'),('محمد الليثي — الحفلات الكاملة','2720___telawah-khashe3ah-by-mohammad-alleithy'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('عبد الفتاح الشعشاعي','Tasjilat-Mojawada_Kharijia_Abdul-Fatah-Alsheshai_uP_bY_mUSLEm'),('السعيد عبد الصمد الزناتي','Tasjilat-Mojawada_Kharijia_As-Said-Az-Zinati_uP_bY_mUSLEm'),('محمود أبو الوفاء الصعيدي','Tasjilat-Mojawada_Kharijia_Mahmoud-Abou-Al-Wafa_uP_bY_mUSLEm'),('سيد سعيد','Tasjilat-Mojawada_Kharijia_Sayed-Said_uP_bY_mUSLEm'),('كامل يوسف البهتيمي','Tasjilat-Mojawada_Kharijia_Kamel_Yusuf_Albahtemy_uP_bY_mUSLEm'),('محمد رفعت','Tasjilat-Mojawada_Kharijia_Mohammed_Refat_uP_bY_mUSLEm'),('أبو العينين شعيشع','Tasjilat-Mojawada_Kharijia_Abou_Il_Ainin_Chichaa_uP_bY_mUSLEm'),('عبد المنعم الطوخي','Tasjilat-Mojawada_Kharijia_Abdul-Moneim-Al-Toukhi_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
  // تلاوات مفردة موثقة العنوان (ليست مجموعة أرشيف واحدة) — نفس مختارات الموقع.
  static const rareCustom=<String,List<(String,String,String)>>{
@@ -2096,8 +2096,6 @@ class _AudioScreenState extends State<AudioScreen>{
  String archiveTitle(Map f){var t=(f['title']??'').toString().trim();t=t.replaceFirst(RegExp(r'^\d+\s*-\s*'),'');if(t.isEmpty||t=='المنشاوي')t=(f['name']??'').toString().replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');return t;}
  Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');return compute(_parseArchiveFiles,r.body);}
  static const adhkarAudio=<(String,String,String)>[
-  ('أذكار الصباح — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_assaba7.mp3'),
-  ('أذكار المساء — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_lmasae.mp3'),
   ('أذكار الصباح — رامي محمد','azkar-alsaba7-Ramy-mohamed-qurancloud','azkar-alsaba7-Ramy-mohamed-qurancloud.mp3'),
   ('أذكار الصباح — ماهر المعيقلي','adkar-sabah-maher-moaiqly','أذكار الصباح بصوت الشيخ ماهر المعيقلي Adkar sabah Maher Moaiqly.mp3'),
   ('أذكار الصباح — فارس عباد','adhkar-alsabah-walmasa-faris-abaad','أذكار الصباح.mp3'),
@@ -2106,7 +2104,6 @@ class _AudioScreenState extends State<AudioScreen>{
   ('أذكار الصباح والمساء — هاني الرفاعي','AthkarHani247247247247245242aei','Athkar Hani Alrefaei.mp3'),
  ];
  static const ruqyahAudio=<(String,String,String)>[
-  ('الرقية الشرعية (آيات السحر) — مشاري راشد العفاسي','e3fasi-Rokia','e3fasi-seher.mp3'),
   ('الرقية الشرعية (آيات السحر) — ماهر المعيقلي','Maher-Al-Meaqli-Roqia2','maher-seher.mp3'),
   ('الرقية الشرعية — أحمد بن علي العجمي','014-alroqyah-al-3gmy_202208','014-Alroqyah_Al3gmy.mp3'),
   ('الرقية الشرعية — سعود الفايز','alrqa_hh','alrqa_hh.mp3'),
@@ -2532,7 +2529,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    if(!mounted)return;
    setState((){
     alertsEnabled=saved;
-    selectedMuezzin=prefs.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';
+    selectedMuezzin=prefs.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';if(!PrayerAlerts.muezzinOptions.containsKey(selectedMuezzin))selectedMuezzin='abdulbasit';
     preAlertMinutes=prefs.getInt(PrayerAlerts.preAlertKey)??10;
     iqamaDelayMinutes=prefs.getInt(PrayerAlerts.iqamaDelayKey)??15;
    });
@@ -2704,7 +2701,6 @@ class PrayerAlerts{
  static Future<void>? _initialization;
  static const Map<String,Map<String,String>> muezzinOptions={
   'abdulbasit':{'name':'عبدالباسط عبدالصمد','sound':'adhan_abdulbasit'},
-  'mishary':{'name':'مشاري راشد العفاسي','sound':'adhan_mishary'},
   'yasser':{'name':'ياسر الدوسري','sound':'adhan_yasser'},
   'haram_madani':{'name':'أذان الحرم النبوي — المدينة المنورة','sound':'adhan_haram_madani'},
   'haram_maki':{'name':'أذان الفجر من الحرم المكي','sound':'adhan_haram_maki'},
@@ -3712,7 +3708,7 @@ class _ZadSoundsScreenState extends State<ZadSoundsScreen>{
    volumeEnabled=p.getBool('alert_general_volume_enabled')??false;
    volume=(p.getInt('alert_general_volume')??10).toDouble();
    respectSilent=p.getBool('alert_respect_silent')??true;
-   muezzin=p.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';
+   muezzin=p.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';if(!PrayerAlerts.muezzinOptions.containsKey(muezzin))muezzin='abdulbasit';
    loading=false;
   });
  }
