@@ -1133,6 +1133,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
       const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
       Text(clockText,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w600,letterSpacing:1)),
      ]),
+     const SizedBox(width:12),
+     const ZadAnalogClock(size:64),
     ]),
    );
   });
@@ -1159,6 +1161,51 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
  ]);
+}
+
+// Analog clock on the side of the home countdown card (Said asked for it
+// in this update): emerald-gold, device local time, 1s tick, no images.
+class ZadAnalogClock extends StatefulWidget{
+ final double size;
+ const ZadAnalogClock({super.key,this.size=64});
+ @override State<ZadAnalogClock> createState()=>_ZadAnalogClockState();
+}
+class _ZadAnalogClockState extends State<ZadAnalogClock>{
+ Timer? _timer;
+ @override void initState(){super.initState();_timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
+ @override void dispose(){_timer?.cancel();super.dispose();}
+ @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now())));
+}
+class _ZadClockPainter extends CustomPainter{
+ final DateTime now;
+ _ZadClockPainter(this.now);
+ @override void paint(Canvas canvas,Size size){
+  final c=Offset(size.width/2,size.height/2);
+  final r=size.width/2;
+  canvas.drawCircle(c,r,Paint()..color=const Color(0xFF063F27));
+  canvas.drawCircle(c,r-1,Paint()..color=gold..style=PaintingStyle.stroke..strokeWidth=2);
+  canvas.drawCircle(c,r-4,Paint()..color=gold.withValues(alpha:.35)..style=PaintingStyle.stroke..strokeWidth=.8);
+  for(var i=0;i<12;i++){
+   final a=i*math.pi/6;
+   final big=i%3==0;
+   final p1=c+Offset(math.sin(a)*(r-(big?9:7)),-math.cos(a)*(r-(big?9:7)));
+   final p2=c+Offset(math.sin(a)*(r-4.5),-math.cos(a)*(r-4.5));
+   canvas.drawLine(p1,p2,Paint()..color=gold..strokeWidth=big?2:1..strokeCap=StrokeCap.round);
+  }
+  final tp=TextPainter(text:const TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:7.5,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.34));
+  void hand(double angle,double len,double width,Color color){
+   canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
+  }
+  final hour=((now.hour%12)+now.minute/60)*math.pi/6;
+  final minute=(now.minute+now.second/60)*math.pi/30;
+  final second=now.second*math.pi/30;
+  hand(hour,r*.48,3.2,pale);
+  hand(minute,r*.70,2.2,pale);
+  hand(second,r*.78,1,gold);
+  canvas.drawCircle(c,2.6,Paint()..color=gold);
+ }
+ @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second;
 }
 
 class HomeTile extends StatelessWidget{
@@ -1850,9 +1897,19 @@ class _MushafScreenState extends State<MushafScreen>{
  }
 }
 List<dynamic> _parseArchiveFiles(String body){
+ // Keep only name+title: huge collections (الشحات 2113 / الليثي 2720) ship
+ // 3.6-5.2 MB of metadata; the minimal index is a fraction of that and is
+ // what gets cached on disk, so repeat opens are instant and light.
  final f=(jsonDecode(body)['files'] as List?)??[];
- final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')&&(x['name']??'').toString().toLowerCase()!='muslem.mp3').toList();
- a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));
+ final a=<Map<String,String>>[];
+ for(final x in f){
+  if(x is! Map)continue;
+  final name=(x['name']??'').toString();
+  final lower=name.toLowerCase();
+  if(!lower.endsWith('.mp3')||lower=='muslem.mp3')continue;
+  a.add({'name':name,'title':(x['title']??'').toString()});
+ }
+ a.sort((x,y)=>x['name']!.compareTo(y['name']!));
  return a;
 }
 class AudioScreen extends StatefulWidget{
@@ -1871,16 +1928,38 @@ class _AudioScreenState extends State<AudioScreen>{
   if(librarySection!=null){setState(()=>librarySection=null);return true;}
   return false;
  }
- Future<List<dynamic>> archiveCached(String id)=>archiveCache.putIfAbsent(id,()=>archive(id));
+ Future<List<dynamic>> archiveCached(String id)=>archiveCache.putIfAbsent(id,()=>_archiveIndex(id));
+ // Disk cache for archive indexes: first open fetches once, later opens read
+ // the small cached index immediately (no multi-MB metadata download) and
+ // refresh in the background when it is older than 3 days.
+ Future<List<dynamic>> _archiveIndex(String id)async{
+  try{
+   final dir=await getApplicationSupportDirectory();
+   final safe=id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'),'_');
+   final file=File(dir.path+'/archive_index_'+safe+'.json');
+   if(await file.exists()){
+    final cached=jsonDecode(await file.readAsString());
+    if(cached is List&&cached.isNotEmpty){
+     final age=DateTime.now().difference(await file.lastModified());
+     if(age.inDays>=3){
+      unawaited(archive(id).then((fresh)=>file.writeAsString(jsonEncode(fresh))).catchError((_)=>file));
+     }
+     return cached;
+    }
+   }
+   final fresh=await archive(id);
+   unawaited(file.writeAsString(jsonEncode(fresh)).catchError((_)=>file));
+   return fresh;
+  }catch(_){
+   return archive(id);
+  }
+ }
  Widget audioTile({required String title,required String url,required String album,String? subtitle,bool dense=false})=>ListTile(
   dense:dense,
   leading:const Icon(Icons.play_circle_fill,color:gold,size:30),
   title:Text(title,style:TextStyle(color:Colors.white,fontSize:dense?12:14,fontWeight:FontWeight.w600)),
   subtitle:subtitle==null?null:Text(subtitle,style:const TextStyle(color:Colors.white38,fontSize:10)),
-  trailing:Row(mainAxisSize:MainAxisSize.min,children:[
-   OfflineButton(url:url,title:title,album:album),
-   const Icon(Icons.play_arrow,color:gold),
-  ]),
+  trailing:const Icon(Icons.play_arrow,color:gold),
   onTap:()=>widget.onPlay(url,title,album:album),
  );
  // Instant catalogue (Said: «الابتهالات وخواطر الشعراوي بتتاخر»): bundled
@@ -2055,7 +2134,7 @@ class _AudioScreenState extends State<AudioScreen>{
    ValueListenableBuilder<int>(valueListenable:OfflineAudio.revision,builder:(c,_,__)=>Card(color:ink2,child:ListTile(
     leading:const Icon(Icons.download_done,color:gold),
     title:const Text('المحتوى المحمّل أوفلاين',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
-    subtitle:Text(OfflineAudio.count==0?'حمّل أي مقطع بزر التحميل ليعمل بدون إنترنت':'${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)}',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    subtitle:Text(OfflineAudio.count==0?'لا يوجد محتوى محمّل بعد':'${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)}',style:const TextStyle(color:Colors.white54,fontSize:11)),
     trailing:const Icon(Icons.chevron_left,color:gold),
     onTap:showOfflineManager,
    ))),
@@ -2072,7 +2151,7 @@ class _AudioScreenState extends State<AudioScreen>{
     Text('${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)} — يعمل بدون إنترنت',style:const TextStyle(color:Colors.white54,fontSize:11)),
     const SizedBox(height:12),
     Expanded(child:OfflineAudio.count==0
-     ?const Center(child:Text('لا يوجد محتوى محمّل بعد.\nاستخدم زر التحميل بجوار أي مقطع.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,height:1.8)))
+     ?const Center(child:Text('لا يوجد محتوى محمّل بعد.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,height:1.8)))
      :ListView(children:OfflineAudio.items.map((e)=>ListTile(
        leading:const Icon(Icons.play_circle_fill,color:gold),
        title:Text(e.value['title']??'',style:const TextStyle(color:Colors.white,fontSize:13)),
@@ -2127,7 +2206,7 @@ class _AudioScreenState extends State<AudioScreen>{
      final tracks=all.where((t)=>ibtihalQuery.isEmpty||t[0].contains(ibtihalQuery)).toList();
      if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
      return ListView.builder(padding:const EdgeInsets.all(14),itemCount:tracks.length+1,itemBuilder:(c,i){
-      if(i==0)return section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت');
+      if(i==0)return section(singer,'${tracks.length} ابتهال');
       final t=tracks[i-1];
       return Card(color:ink2,child:audioTile(title:t[0],url:t[1],album:'الابتهالات — $singer',dense:true));
      });
@@ -2223,6 +2302,7 @@ class _AudioScreenState extends State<AudioScreen>{
   ]);
  }
  final Map<String,String> _rareQuery={};
+ final Map<String,int> _rareShown={};
  bool _shahatLoading=false;
  Future<void> _playShahatAalaGhashiya()async{
   if(_shahatLoading)return;
@@ -2249,13 +2329,6 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget rareHaflasTab(){
   return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
-   Card(color:ink2,child:ListTile(
-    leading:_shahatLoading?const SizedBox(width:30,height:30,child:CircularProgressIndicator(color:gold,strokeWidth:2)):const Icon(Icons.play_circle_fill,color:gold,size:30),
-    title:const Text('الشحات محمد أنور — سورتي الأعلى والغاشية',style:TextStyle(color:pale,fontWeight:FontWeight.w600)),
-    subtitle:const Text('في ذكرى وفاة الشيخ 13 يناير 2008 (57 سنة) — 11:10',style:TextStyle(color:Colors.white54,fontSize:11)),
-    trailing:const Icon(Icons.play_arrow,color:gold),
-    onTap:_playShahatAalaGhashiya,
-   )),
    ...rareCustom.entries.map((e)=>Card(color:ink2,child:ExpansionTile(
     leading:const Icon(Icons.library_music,color:gold),
     title:Text(e.key,style:const TextStyle(color:pale)),
@@ -2278,10 +2351,19 @@ class _AudioScreenState extends State<AudioScreen>{
      final filtered=q.isEmpty?all:all.where((f)=>archiveTitle(f as Map).contains(q)||(f['name']??'').toString().contains(q)).toList();
      // Huge collections (الشحات/الليثي آلاف الملفات): render at most 300
      // tiles so the app stays light; search covers the whole collection.
-     final shown=filtered.take(300).toList();
+     final shownCount=_rareShown[e.$2]??40;
+     final shown=filtered.take(shownCount).toList();
      return Column(children:[
-      if(all.length>300)Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(
-       onChanged:(v)=>setState(()=>_rareQuery[e.$2]=v),
+      if(e.$1=='الشحات محمد أنور')ListTile(
+       dense:true,
+       leading:_shahatLoading?const SizedBox(width:30,height:30,child:CircularProgressIndicator(color:gold,strokeWidth:2)):const Icon(Icons.play_circle_fill,color:gold,size:30),
+       title:const Text('سورتي الأعلى والغاشية',style:TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600)),
+       subtitle:const Text('في ذكرى وفاة الشيخ 13 يناير 2008 (57 سنة) — 11:10',style:TextStyle(color:Colors.white54,fontSize:10)),
+       trailing:const Icon(Icons.play_arrow,color:gold),
+       onTap:_playShahatAalaGhashiya,
+      ),
+      if(all.length>40)Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(
+       onChanged:(v)=>setState((){_rareQuery[e.$2]=v;_rareShown[e.$2]=40;}),
        style:const TextStyle(color:pale,fontSize:13),
        decoration:InputDecoration(
         hintText:'ابحث في ${all.length} تلاوة — ${e.$1}',
@@ -2293,12 +2375,18 @@ class _AudioScreenState extends State<AudioScreen>{
         focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:gold)),
        ),
       )),
-      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.all(8),child:Text('يُعرض أول ${shown.length} من ${filtered.length} — استخدم البحث للوصول لباقي التلاوات',style:const TextStyle(color:Colors.white54,fontSize:11))),
+      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.all(8),child:Text('يُعرض ${shown.length} من ${filtered.length} — البحث يشمل الكل',style:const TextStyle(color:Colors.white54,fontSize:11))),
       ...shown.map((f){
        final name=(f as Map)['name'].toString();final title=archiveTitle(f);
        final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
        return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
       }),
+      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.fromLTRB(14,4,14,12),child:OutlinedButton.icon(
+       onPressed:()=>setState(()=>_rareShown[e.$2]=shownCount+60),
+       icon:const Icon(Icons.expand_more,color:gold),
+       label:const Text('عرض المزيد',style:TextStyle(color:pale)),
+       style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.45))),
+      )),
      ]);
     })],
    ))),
