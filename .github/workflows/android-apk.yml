@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -351,8 +351,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 28 ] || [ "$name" != "2.3.6" ]; then
-            echo "::error::Release version must be newer than 2.3.5 (versionCode > 28, versionName 2.3.6)."
+          if [ -z "$code" ] || [ "$code" -le 72 ]; then
+            echo "::error::Release version must have versionCode > 72."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
