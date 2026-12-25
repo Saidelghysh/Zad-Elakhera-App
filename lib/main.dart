@@ -581,7 +581,8 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     ])),
     bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
      height:66,
-     backgroundColor:const Color(0xFF052A1F),
+     backgroundColor:paper,
+     surfaceTintColor:Colors.transparent,
      indicatorColor:gold.withValues(alpha:.18),
      selectedIndex:tab,
      onDestinationSelected:_goTab,
@@ -1139,70 +1140,82 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    );
   });
  }
- @override Widget build(BuildContext context)=>CustomScrollView(slivers:[
-  SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink,Color(0xFF031A12)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
-   Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
-   Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))])))]),
-      const SizedBox(height:6),
-      Row(children:[IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
-     ])),
-    ]),
-    const SizedBox(height:14),
-    // Hero: everything that used to sit below the Umayyad image now lives
-    // inside it as an elegant text layer (Said's request), over a dark
-    // gradient so the words stay readable on the sunset photo.
-    Stack(children:[
-     ClipRRect(borderRadius:BorderRadius.circular(22),child:Image.memory(umayyadSunsetBytes,height:452,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080)),
-     Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.6),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.34,.62,1],colors:[Colors.transparent,Color(0x33031A12),Color(0xB3031A12),Color(0xF2031A12)])))),
-     Positioned.fill(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-       const ZadAnalogClock(size:104),
-       const Spacer(),
-       const Padding(padding:EdgeInsets.only(bottom:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black54,blurRadius:6)])),Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black54,blurRadius:6)]))])),
-      ]),
-      const Spacer(),
-      hijriPill(),
-      const SizedBox(height:14),
-      const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:24,height:1.7,fontWeight:FontWeight.w600,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
-      const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
-      const SizedBox(height:16),
-      Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),
-      const SizedBox(height:12),
-      const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12,shadows:[Shadow(color:Colors.black87,blurRadius:8)]))]),
-      const SizedBox(height:4),
-      const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
-      const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white70,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
-     ]))),
-    ]),
-   ])
-  ]))),
-  SliverToBoxAdapter(child:_countdownCard()),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,2),child:Material(color:paper,borderRadius:BorderRadius.circular(22),child:InkWell(onTap:widget.onRadio,borderRadius:BorderRadius.circular(22),child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
-   Container(width:58,height:58,decoration:BoxDecoration(shape:BoxShape.circle,color:gold,border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:const Icon(Icons.play_arrow,color:Color(0xFF063F27),size:34)),
-   const SizedBox(width:14),
-   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:Color(0xFF063F27),fontSize:17,fontWeight:FontWeight.bold)),
-    const SizedBox(height:3),
-    Row(children:[Container(width:8,height:8,decoration:const BoxDecoration(shape:BoxShape.circle,color:Colors.red)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12,fontWeight:FontWeight.bold)),const SizedBox(width:10),const Text('تلاوة خاشعة على مدار الساعة',style:TextStyle(color:Color(0xFF5A6B60),fontSize:11))]),
-    const SizedBox(height:8),
-    Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final h in const [8.0,14.0,20.0,11.0,24.0,16.0,9.0,18.0,26.0,13.0,21.0,10.0,17.0,23.0,12.0,19.0,8.0,15.0])Container(width:3,height:h,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:gold,borderRadius:BorderRadius.circular(2)))]),
+ @override Widget build(BuildContext context)=>Container(color:paper,child:CustomScrollView(slivers:[
+  // Hero matching Said's approved reference: full-bleed sunset mosque,
+  // gold title + sadaqa inside the image, analog clock on its side,
+  // Hijri/Gregorian date and the dua for his father inside it too.
+  SliverToBoxAdapter(child:Stack(children:[
+   Image.memory(umayyadSunsetBytes,height:540,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
+   Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.52,.78,1],colors:[Color(0xF2032A1E),Color(0xB3032A1E),Color(0x33032A1E),Colors.transparent])))),
+   Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,.82,1],colors:[Color(0x66031A12),Colors.transparent,Color(0x80031A12),Color(0xE6031A12)])))),
+   Positioned(top:10,right:12,child:Row(children:[
+    _heroIcon(Icons.settings,'إعدادات التطبيق',_showSettings),
+    _heroIcon(Icons.info_outline_rounded,'حول التطبيق',_showAbout),
+    _heroIcon(Icons.system_update_alt_rounded,'التحقق من التحديث',_checkForUpdate),
+    _heroIcon(Icons.share_rounded,'مشاركة التطبيق',_shareApp),
    ])),
-   const Icon(Icons.radio_rounded,color:Color(0xFF063F27),size:30),
-  ])))))),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
-  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
-   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
-   HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
-   HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
-   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'حسب موقعك الجغرافي',tap:()=>widget.go(3)),
-   HomeTile(icon:Icons.volunteer_activism,title:'أذكار الصباح والمساء',sub:'أذكار صوتية بأصوات المشايخ',tap:()=>widget.openLibrarySection(4)),
-   HomeTile(icon:Icons.library_music,title:'الابتهالات',sub:'النقشبندي وطه الفشني وطوبار وغيرهم',tap:()=>widget.openLibrarySection(7))
+   Positioned(left:18,top:44,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:42,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+    const SizedBox(height:6),
+    Row(children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
+    const SizedBox(height:8),
+    const Text('صدقة جارية',style:TextStyle(color:paper,fontSize:22,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const SizedBox(height:4),
+    const Text('رفيقك اليومي للقرآن الكريم والذكر والعبادة',style:TextStyle(color:Colors.white70,fontSize:11,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const SizedBox(height:10),
+    const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+   ])),
+   const Positioned(left:16,bottom:64,child:ZadAnalogClock(size:126)),
+   const Positioned(right:16,bottom:96,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+    Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+   ])),
+   Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
- ]);
+  SliverToBoxAdapter(child:_countdownCard()),
+  // Radio card like the reference: cream card, emerald medallion on the
+  // right, title + red live dot + waveform + big gold play button.
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadio,borderRadius:BorderRadius.circular(22),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
+   Container(width:104,height:128,decoration:const BoxDecoration(color:Color(0xFF063F27),borderRadius:BorderRadius.horizontal(right:Radius.circular(22),left:Radius.circular(60))),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+    Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),child:const Icon(Icons.menu_book_rounded,color:gold,size:28)),
+    const SizedBox(height:6),
+    const Text('إذاعة القرآن الكريم',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:11,fontWeight:FontWeight.bold)),
+    const Text('من القاهرة',style:TextStyle(color:Colors.white70,fontSize:10)),
+   ])),
+   Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(12,12,14,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:Color(0xFF063F27),fontSize:17,fontWeight:FontWeight.bold)),
+    const SizedBox(height:4),
+    Row(children:[Container(width:8,height:8,decoration:const BoxDecoration(shape:BoxShape.circle,color:Colors.red)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12.5,fontWeight:FontWeight.bold)),const SizedBox(width:10),const Flexible(child:Text('تلاوة خاشعة على مدار الساعة',style:TextStyle(color:Color(0xFF5A6B60),fontSize:11),overflow:TextOverflow.ellipsis))]),
+    const SizedBox(height:10),
+    Row(children:[
+     Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFFE8C87E),Color(0xFFB98A3E)]),border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:const Icon(Icons.play_arrow,color:Colors.white,size:32)),
+     const SizedBox(width:12),
+     Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final h in const [8.0,15.0,22.0,12.0,26.0,17.0,9.0,19.0,27.0,14.0,22.0,11.0,18.0,24.0,13.0,20.0])Container(width:3,height:h,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:h>20?const Color(0xFF0A6B45):gold,borderRadius:BorderRadius.circular(2)))])),
+    ]),
+   ]))),
+  ])))))),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,22,18,12),child:Row(children:[
+   const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),
+   const Text('أقسام التطبيق',style:TextStyle(color:Color(0xFF063F27),fontSize:20,fontWeight:FontWeight.bold)),
+   const Spacer(),
+   TextButton(onPressed:()=>widget.go(2),child:const Text('عرض الكل ‹',style:TextStyle(color:Color(0xFF5A6B60),fontSize:12))),
+  ]))),
+  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:3,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:.78,children:[
+   HomeTile(icon:Icons.menu_book_rounded,title:'تلاوات نادرة',sub:'استمع وتدبر',tap:()=>widget.openLibrarySection(1)),
+   HomeTile(icon:Icons.import_contacts_rounded,title:'المصحف',sub:'جميع السور',tap:()=>widget.go(1)),
+   HomeTile(icon:Icons.volunteer_activism,title:'الأذكار',sub:'صباح ومساء',tap:()=>widget.openLibrarySection(4)),
+   HomeTile(icon:Icons.mosque_rounded,title:'مواقيت الصلاة',sub:'حسب موقعك',tap:()=>widget.go(3)),
+   HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
+   HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>widget.go(3)),
+  ])),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,18,16,22),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
+   Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
+   Text('سورة الإسراء — الآية 9',style:TextStyle(color:gold,fontSize:11)),
+  ])))),
+ ]));
+ Widget _heroIcon(IconData icon,String tooltip,VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:const CircleBorder(side:BorderSide(color:gold)),child:IconButton(tooltip:tooltip,onPressed:onPressed,padding:const EdgeInsets.all(6),constraints:const BoxConstraints(minWidth:38,minHeight:38),icon:Icon(icon,color:paper,size:20))));
+
 }
 
 // Analog clock on the side of the home countdown card (Said asked for it
@@ -1264,7 +1277,12 @@ class _ZadClockPainter extends CustomPainter{
 class HomeTile extends StatelessWidget{
  final IconData icon;final String title,sub;final VoidCallback tap;final bool featured;
  const HomeTile({super.key,required this.icon,required this.title,required this.sub,required this.tap,this.featured=false});
- @override Widget build(BuildContext context)=>Material(color:ink2,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:featured?gold.withValues(alpha:.7):Colors.white.withValues(alpha:.08)),gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:featured?[const Color(0xFF0E5A3E),ink2]:[const Color(0xFF083E2C),ink2])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.12),border:Border.all(color:gold.withValues(alpha:.4))),child:Icon(icon,color:gold,size:24)),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:10))])]))));
+ @override Widget build(BuildContext context)=>Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(18),elevation:1.5,shadowColor:Colors.black26,child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(18),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withValues(alpha:.55))),child:Column(children:[
+  Padding(padding:const EdgeInsets.fromLTRB(6,12,6,2),child:Text(title,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF063F27),fontWeight:FontWeight.bold,fontSize:14.5))),
+  Text(sub,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF5A6B60),fontSize:10)),
+  const Spacer(),
+  Container(margin:const EdgeInsets.fromLTRB(10,6,10,0),height:62,decoration:const BoxDecoration(color:Color(0xFFDCEEE2),borderRadius:BorderRadius.vertical(top:Radius.circular(60))),child:Center(child:Icon(icon,color:const Color(0xFF0A5233),size:38))),
+ ]))));
 }
 
 List<int> _extractPackPart((List<int>,String) args){

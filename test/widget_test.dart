@@ -11,7 +11,7 @@ void main() {
       ),
     );
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
-    expect(find.text('الحاج عبدالحميد إبراهيم الغايش'), findsOneWidget);
+    expect(find.text('على روح الحاج عبدالحميد إبراهيم الغايش'), findsOneWidget);
     // The radio card sits below the tall hero in the CustomScrollView, so it
     // is not built until scrolled into view in the test viewport.
     await tester.scrollUntilVisible(
@@ -19,10 +19,10 @@ void main() {
       200,
     );
     expect(find.text('إذاعة القرآن الكريم من القاهرة'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('أبواب الخير'), 200);
-    expect(find.text('أبواب الخير'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('المصحف الشريف'), 200);
-    expect(find.text('المصحف الشريف'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('أقسام التطبيق'), 200);
+    expect(find.text('أقسام التطبيق'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('تلاوات نادرة'), 200);
+    expect(find.text('تلاوات نادرة'), findsOneWidget);
   });
 
   testWidgets('settings screen lists requested sections', (tester) async {
