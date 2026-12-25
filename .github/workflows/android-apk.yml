@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -363,6 +365,18 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
+      - name: Publish test prerelease 2.3.40
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/rare-recitations-2.3.40' && steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          if gh release view "test-2.3.40" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.40" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          else
+            gh release create "test-2.3.40" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "feature/rare-recitations-2.3.40" --prerelease --title "Test 2.3.40" --notes "Test prerelease for rare recitations 2.3.40+73. Not for public release."
+          fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
         env:
