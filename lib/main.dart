@@ -513,7 +513,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  }
  Future<void> _openLive()async{setState(()=>_liveOpen=true);}
  Future<void> _liveToggle()async{
-  if(radio&&_curUrl.isNotEmpty&&player.playing&&player.processingState==ProcessingState.ready){
+  // In-place Cairo radio toggle for the home card (Said: the card itself
+  // is the player, it must not open a screen inside).
+  if(radio&&_curUrl.isNotEmpty&&(player.playing||player.processingState==ProcessingState.ready)){
    await _togglePlayPause();
   }else{
    await playCairoRadio();
@@ -539,7 +541,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   Widget pageAt(int i){
    if(!_visited.contains(i))return const SizedBox.shrink();
    return switch(i){
-    0=>HomeScreen(active:tab==0,go:_goTab,onRadio:_openLive,openLibrarySection:(i){_goTab(2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),
+    0=>HomeScreen(active:tab==0,go:_goTab,player:player,isRadioCurrent:radio&&_curUrl.isNotEmpty,radioError:_radioError,onRadioToggle:_liveToggle,openLibrarySection:(i){_goTab(2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),
     1=>MushafScreen(key:_mushafKey,onHome:()=>_goTab(0)),
     2=>AudioScreen(key:_audioKey,onPlay:play,onOpenLive:_openLive),
     3=>PrayerScreen(active:tab==3,onPlay:play),
@@ -577,7 +579,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      ?LiveRadioScreen(player:player,isCurrentRadio:radio&&_curUrl.isNotEmpty,hasError:_radioError,onBack:()=>setState(()=>_liveOpen=false),onToggle:_liveToggle,onRetry:playCairoRadio,onClosePlayer:_closePlayer)
      :Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
+     if(audioReadyState&&!_hidePlayerBar&&!(radio&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
     bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
      height:66,
@@ -781,9 +783,12 @@ Widget hijriPill(){
 class HomeScreen extends StatefulWidget{
  final bool active;
  final ValueChanged<int> go;
- final Future<void> Function() onRadio;
+ final AudioPlayer player;
+ final bool isRadioCurrent;
+ final bool radioError;
+ final Future<void> Function() onRadioToggle;
  final ValueChanged<int> openLibrarySection;
- const HomeScreen({super.key,this.active=true,required this.go,required this.onRadio,required this.openLibrarySection});
+ const HomeScreen({super.key,this.active=true,required this.go,required this.player,required this.isRadioCurrent,required this.radioError,required this.onRadioToggle,required this.openLibrarySection});
  @override State<HomeScreen> createState()=>_HomeScreenState();
 }
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
@@ -1174,9 +1179,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
   SliverToBoxAdapter(child:_countdownCard()),
-  // Radio card like the reference: cream card, emerald medallion on the
-  // right, title + red live dot + waveform + big gold play button.
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadio,borderRadius:BorderRadius.circular(22),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
+  // Radio card = the player itself (Said): tapping it plays/pauses the
+  // Cairo broadcast in place, same reference design, no inner screen.
+  SliverToBoxAdapter(child:StreamBuilder<PlayerState>(stream:widget.player.playerStateStream,initialData:widget.player.playerState,builder:(context,snap){
+   final state=snap.data;
+   final playing=widget.isRadioCurrent&&(state?.playing??false)&&state?.processingState==ProcessingState.ready;
+   final buffering=widget.isRadioCurrent&&!widget.radioError&&(state?.processingState==ProcessingState.loading||state?.processingState==ProcessingState.buffering);
+   final status=widget.radioError?'تعذر الاتصال — اضغط للمحاولة مرة أخرى':buffering?'جارٍ الاتصال بالبث…':playing?'يُشغَّل الآن — اضغط للإيقاف':'تلاوة خاشعة على مدار الساعة';
+   return Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
    Container(width:104,height:128,decoration:const BoxDecoration(color:Color(0xFF063F27),borderRadius:BorderRadius.horizontal(right:Radius.circular(22),left:Radius.circular(60))),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
     Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),child:const Icon(Icons.menu_book_rounded,color:gold,size:28)),
     const SizedBox(height:6),
@@ -1186,15 +1196,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(12,12,14,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:Color(0xFF063F27),fontSize:17,fontWeight:FontWeight.bold)),
     const SizedBox(height:4),
-    Row(children:[Container(width:8,height:8,decoration:const BoxDecoration(shape:BoxShape.circle,color:Colors.red)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12.5,fontWeight:FontWeight.bold)),const SizedBox(width:10),const Flexible(child:Text('تلاوة خاشعة على مدار الساعة',style:TextStyle(color:Color(0xFF5A6B60),fontSize:11),overflow:TextOverflow.ellipsis))]),
+    Row(children:[Container(width:8,height:8,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.red:Colors.grey)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12.5,fontWeight:FontWeight.bold)),const SizedBox(width:10),Flexible(child:Text(status,style:TextStyle(color:widget.radioError?Colors.red:const Color(0xFF5A6B60),fontSize:11),overflow:TextOverflow.ellipsis))]),
     const SizedBox(height:10),
     Row(children:[
-     Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFFE8C87E),Color(0xFFB98A3E)]),border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:const Icon(Icons.play_arrow,color:Colors.white,size:32)),
+     Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFFE8C87E),Color(0xFFB98A3E)]),border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:buffering?const Padding(padding:EdgeInsets.all(14),child:CircularProgressIndicator(color:Colors.white,strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:Colors.white,size:32)),
      const SizedBox(width:12),
-     Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final h in const [8.0,15.0,22.0,12.0,26.0,17.0,9.0,19.0,27.0,14.0,22.0,11.0,18.0,24.0,13.0,20.0])Container(width:3,height:h,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:h>20?const Color(0xFF0A6B45):gold,borderRadius:BorderRadius.circular(2)))])),
+     Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final (i,h) in const [8.0,15.0,22.0,12.0,26.0,17.0,9.0,19.0,27.0,14.0,22.0,11.0,18.0,24.0,13.0,20.0].indexed)AnimatedContainer(duration:const Duration(milliseconds:450),width:3,height:playing?(now.second.isEven?h:29-h):h*.45,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:playing?(h>20?const Color(0xFF0A6B45):gold):Colors.grey.shade400,borderRadius:BorderRadius.circular(2)))])),
     ]),
    ]))),
-  ])))))),
+  ])))));})),
+
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,22,18,12),child:Row(children:[
    const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),
    const Text('أقسام التطبيق',style:TextStyle(color:Color(0xFF063F27),fontSize:20,fontWeight:FontWeight.bold)),
