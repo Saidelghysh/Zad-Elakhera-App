@@ -1230,7 +1230,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    HomeTile(icon:Icons.volunteer_activism,title:'الأذكار',sub:'صباح ومساء',tap:()=>widget.openLibrarySection(4)),
    HomeTile(icon:Icons.mosque_rounded,title:'مواقيت الصلاة',sub:'حسب موقعك',tap:()=>widget.go(3)),
    HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
-   HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>widget.go(3)),
+   HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const QiblaScreen()))),
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,20),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
    Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
@@ -2712,40 +2712,141 @@ class _PrayerScreenState extends State<PrayerScreen>{
     subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الثلاثين يومًا القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
    )),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
-   const SizedBox(height:18),const QiblaCard(),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
   ]);
  });
 }
 
-class QiblaCard extends StatelessWidget{
- const QiblaCard({super.key});
- double get _bearingToKaaba{
-  const kaabaLatitude=21.4225,kaabaLongitude=39.8262;
-  final lat1=PrayerTimeService.latitude*math.pi/180;
-  final lat2=kaabaLatitude*math.pi/180;
-  final deltaLongitude=(kaabaLongitude-PrayerTimeService.longitude)*math.pi/180;
-  final y=math.sin(deltaLongitude);
-  final x=math.cos(lat1)*math.tan(lat2)-math.sin(lat1)*math.cos(deltaLongitude);
-  return (math.atan2(y,x)*180/math.pi+360)%360;
+// Qibla bearing from the current location (unchanged calculation).
+double qiblaBearingToKaaba(){
+ const kaabaLatitude=21.4225,kaabaLongitude=39.8262;
+ final lat1=PrayerTimeService.latitude*math.pi/180;
+ final lat2=kaabaLatitude*math.pi/180;
+ final deltaLongitude=(kaabaLongitude-PrayerTimeService.longitude)*math.pi/180;
+ final y=math.sin(deltaLongitude);
+ final x=math.cos(lat1)*math.tan(lat2)-math.sin(lat1)*math.cos(deltaLongitude);
+ return (math.atan2(y,x)*180/math.pi+360)%360;
+}
+
+// Black-and-gold qibla compass matching Said's reference image: glowing
+// gold rings with graduations, N/E/S/W dial turning with the device
+// heading, a large gold needle and a small Kaaba marker on the rim, both
+// following the real qibla direction. Degree below is the real bearing.
+class QiblaCompass extends StatelessWidget{
+ final double size;
+ const QiblaCompass({super.key,this.size=340});
+ @override Widget build(BuildContext context){
+  final bearing=qiblaBearingToKaaba();
+  return StreamBuilder<CompassEvent>(
+   stream:FlutterCompass.events,
+   builder:(c,snap){
+    final heading=snap.data?.heading;
+    return Column(mainAxisSize:MainAxisSize.min,children:[
+     SizedBox(width:size,height:size,child:CustomPaint(painter:_QiblaPainter(bearing:bearing,heading:heading??0))),
+     const SizedBox(height:6),
+     Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(width:44,height:1,margin:const EdgeInsets.only(top:34),color:gold.withValues(alpha:.45)),
+      const SizedBox(width:14),
+      Text('${bearing.round()}°',style:const TextStyle(color:Color(0xFFE8C87E),fontSize:58,height:1.05,fontWeight:FontWeight.w300)),
+      const SizedBox(width:14),
+      Container(width:44,height:1,margin:const EdgeInsets.only(top:34),color:gold.withValues(alpha:.45)),
+     ]),
+     const Text('درجة',style:TextStyle(color:pale,fontSize:13)),
+     const SizedBox(height:4),
+     Text(heading==null?'البوصلة غير متاحة على هذا الجهاز — الدرجة من موقعك الحالي':'اتجاه القبلة من ${PrayerTimeService.locationLabel}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.white54,fontSize:11)),
+    ]);
+   },
+  );
  }
- @override Widget build(BuildContext context)=>Container(
-  padding:const EdgeInsets.all(16),
-  decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.25))),
-  child:Column(children:[
-   const Text('اتجاه القبلة',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
-   const SizedBox(height:10),
-   StreamBuilder<CompassEvent>(
-    stream:FlutterCompass.events,
-    builder:(c,s){
-     final heading=s.data?.heading;
-     if(heading==null)return const Text('البوصلة غير متاحة على هذا الجهاز',style:TextStyle(color:Colors.white54,fontSize:11));
-     return Transform.rotate(angle:(_bearingToKaaba-heading)*math.pi/180,child:const Icon(Icons.navigation_rounded,color:gold,size:54));
-    },
-   ),
-   Text('اتجاه القبلة من ${PrayerTimeService.locationLabel}',style:const TextStyle(color:Colors.white54,fontSize:10)),
-  ]),
- );}
+}
+
+class _QiblaPainter extends CustomPainter{
+ final double bearing,heading;
+ _QiblaPainter({required this.bearing,required this.heading});
+ Offset _dir(double deg)=>Offset(math.sin(deg*math.pi/180),-math.cos(deg*math.pi/180));
+ @override void paint(Canvas canvas,Size size){
+  final center=Offset(size.width/2,size.height/2);
+  final r=size.width/2-16;
+  const bright=Color(0xFFF3D68B),deep=Color(0xFFB98A3E);
+  // Soft emerald heart glow on the black ground (app identity, light touch).
+  canvas.drawCircle(center,r,Paint()..shader=RadialGradient(colors:[ink3.withValues(alpha:.35),Colors.transparent]).createShader(Rect.fromCircle(center:center,radius:r)));
+  // Glowing outer gold ring.
+  canvas.drawCircle(center,r,Paint()..style=PaintingStyle.stroke..strokeWidth=5..color=bright.withValues(alpha:.55)..maskFilter=const MaskFilter.blur(BlurStyle.normal,9));
+  canvas.drawCircle(center,r,Paint()..style=PaintingStyle.stroke..strokeWidth=2.4..shader=SweepGradient(colors:const [deep,bright,deep,bright,deep]).createShader(Rect.fromCircle(center:center,radius:r)));
+  canvas.drawCircle(center,r-16,Paint()..style=PaintingStyle.stroke..strokeWidth=1..color=gold.withValues(alpha:.5));
+  canvas.drawCircle(center,r-52,Paint()..style=PaintingStyle.stroke..strokeWidth=.8..color=gold.withValues(alpha:.28));
+  // Graduations turn with the dial (north stays true north).
+  for(var i=0;i<72;i++){
+   final deg=i*5-heading;
+   final major=i%6==0,mid=i%2==0;
+   final len=major?13.0:mid?8.0:4.5;
+   canvas.drawLine(center+_dir(deg)*(r-4),center+_dir(deg)*(r-4-len),Paint()..strokeWidth=major?1.6:.9..color=gold.withValues(alpha:major ? .95 : .55));
+  }
+  // Cardinal letters on the dial.
+  const cards=[('N',0.0),('E',90.0),('S',180.0),('W',270.0)];
+  for(final (label,deg) in cards){
+   final tp=TextPainter(text:TextSpan(text:label,style:TextStyle(color:label=='N'?bright:pale.withValues(alpha:.85),fontSize:15,fontWeight:FontWeight.w600)),textDirection:TextDirection.ltr)..layout();
+   final pos=center+_dir(deg-heading)*(r-34);
+   tp.paint(canvas,pos-Offset(tp.width/2,tp.height/2));
+  }
+  // Faint cross hairs.
+  final cross=Paint()..strokeWidth=.7..color=gold.withValues(alpha:.18);
+  canvas.drawLine(center+_dir(-heading)*(r-52),center-_dir(-heading)*(r-52),cross);
+  canvas.drawLine(center+_dir(90-heading)*(r-52),center-_dir(90-heading)*(r-52),cross);
+  // Large gold needle toward the Kaaba, relative to device heading.
+  final rel=bearing-heading;
+  final d=_dir(rel),perp=Offset(-d.dy,d.dx);
+  final tip=center+d*(r-24),tail=center-d*(r*.34);
+  final needle=Path()
+   ..moveTo(tip.dx,tip.dy)
+   ..lineTo((center+perp*11).dx,(center+perp*11).dy)
+   ..lineTo(tail.dx,tail.dy)
+   ..lineTo((center-perp*11).dx,(center-perp*11).dy)
+   ..close();
+  canvas.drawPath(needle,Paint()..color=Colors.black54..maskFilter=const MaskFilter.blur(BlurStyle.normal,5));
+  canvas.drawPath(needle,Paint()..shader=LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:const [bright,deep]).createShader(Rect.fromCircle(center:center,radius:r)));
+  canvas.drawLine(center,tip,Paint()..strokeWidth=1.2..color=const Color(0xFFFFF3D0).withValues(alpha:.8));
+  // Kaaba marker riding the rim where the needle points.
+  final k=center+d*r;
+  canvas.drawCircle(k,21,Paint()..color=bright.withValues(alpha:.35)..maskFilter=const MaskFilter.blur(BlurStyle.normal,8));
+  canvas.drawCircle(k,20,Paint()..style=PaintingStyle.stroke..strokeWidth=1.6..color=bright);
+  final cube=Rect.fromCenter(center:k,width:24,height:21);
+  canvas.drawRRect(RRect.fromRectAndRadius(cube,const Radius.circular(2)),Paint()..color=const Color(0xFF111111));
+  canvas.drawRect(Rect.fromLTWH(cube.left,cube.top+4.5,cube.width,4),Paint()..color=bright);
+  canvas.drawRect(Rect.fromLTWH(k.dx+3.5,k.dy+1,5.5,9.5),Paint()..color=deep);
+  canvas.drawRRect(RRect.fromRectAndRadius(cube,const Radius.circular(2)),Paint()..style=PaintingStyle.stroke..strokeWidth=.8..color=gold.withValues(alpha:.8));
+  // Centre hub.
+  canvas.drawCircle(center,15,Paint()..shader=RadialGradient(colors:const [bright,deep]).createShader(Rect.fromCircle(center:center,radius:15)));
+  canvas.drawCircle(center,15,Paint()..style=PaintingStyle.stroke..strokeWidth=1..color=const Color(0xFF8A6A2F));
+  canvas.drawCircle(center,5,Paint()..color=const Color(0xFF6E521F));
+ }
+ @override bool shouldRepaint(_QiblaPainter old)=>old.bearing!=bearing||old.heading!=heading;
+}
+
+// Full qibla screen in the reference shape: black ground, gold title,
+// big compass, real degree beneath.
+class QiblaScreen extends StatelessWidget{
+ const QiblaScreen({super.key});
+ @override Widget build(BuildContext context){
+  final w=MediaQuery.sizeOf(context).width;
+  return Scaffold(
+   backgroundColor:const Color(0xFF050505),
+   appBar:AppBar(backgroundColor:Colors.transparent,elevation:0,iconTheme:const IconThemeData(color:gold)),
+   body:SafeArea(child:SingleChildScrollView(child:Column(children:[
+    const Icon(Icons.nightlight_round,color:gold,size:20),
+    const SizedBox(height:8),
+    const Text('بوصلة القبلة',style:TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),
+    const SizedBox(height:4),
+    const Text('اتجاه الكعبة المشرفة',style:TextStyle(color:Colors.white60,fontSize:13)),
+    const SizedBox(height:22),
+    QiblaCompass(size:math.min(w-28,392)),
+    const SizedBox(height:14),
+    const Padding(padding:EdgeInsets.symmetric(horizontal:32),child:Text('أدر الهاتف حتى يشير السهم الذهبي والكعبة إلى اتجاه القبلة، وأبعد الهاتف عن المعادن لمعايرة البوصلة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white38,fontSize:11,height:1.7))),
+    const SizedBox(height:24),
+   ]))),
+  );
+ }
+}
 
 class PrayerAlerts{
  static final plugin=FlutterLocalNotificationsPlugin();
