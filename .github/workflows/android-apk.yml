@@ -353,8 +353,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 77 ]; then
-            echo "::error::Release version must have versionCode > 77."
+          if [ -z "$code" ] || [ "$code" -le 78 ]; then
+            echo "::error::Release version must have versionCode > 78."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -365,17 +365,17 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
-      - name: Publish test prerelease 2.3.45
+      - name: Publish test prerelease 2.3.46
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/rare-recitations-2.3.40' && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           apk="build/app/outputs/flutter-apk/app-release.apk"
-          if gh release view "test-2.3.45" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
-            gh release upload "test-2.3.45" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          if gh release view "test-2.3.46" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.46" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
           else
-            gh release create "test-2.3.45" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "feature/rare-recitations-2.3.40" --prerelease --title "Test 2.3.45" --notes "Test prerelease for rare recitations 2.3.45+78. Not for public release."
+            gh release create "test-2.3.46" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "feature/rare-recitations-2.3.40" --prerelease --title "Test 2.3.46" --notes "Test prerelease for rare recitations 2.3.46+79. Not for public release."
           fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
