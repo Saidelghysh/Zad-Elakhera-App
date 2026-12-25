@@ -1133,8 +1133,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
       const Text('متبقي',style:TextStyle(color:Colors.white54,fontSize:10)),
       Text(clockText,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w600,letterSpacing:1)),
      ]),
-     const SizedBox(width:12),
-     const ZadAnalogClock(size:64),
     ]),
    );
   });
@@ -1143,7 +1141,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink,Color(0xFF031A12)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
    Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]))),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
+    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))])))]),
+      const SizedBox(height:6),
+      Row(children:[IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
+     ])),
+     const SizedBox(width:10),
+     const ZadAnalogClock(size:122),
+    ]),
     hijriPill(),const SizedBox(height:22),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
     const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
@@ -1182,28 +1188,39 @@ class _ZadClockPainter extends CustomPainter{
  @override void paint(Canvas canvas,Size size){
   final c=Offset(size.width/2,size.height/2);
   final r=size.width/2;
-  canvas.drawCircle(c,r,Paint()..color=const Color(0xFF063F27));
-  canvas.drawCircle(c,r-1,Paint()..color=gold..style=PaintingStyle.stroke..strokeWidth=2);
-  canvas.drawCircle(c,r-4,Paint()..color=gold.withValues(alpha:.35)..style=PaintingStyle.stroke..strokeWidth=.8);
+  // Ornate gold frame like the approved design: outer bead ring + double rim.
+  canvas.drawCircle(c,r,Paint()..color=const Color(0xFF8A6A2F));
+  canvas.drawCircle(c,r-2.5,Paint()..color=gold);
+  canvas.drawCircle(c,r-6,Paint()..color=const Color(0xFF0A4A33));
+  canvas.drawCircle(c,r-6,Paint()..color=gold.withValues(alpha:.65)..style=PaintingStyle.stroke..strokeWidth=1.2);
+  canvas.drawCircle(c,r-13,Paint()..color=gold.withValues(alpha:.28)..style=PaintingStyle.stroke..strokeWidth=.8);
+  for(var i=0;i<36;i++){
+   final a=i*math.pi/18;
+   canvas.drawCircle(c+Offset(math.sin(a)*(r-4),-math.cos(a)*(r-4)),i%3==0?1.7:1.1,Paint()..color=const Color(0xFF063F27));
+  }
+  const numerals=['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
   for(var i=0;i<12;i++){
    final a=i*math.pi/6;
-   final big=i%3==0;
-   final p1=c+Offset(math.sin(a)*(r-(big?9:7)),-math.cos(a)*(r-(big?9:7)));
-   final p2=c+Offset(math.sin(a)*(r-4.5),-math.cos(a)*(r-4.5));
-   canvas.drawLine(p1,p2,Paint()..color=gold..strokeWidth=big?2:1..strokeCap=StrokeCap.round);
+   final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.17,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
   }
-  final tp=TextPainter(text:const TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:7.5,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
-  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.34));
+  // Crescent accent above centre.
+  canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
+  canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
+  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.15,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
   void hand(double angle,double len,double width,Color color){
    canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
   }
   final hour=((now.hour%12)+now.minute/60)*math.pi/6;
   final minute=(now.minute+now.second/60)*math.pi/30;
   final second=now.second*math.pi/30;
-  hand(hour,r*.48,3.2,pale);
-  hand(minute,r*.70,2.2,pale);
-  hand(second,r*.78,1,gold);
-  canvas.drawCircle(c,2.6,Paint()..color=gold);
+  hand(hour,r*.42,4,pale);
+  hand(minute,r*.62,2.8,pale);
+  hand(second,r*.68,1.1,gold);
+  canvas.drawCircle(c,3.4,Paint()..color=gold);
+  canvas.drawCircle(c,1.6,Paint()..color=const Color(0xFF063F27));
  }
  @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second;
 }
