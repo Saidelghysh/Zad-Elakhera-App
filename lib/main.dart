@@ -449,7 +449,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    await player.stop().timeout(const Duration(seconds:10));
    if(gen!=_loadGen)return;
    await player.setVolume(1.0);
-   final local=radio?null:OfflineAudio.localPath(_curUrl);
+   final local=radio?null:(_curUrl.startsWith('file://')?Uri.parse(_curUrl).toFilePath():OfflineAudio.localPath(_curUrl));
    var sourceUrl=_curUrl;
    if(radio){
     // Radiojar redirects https -> http://nXX.radiojar.com/...?rj-tok=...
@@ -1927,7 +1927,18 @@ class _AudioScreenState extends State<AudioScreen>{
  Future<List<dynamic>>? _sharawyCollection;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
  static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
- static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
+ static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('الشحات محمد أنور','alsha77aat-mo7ammad-anwar----reeding-quran-____telawat--khashe3ah---7aflat-mog'),('محمد الليثي — الحفلات الكاملة','2720___telawah-khashe3ah-by-mohammad-alleithy'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('عبد الفتاح الشعشاعي','Tasjilat-Mojawada_Kharijia_Abdul-Fatah-Alsheshai_uP_bY_mUSLEm'),('السعيد عبد الصمد الزناتي','Tasjilat-Mojawada_Kharijia_As-Said-Az-Zinati_uP_bY_mUSLEm'),('محمود أبو الوفاء الصعيدي','Tasjilat-Mojawada_Kharijia_Mahmoud-Abou-Al-Wafa_uP_bY_mUSLEm'),('سيد سعيد','Tasjilat-Mojawada_Kharijia_Sayed-Said_uP_bY_mUSLEm'),('كامل يوسف البهتيمي','Tasjilat-Mojawada_Kharijia_Kamel_Yusuf_Albahtemy_uP_bY_mUSLEm'),('محمد رفعت','Tasjilat-Mojawada_Kharijia_Mohammed_Refat_uP_bY_mUSLEm'),('أبو العينين شعيشع','Tasjilat-Mojawada_Kharijia_Abou_Il_Ainin_Chichaa_uP_bY_mUSLEm'),('عبد المنعم الطوخي','Tasjilat-Mojawada_Kharijia_Abdul-Moneim-Al-Toukhi_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
+ // تلاوات مفردة موثقة العنوان (ليست مجموعة أرشيف واحدة) — نفس مختارات الموقع.
+ static const rareCustom=<String,List<(String,String,String)>>{
+  'محمد شبيب':[
+   ('سورة يوسف','elsami3a_gmail_20180505_2337','محمد شبيب يوسف.mp3'),
+   ('سورة التوبة 33-46 — مسجد الحسين 24-4-1979','33-46-24-4-1979','-الشيخ محمد شبيب  سورة التوبة 33-46  مسجد الحسين 24 4 1979م.mp3'),
+   ('سورة الحجر 1-48 — ختمة الفجر، مسجد الإمام الحسين 22-5-1979','1-48-22-5-1979','الشيخ محمد شبيب  سورة الحجر 1-48  ختمة الفجر من مسجد الإمام الحسين 22-5-1979 م.mp3'),
+   ('الكهف 107 إلى مريم 36 — قرآن المغرب 19 رمضان 1443','107-36','قرآن المغرب اليوم ١٩رمضان١٤٤٣ للقارئ الشيخ محمد شبيب من 107 سورة الكهف إلى 36 من سورة مريم.mp3'),
+   ('سورة إبراهيم 23-37 — فجر 5 رمضان 1400هـ، مسجد الإمام الحسين','23-37-5-1400-17-7-1980','الشيخ محمد شبيب  سورة إبراهيم 23-37  تلاوة فجر 5 رمضان 1400هـ 17-7-1980م مسجد الإمام الحسين نادرة.mp3'),
+   ('سورة آل عمران 15-36 — شعائر صلاة الفجر، مسجد الإمام الحسين 27-2-1979','15-36-27-2-1979','الشيخ محمد شبيب  سورة آل عمران 15 36  شعائر صلاة الفجر من مسجد الإمام الحسين 27 2 1979م.mp3'),
+  ],
+ };
  // الابتهالات مقسمة حسب المبتهل؛ كل مجموعة من أرشيف منسوب لصاحبه في عنوانه.
  // المجموعة العامة (56) وُزعت فقط بما تدل عليه أسماء الملفات، والباقي
  // «غير منسوبة» دون نسبة لأحد.
@@ -2211,9 +2222,49 @@ class _AudioScreenState extends State<AudioScreen>{
    ))),
   ]);
  }
+ final Map<String,String> _rareQuery={};
+ bool _shahatLoading=false;
+ Future<void> _playShahatAalaGhashiya()async{
+  if(_shahatLoading)return;
+  setState(()=>_shahatLoading=true);
+  try{
+   final dir=await getTemporaryDirectory();
+   final file=File(dir.path+'/shahat-aala-ghashiya.m4a');
+   if(!await file.exists()||await file.length()<1000000){
+    final b64=StringBuffer();
+    for(var i=1;i<=8;i++){
+     final r=await http.get(Uri.parse('https://saidelghysh.github.io/Elghysh/audio/shahat-aala-ghashiya-$i.txt')).timeout(const Duration(seconds:30));
+     if(r.statusCode!=200)throw Exception('chunk $i');
+     b64.write(r.body.trim());
+    }
+    await file.writeAsBytes(base64Decode(b64.toString()),flush:true);
+   }
+   await widget.onPlay(Uri.file(file.path).toString(),'الشحات محمد أنور — سورتي الأعلى والغاشية',album:'حفلات وتسجيلات خارجية نادرة');
+  }catch(_){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تحميل التلاوة، تحقق من الاتصال')));
+  }finally{
+   if(mounted)setState(()=>_shahatLoading=false);
+  }
+ }
  Widget rareHaflasTab(){
   return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
+   Card(color:ink2,child:ListTile(
+    leading:_shahatLoading?const SizedBox(width:30,height:30,child:CircularProgressIndicator(color:gold,strokeWidth:2)):const Icon(Icons.play_circle_fill,color:gold,size:30),
+    title:const Text('الشحات محمد أنور — سورتي الأعلى والغاشية',style:TextStyle(color:pale,fontWeight:FontWeight.w600)),
+    subtitle:const Text('في ذكرى وفاة الشيخ 13 يناير 2008 (57 سنة) — 11:10',style:TextStyle(color:Colors.white54,fontSize:11)),
+    trailing:const Icon(Icons.play_arrow,color:gold),
+    onTap:_playShahatAalaGhashiya,
+   )),
+   ...rareCustom.entries.map((e)=>Card(color:ink2,child:ExpansionTile(
+    leading:const Icon(Icons.library_music,color:gold),
+    title:Text(e.key,style:const TextStyle(color:pale)),
+    subtitle:Text(e.value.length.toString()+' تلاوات نادرة موثقة',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    children:e.value.map((t){
+     final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
+     return audioTile(title:e.key+' — '+t.$1,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
+    }).toList(),
+   ))),
    ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
     onExpansionChanged:(v)=>setState(()=>v?_expanded.add('rare${e.$2}'):_expanded.remove('rare${e.$2}')),
     leading:const Icon(Icons.library_music,color:gold),
@@ -2222,11 +2273,33 @@ class _AudioScreenState extends State<AudioScreen>{
     children:[if(_expanded.contains('rare${e.$2}'))FutureBuilder<List<dynamic>>(future:archiveCached(e.$2),builder:(c,s){
      if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
      if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
-     return Column(children:(s.data??[]).map((f){
-      final name=(f as Map)['name'].toString();final title=archiveTitle(f);
-      final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
-      return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
-     }).toList());
+     final all=s.data??[];
+     final q=(_rareQuery[e.$2]??'').trim();
+     final filtered=q.isEmpty?all:all.where((f)=>archiveTitle(f as Map).contains(q)||(f['name']??'').toString().contains(q)).toList();
+     // Huge collections (الشحات/الليثي آلاف الملفات): render at most 300
+     // tiles so the app stays light; search covers the whole collection.
+     final shown=filtered.take(300).toList();
+     return Column(children:[
+      if(all.length>300)Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(
+       onChanged:(v)=>setState(()=>_rareQuery[e.$2]=v),
+       style:const TextStyle(color:pale,fontSize:13),
+       decoration:InputDecoration(
+        hintText:'ابحث في ${all.length} تلاوة — ${e.$1}',
+        hintStyle:const TextStyle(color:Colors.white38,fontSize:12),
+        prefixIcon:const Icon(Icons.search,color:gold,size:20),
+        filled:true,fillColor:ink3,
+        contentPadding:const EdgeInsets.symmetric(vertical:8),
+        enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:gold.withValues(alpha:.22))),
+        focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:gold)),
+       ),
+      )),
+      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.all(8),child:Text('يُعرض أول ${shown.length} من ${filtered.length} — استخدم البحث للوصول لباقي التلاوات',style:const TextStyle(color:Colors.white54,fontSize:11))),
+      ...shown.map((f){
+       final name=(f as Map)['name'].toString();final title=archiveTitle(f);
+       final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
+       return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
+      }),
+     ]);
     })],
    ))),
   ]);
