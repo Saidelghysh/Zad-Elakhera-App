@@ -579,7 +579,11 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      ?LiveRadioScreen(player:player,isCurrentRadio:radio&&_curUrl.isNotEmpty,hasError:_radioError,onBack:()=>setState(()=>_liveOpen=false),onToggle:_liveToggle,onRetry:playCairoRadio,onClosePlayer:_closePlayer)
      :Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState&&!_hidePlayerBar&&!(radio&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
+     // Never two players for the same broadcast (Said): on Home the radio
+     // card itself is the player, so the bottom bar stays hidden there
+     // while radio is current; it appears only on screens without the
+     // card, and returning Home hides it again without touching playback.
+     if(audioReadyState&&!_hidePlayerBar&&title.isNotEmpty&&!(radio&&_curUrl.isNotEmpty&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
     bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
      height:66,
