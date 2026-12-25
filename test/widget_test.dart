@@ -12,7 +12,10 @@ void main() {
     );
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
     expect(find.text('الحاج عبدالحميد إبراهيم الغايش'), findsOneWidget);
+    expect(find.text('إذاعة القرآن الكريم من القاهرة'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('أبواب الخير'), 200);
     expect(find.text('أبواب الخير'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('المصحف الشريف'), 200);
     expect(find.text('المصحف الشريف'), findsOneWidget);
   });
 
