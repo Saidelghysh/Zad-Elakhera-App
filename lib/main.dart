@@ -774,13 +774,13 @@ Widget hijriPill(){
   padding:const EdgeInsets.all(3),
   decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold,width:1.6)),
   child:Container(
-   padding:const EdgeInsets.symmetric(horizontal:18,vertical:8),
+   padding:const EdgeInsets.symmetric(horizontal:18,vertical:7),
    decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.75)),color:ink.withValues(alpha:.35)),
    child:Column(children:[
     Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-     const Icon(Icons.nightlight_round,color:gold,size:26),
+     const Icon(Icons.nightlight_round,color:gold,size:22),
      const SizedBox(width:10),
-     Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text('${weekdays[now.weekday-1]} ${_arabicIndic(h.$3)} ${months[h.$2-1]} ${_arabicIndic(h.$1)} هـ',style:const TextStyle(color:gold,fontSize:24,fontWeight:FontWeight.bold)))),
+     Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text('${weekdays[now.weekday-1]} ${_arabicIndic(h.$3)} ${months[h.$2-1]} ${_arabicIndic(h.$1)} هـ',style:const TextStyle(color:gold,fontSize:21,fontWeight:FontWeight.bold)))),
     ]),
     Text('${now.day} ${gregMonths[now.month-1]} ${now.year}',style:const TextStyle(color:paper,fontSize:12)),
    ]),
@@ -1129,8 +1129,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    final remaining=d.isNegative?Duration.zero:d;
    final clockText=remaining.inHours.toString().padLeft(2,'0')+':'+(remaining.inMinutes%60).toString().padLeft(2,'0')+':'+(remaining.inSeconds%60).toString().padLeft(2,'0');
    return Container(
-    margin:const EdgeInsets.fromLTRB(16,16,16,4),
-    padding:const EdgeInsets.symmetric(horizontal:17,vertical:15),
+    margin:const EdgeInsets.fromLTRB(16,12,16,2),
+    padding:const EdgeInsets.symmetric(horizontal:17,vertical:13),
     decoration:BoxDecoration(
      color:ink2,
      borderRadius:BorderRadius.circular(20),
@@ -1158,7 +1158,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   // gold title + sadaqa inside the image, analog clock on its side,
   // Hijri/Gregorian date and the dua for his father inside it too.
   SliverToBoxAdapter(child:Stack(children:[
-   Image.memory(umayyadSunsetBytes,height:540,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
+   Image.memory(umayyadSunsetBytes,height:500,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.52,.78,1],colors:[Color(0xF2032A1E),Color(0xB3032A1E),Color(0x33032A1E),Colors.transparent])))),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,.82,1],colors:[Color(0x66031A12),Colors.transparent,Color(0x80031A12),Color(0xE6031A12)])))),
    Positioned(top:10,right:12,child:Row(children:[
@@ -1167,8 +1167,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     _heroIcon(Icons.system_update_alt_rounded,'التحقق من التحديث',_checkForUpdate),
     _heroIcon(Icons.share_rounded,'مشاركة التطبيق',_shareApp),
    ])),
-   Positioned(left:18,top:44,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:42,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+   Positioned(left:18,top:38,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:38,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
     const SizedBox(height:6),
     Row(children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
     const SizedBox(height:8),
@@ -1179,10 +1179,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
    ])),
-   // Clock raised clear of the date capsule below it (Said's 2.3.46
-   // screenshot showed it overlapping and covering part of the capsule).
-   const Positioned(left:16,bottom:114,child:ZadAnalogClock(size:112)),
-   const Positioned(right:16,bottom:116,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   // Smaller clock (Said: «نصغر الساعة»), still clear of the date
+   // capsule below it; mosque name centred against the clock.
+   const Positioned(left:16,bottom:108,child:ZadAnalogClock(size:94)),
+   const Positioned(right:16,bottom:128,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
     Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
    ])),
@@ -1199,7 +1199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    // Card shape matches Said's first reference design: dark scenic
    // mosque-at-sunset card, red live dot, white/gold title on the right,
    // big gold play button with sound arcs on the left, waveform below.
-   return Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFF032A1E),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:198,child:Stack(children:[
+   return Padding(padding:const EdgeInsets.fromLTRB(16,12,16,2),child:Material(color:const Color(0xFF032A1E),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:188,child:Stack(children:[
     Positioned.fill(child:Image.memory(umayyadSunsetBytes,fit:BoxFit.cover,cacheWidth:900)),
     Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerRight,end:Alignment.centerLeft,stops:[0,.45,.78,1],colors:[Color(0xE6032A1E),Color(0x99032A1E),Color(0x4D032A1E),Color(0xB3032A1E)])))),
     Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.2)))),
@@ -1211,20 +1211,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
      const SizedBox(height:4),
      Text(status,style:TextStyle(color:widget.radioError?const Color(0xFFFFB4A2):Colors.white70,fontSize:12,shadows:const [Shadow(color:Colors.black87,blurRadius:6)])),
     ])),
-    Positioned(left:16,top:38,child:SizedBox(width:124,height:124,child:Stack(alignment:Alignment.center,children:[
+    Positioned(left:16,top:32,child:SizedBox(width:124,height:124,child:Stack(alignment:Alignment.center,children:[
      for(final d in const [124.0,102.0,82.0])Container(width:d,height:d,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:playing ? .75:.4),width:1.3))),
      Container(width:64,height:64,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFF0D79A),Color(0xFFC79A4B)]),border:Border.all(color:const Color(0xFF8A6A2F),width:1.6),boxShadow:const [BoxShadow(color:Colors.black45,blurRadius:10,offset:Offset(0,3))]),child:buffering?const Padding(padding:EdgeInsets.all(18),child:CircularProgressIndicator(color:Color(0xFF063F27),strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:const Color(0xFF063F27),size:38)),
     ]))),
     Positioned(left:18,right:18,bottom:9,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[for(final h in const [6.0,11.0,16.0,9.0,19.0,13.0,7.0,15.0,21.0,12.0,17.0,8.0,14.0,20.0,10.0,16.0,7.0,13.0,18.0,11.0,15.0,9.0,17.0,12.0,19.0,8.0,14.0,16.0,10.0,13.0])Expanded(child:AnimatedContainer(duration:const Duration(milliseconds:450),height:playing?(now.second.isEven?h:23-h):h*.5,margin:const EdgeInsets.symmetric(horizontal:1.5),decoration:BoxDecoration(color:gold.withValues(alpha:playing ? .9:.45),borderRadius:BorderRadius.circular(2))))])),
    ]))))));})),
 
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,22,18,12),child:Row(children:[
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,18,18,10),child:Row(children:[
    const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),
    const Text('أقسام التطبيق',style:TextStyle(color:Color(0xFF063F27),fontSize:20,fontWeight:FontWeight.bold)),
    const Spacer(),
    TextButton(onPressed:()=>widget.go(2),child:const Text('عرض الكل ‹',style:TextStyle(color:Color(0xFF5A6B60),fontSize:12))),
   ]))),
-  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:3,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:.78,children:[
+  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:3,mainAxisSpacing:10,crossAxisSpacing:10,childAspectRatio:.80,children:[
    HomeTile(icon:Icons.menu_book_rounded,title:'تلاوات نادرة',sub:'استمع وتدبر',tap:()=>widget.openLibrarySection(1)),
    HomeTile(icon:Icons.import_contacts_rounded,title:'المصحف',sub:'جميع السور',tap:()=>widget.go(1)),
    HomeTile(icon:Icons.volunteer_activism,title:'الأذكار',sub:'صباح ومساء',tap:()=>widget.openLibrarySection(4)),
@@ -1232,7 +1232,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
    HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>widget.go(3)),
   ])),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,18,16,22),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,20),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
    Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
    Text('سورة الإسراء — الآية 9',style:TextStyle(color:gold,fontSize:11)),
   ])))),
@@ -1274,13 +1274,13 @@ class _ZadClockPainter extends CustomPainter{
   for(var i=0;i<12;i++){
    final a=i*math.pi/6;
    final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
-   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.17,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
    tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
   }
   // Crescent accent above centre.
   canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
   canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
-  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.15,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
   tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
   void hand(double angle,double len,double width,Color color){
    canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
