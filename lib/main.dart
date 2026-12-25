@@ -28,6 +28,7 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'logo_data.dart';
+import 'hero_data.dart';
 import 'opening_pages_data.dart';
 import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
@@ -36,6 +37,7 @@ const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
+final umayyadSunsetBytes=base64Decode(umayyadSunsetWebpBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
@@ -1147,15 +1149,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
       const SizedBox(height:6),
       Row(children:[IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
      ])),
-     const SizedBox(width:10),
-     const ZadAnalogClock(size:122),
     ]),
+    const SizedBox(height:14),
+    Stack(children:[
+     ClipRRect(borderRadius:BorderRadius.circular(22),child:Image.memory(umayyadSunsetBytes,height:196,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080)),
+     Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.6),gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x66031A12)])))),
+     const Positioned(left:12,bottom:12,child:ZadAnalogClock(size:104)),
+     const Positioned(right:14,bottom:14,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black54,blurRadius:6)])),Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black54,blurRadius:6)]))])),
+    ]),
+    const SizedBox(height:14),
     hijriPill(),const SizedBox(height:22),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
     const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
     const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
    ])
   ]))),
   SliverToBoxAdapter(child:_countdownCard()),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,2),child:Material(color:paper,borderRadius:BorderRadius.circular(22),child:InkWell(onTap:widget.onRadio,borderRadius:BorderRadius.circular(22),child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
+   Container(width:58,height:58,decoration:BoxDecoration(shape:BoxShape.circle,color:gold,border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:const Icon(Icons.play_arrow,color:Color(0xFF063F27),size:34)),
+   const SizedBox(width:14),
+   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:Color(0xFF063F27),fontSize:17,fontWeight:FontWeight.bold)),
+    const SizedBox(height:3),
+    Row(children:[Container(width:8,height:8,decoration:const BoxDecoration(shape:BoxShape.circle,color:Colors.red)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12,fontWeight:FontWeight.bold)),const SizedBox(width:10),const Text('تلاوة خاشعة على مدار الساعة',style:TextStyle(color:Color(0xFF5A6B60),fontSize:11))]),
+    const SizedBox(height:8),
+    Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final h in const [8.0,14.0,20.0,11.0,24.0,16.0,9.0,18.0,26.0,13.0,21.0,10.0,17.0,23.0,12.0,19.0,8.0,15.0])Container(width:3,height:h,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:gold,borderRadius:BorderRadius.circular(2)))]),
+   ])),
+   const Icon(Icons.radio_rounded,color:Color(0xFF063F27),size:30),
+  ])))))),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
    HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
