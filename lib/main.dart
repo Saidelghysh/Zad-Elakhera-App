@@ -2921,7 +2921,7 @@ class PrayerAlerts{
   // adhan that Android can always play from the APK.
   return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
  }
- static String _adhanChannelId(String selected)=>'adhan_${selected}_v7_alarm';
+ static String _adhanChannelId(String selected)=>'adhan_${selected}_v8_alarm';
  static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound)async{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   if(android==null)return;
@@ -2929,7 +2929,7 @@ class PrayerAlerts{
   // creation. Earlier adhan channels could be created silent (sound not yet
   // resolved / user-lowered importance), so delete them and create a fresh
   // alarm-usage channel with the resolved sound before scheduling.
-  for(final oldId in ['adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+  for(final oldId in ['adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
    try{await android.deleteNotificationChannel(oldId);}catch(_){}
   }
   await android.createNotificationChannel(AndroidNotificationChannel(
@@ -3067,18 +3067,18 @@ class PrayerAlerts{
   final preSound=preMinutes>0?await _prePrayerSound():null;
   if(preMinutes>0){
    final androidPlugin=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-   for(final oldId in ['prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
+   for(final oldId in ['prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
     try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
    }
    try{await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
-    'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
+    'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
     description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
     importance:Importance.max,playSound:true,sound:preSound,
     enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
    ));}catch(e){debugPrint('Prealert channel create failed: $e');}
   }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v6_alarm','تذكير صوتي قبل الصلاة',
+   'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:preSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
