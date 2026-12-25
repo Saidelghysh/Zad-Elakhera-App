@@ -28,6 +28,7 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'logo_data.dart';
+import 'hero_data.dart';
 import 'opening_pages_data.dart';
 import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
@@ -36,6 +37,7 @@ const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
+final umayyadSunsetBytes=base64Decode(umayyadSunsetWebpBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
@@ -353,8 +355,8 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    androidLoadControl:AndroidLoadControl(
     minBufferDuration:Duration(seconds:30),
     maxBufferDuration:Duration(seconds:60),
-    bufferForPlaybackDuration:Duration(seconds:2),
-    bufferForPlaybackAfterRebufferDuration:Duration(seconds:4),
+    bufferForPlaybackDuration:Duration(seconds:3),
+    bufferForPlaybackAfterRebufferDuration:Duration(seconds:10),
     prioritizeTimeOverSizeThresholds:true,
    ),
    darwinLoadControl:DarwinLoadControl(preferredForwardBufferDuration:Duration(seconds:60)),
@@ -381,7 +383,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     // clear _wantPlay: only an explicit user pause/close does that.
     _stableTimer?.cancel();
     _stallTimer?.cancel();
-    final wait=_retryCount==0?8:math.min(30,8+_retryCount*5);
+    final wait=_retryCount==0?20:math.min(40,20+_retryCount*5);
     _stallTimer=Timer(Duration(seconds:wait),(){
      if(radio&&_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering){
       // Never leave an endless spinner: surface error + retry in the UI.
@@ -435,7 +437,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    // no audible ready state, surface the Arabic error + retry and reload
    // with a fresh redirect token.
    _connectTimer?.cancel();
-   _connectTimer=Timer(const Duration(seconds:12),(){
+   _connectTimer=Timer(const Duration(seconds:20),(){
     if(radio&&_wantPlay&&gen==_loadGen&&!(player.playing&&player.processingState==ProcessingState.ready)){
      _loading=false;_loadGen++;
      if(mounted)setState(()=>_radioError=true);
@@ -449,7 +451,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    await player.stop().timeout(const Duration(seconds:10));
    if(gen!=_loadGen)return;
    await player.setVolume(1.0);
-   final local=radio?null:OfflineAudio.localPath(_curUrl);
+   final local=radio?null:(_curUrl.startsWith('file://')?Uri.parse(_curUrl).toFilePath():OfflineAudio.localPath(_curUrl));
    var sourceUrl=_curUrl;
    if(radio){
     // Radiojar redirects https -> http://nXX.radiojar.com/...?rj-tok=...
@@ -511,7 +513,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  }
  Future<void> _openLive()async{setState(()=>_liveOpen=true);}
  Future<void> _liveToggle()async{
-  if(radio&&_curUrl.isNotEmpty&&player.playing&&player.processingState==ProcessingState.ready){
+  // In-place Cairo radio toggle for the home card (Said: the card itself
+  // is the player, it must not open a screen inside).
+  if(radio&&_curUrl.isNotEmpty&&(player.playing||player.processingState==ProcessingState.ready)){
    await _togglePlayPause();
   }else{
    await playCairoRadio();
@@ -537,7 +541,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   Widget pageAt(int i){
    if(!_visited.contains(i))return const SizedBox.shrink();
    return switch(i){
-    0=>HomeScreen(active:tab==0,go:_goTab,onRadio:_openLive,openLibrarySection:(i){_goTab(2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),
+    0=>HomeScreen(active:tab==0,go:_goTab,player:player,isRadioCurrent:radio&&_curUrl.isNotEmpty,radioError:_radioError,onRadioToggle:_liveToggle,openLibrarySection:(i){_goTab(2);WidgetsBinding.instance.addPostFrameCallback((_)=>_audioKey.currentState?.openSection(i));}),
     1=>MushafScreen(key:_mushafKey,onHome:()=>_goTab(0)),
     2=>AudioScreen(key:_audioKey,onPlay:play,onOpenLive:_openLive),
     3=>PrayerScreen(active:tab==3,onPlay:play),
@@ -575,12 +579,20 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      ?LiveRadioScreen(player:player,isCurrentRadio:radio&&_curUrl.isNotEmpty,hasError:_radioError,onBack:()=>setState(()=>_liveOpen=false),onToggle:_liveToggle,onRetry:playCairoRadio,onClosePlayer:_closePlayer)
      :Column(children:[
      Expanded(child:IndexedStack(index:tab,children:pages)),
-     if(audioReadyState&&!_hidePlayerBar)MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
+     // Never two players for the same broadcast (Said): on Home the radio
+     // card itself is the player, so the bottom bar stays hidden there
+     // while radio is current; it appears only on screens without the
+     // card, and returning Home hides it again without touching playback.
+     if(audioReadyState&&!_hidePlayerBar&&title.isNotEmpty&&!(radio&&_curUrl.isNotEmpty&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
-    bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
+    bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBarTheme(data:NavigationBarThemeData(iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),size:24))),child:NavigationBar(
      height:66,
-     backgroundColor:const Color(0xFF052A1F),
-     indicatorColor:gold.withValues(alpha:.18),
+     // Emerald bar with gold selection so icons/labels stay readable
+     // (the cream bar rendered washed-out on Said's device).
+     backgroundColor:ink2,
+     surfaceTintColor:Colors.transparent,
+     indicatorColor:gold.withValues(alpha:.28),
+     labelTextStyle:WidgetStateProperty.resolveWith((states)=>TextStyle(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),fontSize:12,fontWeight:states.contains(WidgetState.selected)?FontWeight.bold:FontWeight.w600)),
      selectedIndex:tab,
      onDestinationSelected:_goTab,
      destinations:const[
@@ -590,7 +602,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
       NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),
       NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار'),
      ],
-    ),
+    )),
     ),
    ),
   );
@@ -761,13 +773,13 @@ Widget hijriPill(){
   padding:const EdgeInsets.all(3),
   decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold,width:1.6)),
   child:Container(
-   padding:const EdgeInsets.symmetric(horizontal:18,vertical:8),
+   padding:const EdgeInsets.symmetric(horizontal:18,vertical:7),
    decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.75)),color:ink.withValues(alpha:.35)),
    child:Column(children:[
     Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-     const Icon(Icons.nightlight_round,color:gold,size:26),
+     const Icon(Icons.nightlight_round,color:gold,size:22),
      const SizedBox(width:10),
-     Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text('${weekdays[now.weekday-1]} ${_arabicIndic(h.$3)} ${months[h.$2-1]} ${_arabicIndic(h.$1)} هـ',style:const TextStyle(color:gold,fontSize:24,fontWeight:FontWeight.bold)))),
+     Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text('${weekdays[now.weekday-1]} ${_arabicIndic(h.$3)} ${months[h.$2-1]} ${_arabicIndic(h.$1)} هـ',style:const TextStyle(color:gold,fontSize:21,fontWeight:FontWeight.bold)))),
     ]),
     Text('${now.day} ${gregMonths[now.month-1]} ${now.year}',style:const TextStyle(color:paper,fontSize:12)),
    ]),
@@ -778,9 +790,12 @@ Widget hijriPill(){
 class HomeScreen extends StatefulWidget{
  final bool active;
  final ValueChanged<int> go;
- final Future<void> Function() onRadio;
+ final AudioPlayer player;
+ final bool isRadioCurrent;
+ final bool radioError;
+ final Future<void> Function() onRadioToggle;
  final ValueChanged<int> openLibrarySection;
- const HomeScreen({super.key,this.active=true,required this.go,required this.onRadio,required this.openLibrarySection});
+ const HomeScreen({super.key,this.active=true,required this.go,required this.player,required this.isRadioCurrent,required this.radioError,required this.onRadioToggle,required this.openLibrarySection});
  @override State<HomeScreen> createState()=>_HomeScreenState();
 }
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
@@ -1113,8 +1128,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    final remaining=d.isNegative?Duration.zero:d;
    final clockText=remaining.inHours.toString().padLeft(2,'0')+':'+(remaining.inMinutes%60).toString().padLeft(2,'0')+':'+(remaining.inSeconds%60).toString().padLeft(2,'0');
    return Container(
-    margin:const EdgeInsets.fromLTRB(16,16,16,4),
-    padding:const EdgeInsets.symmetric(horizontal:17,vertical:15),
+    margin:const EdgeInsets.fromLTRB(16,12,16,2),
+    padding:const EdgeInsets.symmetric(horizontal:17,vertical:13),
     decoration:BoxDecoration(
      color:ink2,
      borderRadius:BorderRadius.circular(20),
@@ -1137,34 +1152,159 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    );
   });
  }
- @override Widget build(BuildContext context)=>CustomScrollView(slivers:[
-  SliverToBoxAdapter(child:Container(padding:const EdgeInsets.fromLTRB(22,24,22,28),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink,Color(0xFF031A12)]),borderRadius:BorderRadius.vertical(bottom:Radius.circular(34))),child:Stack(children:[
-   Positioned(left:-20,top:-22,child:Icon(Icons.mosque_rounded,size:180,color:gold.withValues(alpha:.06))),
-   Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),border:Border.all(color:gold)),child:zadLogo(44)),const SizedBox(width:10),const Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:AlignmentDirectional.centerStart,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('زَادُ الآخِرَة',style:TextStyle(color:pale,fontSize:25,fontWeight:FontWeight.bold)),Text('رفيقٌ إلى الطمأنينة والنور',style:TextStyle(color:Colors.white70,fontSize:11))]))),IconButton(tooltip:'مشاركة التطبيق',onPressed:_shareApp,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.share_rounded,color:gold)),IconButton(tooltip:'التحقق من التحديث',onPressed:_checkForUpdate,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.system_update_alt_rounded,color:gold)),IconButton(tooltip:'حول التطبيق',onPressed:_showAbout,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.info_outline_rounded,color:gold)),IconButton(tooltip:'إعدادات التطبيق',onPressed:_showSettings,padding:const EdgeInsets.all(4),constraints:const BoxConstraints(minWidth:36,minHeight:36),icon:const Icon(Icons.settings,color:gold))]),
-    hijriPill(),const SizedBox(height:22),const Text('وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا',style:TextStyle(color:pale,fontSize:25,height:1.8,fontWeight:FontWeight.w600)),const Text('مساحةٌ للذكر، وتلاوةٌ لا تنقطع، وأثرٌ يبقى.',style:TextStyle(color:Colors.white70,fontSize:13)),
-    const SizedBox(height:24),Container(height:1,decoration:const BoxDecoration(gradient:LinearGradient(colors:[Colors.transparent,gold,Colors.transparent]))),const SizedBox(height:15),
-    const Row(children:[Icon(Icons.favorite,color:gold,size:18),SizedBox(width:8),Text('صدقة جارية على روح',style:TextStyle(color:pale,fontSize:12))]),const SizedBox(height:4),const Text('الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold)),const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره',style:TextStyle(color:Colors.white60,fontSize:11))
-   ])
-  ]))),
-  SliverToBoxAdapter(child:_countdownCard()),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,20,18,10),child:Row(children:[const Text('أبواب الخير',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),const Spacer(),Text('اختر ما يطمئن قلبك',style:TextStyle(color:Colors.white54,fontSize:11))]))),
-  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:2,mainAxisSpacing:12,crossAxisSpacing:12,childAspectRatio:1.23,children:[
-   HomeTile(icon:Icons.menu_book_rounded,title:'المصحف الشريف',sub:'604 صفحة بالرسم العثماني',tap:()=>widget.go(1),featured:true),
-   HomeTile(icon:Icons.headphones_rounded,title:'مكتبة التلاوات',sub:'كبار القراء والسور كاملة',tap:()=>widget.go(2)),
-   HomeTile(icon:Icons.radio_rounded,title:'إذاعة القرآن الكريم',sub:'اضغط للاستماع مباشرة من القاهرة',tap:widget.onRadio),
-   HomeTile(icon:Icons.access_time_filled,title:'مواقيت الصلاة',sub:'حسب موقعك الجغرافي',tap:()=>widget.go(3)),
-   HomeTile(icon:Icons.volunteer_activism,title:'أذكار الصباح والمساء',sub:'أذكار صوتية بأصوات المشايخ',tap:()=>widget.openLibrarySection(4)),
-   HomeTile(icon:Icons.library_music,title:'الابتهالات',sub:'النقشبندي وطه الفشني وطوبار وغيرهم',tap:()=>widget.openLibrarySection(7))
+ @override Widget build(BuildContext context)=>Container(color:paper,child:CustomScrollView(slivers:[
+  // Hero matching Said's approved reference: full-bleed sunset mosque,
+  // gold title + sadaqa inside the image, analog clock on its side,
+  // Hijri/Gregorian date and the dua for his father inside it too.
+  SliverToBoxAdapter(child:Stack(children:[
+   Image.memory(umayyadSunsetBytes,height:500,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
+   Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.52,.78,1],colors:[Color(0xF2032A1E),Color(0xB3032A1E),Color(0x33032A1E),Colors.transparent])))),
+   Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,.82,1],colors:[Color(0x66031A12),Colors.transparent,Color(0x80031A12),Color(0xE6031A12)])))),
+   Positioned(top:10,right:12,child:Row(children:[
+    _heroIcon(Icons.settings,'إعدادات التطبيق',_showSettings),
+    _heroIcon(Icons.info_outline_rounded,'حول التطبيق',_showAbout),
+    _heroIcon(Icons.system_update_alt_rounded,'التحقق من التحديث',_checkForUpdate),
+    _heroIcon(Icons.share_rounded,'مشاركة التطبيق',_shareApp),
+   ])),
+   Positioned(left:18,top:38,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:38,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+    const SizedBox(height:6),
+    Row(children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
+    const SizedBox(height:8),
+    const Text('صدقة جارية',style:TextStyle(color:paper,fontSize:22,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const SizedBox(height:4),
+    const Text('رفيقك اليومي للقرآن الكريم والذكر والعبادة',style:TextStyle(color:Colors.white70,fontSize:11,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const SizedBox(height:10),
+    const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+   ])),
+   // Smaller clock (Said: «نصغر الساعة»), still clear of the date
+   // capsule below it; mosque name centred against the clock.
+   const Positioned(left:16,bottom:108,child:ZadAnalogClock(size:94)),
+   const Positioned(right:16,bottom:128,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+    Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+   ])),
+   Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
-  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(20),child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.28))),child:const Row(children:[Icon(Icons.auto_awesome,color:gold,size:24),SizedBox(width:12),Expanded(child:Text('اللهم اجعل القرآن ربيع قلوبنا ونور صدورنا وجلاء أحزاننا',style:TextStyle(color:pale,height:1.8,fontSize:13)))]))))
- ]);
+  SliverToBoxAdapter(child:_countdownCard()),
+  // Radio card = the player itself (Said): tapping it plays/pauses the
+  // Cairo broadcast in place, same reference design, no inner screen.
+  SliverToBoxAdapter(child:StreamBuilder<PlayerState>(stream:widget.player.playerStateStream,initialData:widget.player.playerState,builder:(context,snap){
+   final state=snap.data;
+   final playing=widget.isRadioCurrent&&(state?.playing??false)&&state?.processingState==ProcessingState.ready;
+   final buffering=widget.isRadioCurrent&&!widget.radioError&&(state?.processingState==ProcessingState.loading||state?.processingState==ProcessingState.buffering);
+   final status=widget.radioError?'تعذر الاتصال — اضغط للمحاولة مرة أخرى':buffering?'جارٍ الاتصال بالبث…':playing?'يُشغَّل الآن — اضغط للإيقاف':'تلاوة عطرة على مدار الساعة';
+   // Card shape matches Said's first reference design: dark scenic
+   // mosque-at-sunset card, red live dot, white/gold title on the right,
+   // big gold play button with sound arcs on the left, waveform below.
+   return Padding(padding:const EdgeInsets.fromLTRB(16,12,16,2),child:Material(color:const Color(0xFF032A1E),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:188,child:Stack(children:[
+    Positioned.fill(child:Image.memory(umayyadSunsetBytes,fit:BoxFit.cover,cacheWidth:900)),
+    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerRight,end:Alignment.centerLeft,stops:[0,.45,.78,1],colors:[Color(0xE6032A1E),Color(0x99032A1E),Color(0x4D032A1E),Color(0xB3032A1E)])))),
+    Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.2)))),
+    Positioned(right:18,top:14,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Row(mainAxisSize:MainAxisSize.min,children:[Container(width:9,height:9,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.red:Colors.red.withValues(alpha:.55))),const SizedBox(width:7),const Text('بث مباشر',style:TextStyle(color:pale,fontSize:13.5,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]))]),
+     const SizedBox(height:2),
+     const Text('إذاعة القرآن',style:TextStyle(color:Colors.white,fontSize:35,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+     const Text('من القاهرة',style:TextStyle(color:gold,fontSize:30,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+     const SizedBox(height:4),
+     Text(status,style:TextStyle(color:widget.radioError?const Color(0xFFFFB4A2):Colors.white70,fontSize:12,shadows:const [Shadow(color:Colors.black87,blurRadius:6)])),
+    ])),
+    Positioned(left:16,top:32,child:SizedBox(width:124,height:124,child:Stack(alignment:Alignment.center,children:[
+     for(final d in const [124.0,102.0,82.0])Container(width:d,height:d,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:playing ? .75:.4),width:1.3))),
+     Container(width:64,height:64,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFF0D79A),Color(0xFFC79A4B)]),border:Border.all(color:const Color(0xFF8A6A2F),width:1.6),boxShadow:const [BoxShadow(color:Colors.black45,blurRadius:10,offset:Offset(0,3))]),child:buffering?const Padding(padding:EdgeInsets.all(18),child:CircularProgressIndicator(color:Color(0xFF063F27),strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:const Color(0xFF063F27),size:38)),
+    ]))),
+    Positioned(left:18,right:18,bottom:9,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[for(final h in const [6.0,11.0,16.0,9.0,19.0,13.0,7.0,15.0,21.0,12.0,17.0,8.0,14.0,20.0,10.0,16.0,7.0,13.0,18.0,11.0,15.0,9.0,17.0,12.0,19.0,8.0,14.0,16.0,10.0,13.0])Expanded(child:AnimatedContainer(duration:const Duration(milliseconds:450),height:playing?(now.second.isEven?h:23-h):h*.5,margin:const EdgeInsets.symmetric(horizontal:1.5),decoration:BoxDecoration(color:gold.withValues(alpha:playing ? .9:.45),borderRadius:BorderRadius.circular(2))))])),
+   ]))))));})),
+
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,18,18,10),child:Row(children:[
+   const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),
+   const Text('أقسام التطبيق',style:TextStyle(color:Color(0xFF063F27),fontSize:20,fontWeight:FontWeight.bold)),
+   const Spacer(),
+   TextButton(onPressed:()=>widget.go(2),child:const Text('عرض الكل ‹',style:TextStyle(color:Color(0xFF5A6B60),fontSize:12))),
+  ]))),
+  SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:3,mainAxisSpacing:10,crossAxisSpacing:10,childAspectRatio:.80,children:[
+   HomeTile(icon:Icons.menu_book_rounded,title:'تلاوات نادرة',sub:'استمع وتدبر',tap:()=>widget.openLibrarySection(1)),
+   HomeTile(icon:Icons.import_contacts_rounded,title:'المصحف',sub:'جميع السور',tap:()=>widget.go(1)),
+   HomeTile(icon:Icons.volunteer_activism,title:'الأذكار',sub:'صباح ومساء',tap:()=>widget.openLibrarySection(4)),
+   HomeTile(icon:Icons.mosque_rounded,title:'مواقيت الصلاة',sub:'حسب موقعك',tap:()=>widget.go(3)),
+   HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
+   HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const QiblaScreen()))),
+  ])),
+  SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,20),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
+   Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
+   Text('سورة الإسراء — الآية 9',style:TextStyle(color:gold,fontSize:11)),
+  ])))),
+ ]));
+ Widget _heroIcon(IconData icon,String tooltip,VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:const CircleBorder(side:BorderSide(color:gold)),child:IconButton(tooltip:tooltip,onPressed:onPressed,padding:const EdgeInsets.all(6),constraints:const BoxConstraints(minWidth:38,minHeight:38),icon:Icon(icon,color:paper,size:20))));
+
+}
+
+// Analog clock on the side of the home countdown card (Said asked for it
+// in this update): emerald-gold, device local time, 1s tick, no images.
+class ZadAnalogClock extends StatefulWidget{
+ final double size;
+ const ZadAnalogClock({super.key,this.size=64});
+ @override State<ZadAnalogClock> createState()=>_ZadAnalogClockState();
+}
+class _ZadAnalogClockState extends State<ZadAnalogClock>{
+ Timer? _timer;
+ @override void initState(){super.initState();_timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
+ @override void dispose(){_timer?.cancel();super.dispose();}
+ @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now())));
+}
+class _ZadClockPainter extends CustomPainter{
+ final DateTime now;
+ _ZadClockPainter(this.now);
+ @override void paint(Canvas canvas,Size size){
+  final c=Offset(size.width/2,size.height/2);
+  final r=size.width/2;
+  // Ornate gold frame like the approved design: outer bead ring + double rim.
+  canvas.drawCircle(c,r,Paint()..color=const Color(0xFF8A6A2F));
+  canvas.drawCircle(c,r-2.5,Paint()..color=gold);
+  canvas.drawCircle(c,r-6,Paint()..color=const Color(0xFF0A4A33));
+  canvas.drawCircle(c,r-6,Paint()..color=gold.withValues(alpha:.65)..style=PaintingStyle.stroke..strokeWidth=1.2);
+  canvas.drawCircle(c,r-13,Paint()..color=gold.withValues(alpha:.28)..style=PaintingStyle.stroke..strokeWidth=.8);
+  for(var i=0;i<36;i++){
+   final a=i*math.pi/18;
+   canvas.drawCircle(c+Offset(math.sin(a)*(r-4),-math.cos(a)*(r-4)),i%3==0?1.7:1.1,Paint()..color=const Color(0xFF063F27));
+  }
+  const numerals=['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
+  for(var i=0;i<12;i++){
+   final a=i*math.pi/6;
+   final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
+  }
+  // Crescent accent above centre.
+  canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
+  canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
+  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
+  void hand(double angle,double len,double width,Color color){
+   canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
+  }
+  final hour=((now.hour%12)+now.minute/60)*math.pi/6;
+  final minute=(now.minute+now.second/60)*math.pi/30;
+  final second=now.second*math.pi/30;
+  hand(hour,r*.42,4,pale);
+  hand(minute,r*.62,2.8,pale);
+  hand(second,r*.68,1.1,gold);
+  canvas.drawCircle(c,3.4,Paint()..color=gold);
+  canvas.drawCircle(c,1.6,Paint()..color=const Color(0xFF063F27));
+ }
+ @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second;
 }
 
 class HomeTile extends StatelessWidget{
  final IconData icon;final String title,sub;final VoidCallback tap;final bool featured;
  const HomeTile({super.key,required this.icon,required this.title,required this.sub,required this.tap,this.featured=false});
- @override Widget build(BuildContext context)=>Material(color:ink2,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:featured?gold.withValues(alpha:.7):Colors.white.withValues(alpha:.08)),gradient:LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:featured?[const Color(0xFF0E5A3E),ink2]:[const Color(0xFF083E2C),ink2])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:.12),border:Border.all(color:gold.withValues(alpha:.4))),child:Icon(icon,color:gold,size:24)),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:10))])]))));
+ @override Widget build(BuildContext context)=>Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(18),elevation:1.5,shadowColor:Colors.black26,child:InkWell(onTap:tap,borderRadius:BorderRadius.circular(18),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withValues(alpha:.55))),child:Column(children:[
+  Padding(padding:const EdgeInsets.fromLTRB(6,12,6,2),child:Text(title,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF063F27),fontWeight:FontWeight.bold,fontSize:14.5))),
+  Text(sub,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF5A6B60),fontSize:10)),
+  const Spacer(),
+  Container(margin:const EdgeInsets.fromLTRB(10,6,10,0),height:62,decoration:const BoxDecoration(color:Color(0xFFDCEEE2),borderRadius:BorderRadius.vertical(top:Radius.circular(60))),child:Center(child:Icon(icon,color:const Color(0xFF0A5233),size:38))),
+ ]))));
 }
 
 List<int> _extractPackPart((List<int>,String) args){
@@ -1850,9 +1990,19 @@ class _MushafScreenState extends State<MushafScreen>{
  }
 }
 List<dynamic> _parseArchiveFiles(String body){
+ // Keep only name+title: huge collections (الشحات 2113 / الليثي 2720) ship
+ // 3.6-5.2 MB of metadata; the minimal index is a fraction of that and is
+ // what gets cached on disk, so repeat opens are instant and light.
  final f=(jsonDecode(body)['files'] as List?)??[];
- final a=f.where((x)=>x is Map&&(x['name']??'').toString().toLowerCase().endsWith('.mp3')&&(x['name']??'').toString().toLowerCase()!='muslem.mp3').toList();
- a.sort((x,y)=>(x['name'] as String).compareTo(y['name'] as String));
+ final a=<Map<String,String>>[];
+ for(final x in f){
+  if(x is! Map)continue;
+  final name=(x['name']??'').toString();
+  final lower=name.toLowerCase();
+  if(!lower.endsWith('.mp3')||lower=='muslem.mp3')continue;
+  a.add({'name':name,'title':(x['title']??'').toString()});
+ }
+ a.sort((x,y)=>x['name']!.compareTo(y['name']!));
  return a;
 }
 class AudioScreen extends StatefulWidget{
@@ -1871,16 +2021,38 @@ class _AudioScreenState extends State<AudioScreen>{
   if(librarySection!=null){setState(()=>librarySection=null);return true;}
   return false;
  }
- Future<List<dynamic>> archiveCached(String id)=>archiveCache.putIfAbsent(id,()=>archive(id));
+ Future<List<dynamic>> archiveCached(String id)=>archiveCache.putIfAbsent(id,()=>_archiveIndex(id));
+ // Disk cache for archive indexes: first open fetches once, later opens read
+ // the small cached index immediately (no multi-MB metadata download) and
+ // refresh in the background when it is older than 3 days.
+ Future<List<dynamic>> _archiveIndex(String id)async{
+  try{
+   final dir=await getApplicationSupportDirectory();
+   final safe=id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'),'_');
+   final file=File(dir.path+'/archive_index_'+safe+'.json');
+   if(await file.exists()){
+    final cached=jsonDecode(await file.readAsString());
+    if(cached is List&&cached.isNotEmpty){
+     final age=DateTime.now().difference(await file.lastModified());
+     if(age.inDays>=3){
+      unawaited(archive(id).then((fresh)=>file.writeAsString(jsonEncode(fresh))).catchError((_)=>file));
+     }
+     return cached;
+    }
+   }
+   final fresh=await archive(id);
+   unawaited(file.writeAsString(jsonEncode(fresh)).catchError((_)=>file));
+   return fresh;
+  }catch(_){
+   return archive(id);
+  }
+ }
  Widget audioTile({required String title,required String url,required String album,String? subtitle,bool dense=false})=>ListTile(
   dense:dense,
   leading:const Icon(Icons.play_circle_fill,color:gold,size:30),
   title:Text(title,style:TextStyle(color:Colors.white,fontSize:dense?12:14,fontWeight:FontWeight.w600)),
   subtitle:subtitle==null?null:Text(subtitle,style:const TextStyle(color:Colors.white38,fontSize:10)),
-  trailing:Row(mainAxisSize:MainAxisSize.min,children:[
-   OfflineButton(url:url,title:title,album:album),
-   const Icon(Icons.play_arrow,color:gold),
-  ]),
+  trailing:const Icon(Icons.play_arrow,color:gold),
   onTap:()=>widget.onPlay(url,title,album:album),
  );
  // Instant catalogue (Said: «الابتهالات وخواطر الشعراوي بتتاخر»): bundled
@@ -1926,8 +2098,19 @@ class _AudioScreenState extends State<AudioScreen>{
  final Set<String> _expanded={};
  Future<List<dynamic>>? _sharawyCollection;
  static const classic=['عبدالباسط عبدالصمد','محمد صديق المنشاوي','محمود خليل الحصري','مصطفى إسماعيل','محمود علي البنا','محمد رفعت','كامل يوسف البهتيمي','أبو العينين شعيشع'];
- static const modern=['مشاري راشد العفاسي','عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
- static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
+ static const modern=['عبدالرحمن السديس','ماهر المعيقلي','ياسر الدوسري','سعد الغامدي','عبدالله بصفر'];
+ static const haflas=[('محمد صديق المنشاوي','Tasjilat-Mojawada_Kharijia_Mohamed-siddiq-al-minshawi_uP_bY_mUSLEm'),('عبدالباسط عبدالصمد','Tasjilat-Mojawada_Kharijia_Abdel-Baset_Abd-samed_uP_bY_mUSLEm'),('الشحات محمد أنور','alsha77aat-mo7ammad-anwar----reeding-quran-____telawat--khashe3ah---7aflat-mog'),('محمد الليثي — الحفلات الكاملة','2720___telawah-khashe3ah-by-mohammad-alleithy'),('محمد الليثي','Tasjilat-mojawada_kharijia_mohammadAl-laythi_up_by_muslem'),('محمود علي البنا','Tasjilat-Mojawada_Kharijia_Mahmud_Ali_Al_Banna_uP_bY_mUSLEm'),('مصطفى إسماعيل','Tasjilat-Mojawada_Kharijia_Mustapha_Ismail_uP_bY_mUSLEm'),('عبد الفتاح الشعشاعي','Tasjilat-Mojawada_Kharijia_Abdul-Fatah-Alsheshai_uP_bY_mUSLEm'),('السعيد عبد الصمد الزناتي','Tasjilat-Mojawada_Kharijia_As-Said-Az-Zinati_uP_bY_mUSLEm'),('محمود أبو الوفاء الصعيدي','Tasjilat-Mojawada_Kharijia_Mahmoud-Abou-Al-Wafa_uP_bY_mUSLEm'),('سيد سعيد','Tasjilat-Mojawada_Kharijia_Sayed-Said_uP_bY_mUSLEm'),('كامل يوسف البهتيمي','Tasjilat-Mojawada_Kharijia_Kamel_Yusuf_Albahtemy_uP_bY_mUSLEm'),('محمد رفعت','Tasjilat-Mojawada_Kharijia_Mohammed_Refat_uP_bY_mUSLEm'),('أبو العينين شعيشع','Tasjilat-Mojawada_Kharijia_Abou_Il_Ainin_Chichaa_uP_bY_mUSLEm'),('عبد المنعم الطوخي','Tasjilat-Mojawada_Kharijia_Abdul-Moneim-Al-Toukhi_uP_bY_mUSLEm'),('سيد النقشبندي','Tasjilat-Mojawada_Kharijia_Sayed_Al_Nakshabandi_uP_bY_mUSLEm'),('سيد متولي','Tasjilat-Mojawada_Kharijia_Saiid_Metwali_uP_bY_mUSLEm')];
+ // تلاوات مفردة موثقة العنوان (ليست مجموعة أرشيف واحدة) — نفس مختارات الموقع.
+ static const rareCustom=<String,List<(String,String,String)>>{
+  'محمد شبيب':[
+   ('سورة يوسف','elsami3a_gmail_20180505_2337','محمد شبيب يوسف.mp3'),
+   ('سورة التوبة 33-46 — مسجد الحسين 24-4-1979','33-46-24-4-1979','-الشيخ محمد شبيب  سورة التوبة 33-46  مسجد الحسين 24 4 1979م.mp3'),
+   ('سورة الحجر 1-48 — ختمة الفجر، مسجد الإمام الحسين 22-5-1979','1-48-22-5-1979','الشيخ محمد شبيب  سورة الحجر 1-48  ختمة الفجر من مسجد الإمام الحسين 22-5-1979 م.mp3'),
+   ('الكهف 107 إلى مريم 36 — قرآن المغرب 19 رمضان 1443','107-36','قرآن المغرب اليوم ١٩رمضان١٤٤٣ للقارئ الشيخ محمد شبيب من 107 سورة الكهف إلى 36 من سورة مريم.mp3'),
+   ('سورة إبراهيم 23-37 — فجر 5 رمضان 1400هـ، مسجد الإمام الحسين','23-37-5-1400-17-7-1980','الشيخ محمد شبيب  سورة إبراهيم 23-37  تلاوة فجر 5 رمضان 1400هـ 17-7-1980م مسجد الإمام الحسين نادرة.mp3'),
+   ('سورة آل عمران 15-36 — شعائر صلاة الفجر، مسجد الإمام الحسين 27-2-1979','15-36-27-2-1979','الشيخ محمد شبيب  سورة آل عمران 15 36  شعائر صلاة الفجر من مسجد الإمام الحسين 27 2 1979م.mp3'),
+  ],
+ };
  // الابتهالات مقسمة حسب المبتهل؛ كل مجموعة من أرشيف منسوب لصاحبه في عنوانه.
  // المجموعة العامة (56) وُزعت فقط بما تدل عليه أسماء الملفات، والباقي
  // «غير منسوبة» دون نسبة لأحد.
@@ -1969,8 +2152,6 @@ class _AudioScreenState extends State<AudioScreen>{
  String archiveTitle(Map f){var t=(f['title']??'').toString().trim();t=t.replaceFirst(RegExp(r'^\d+\s*-\s*'),'');if(t.isEmpty||t=='المنشاوي')t=(f['name']??'').toString().replaceAll(RegExp(r'\.mp3$',caseSensitive:false),'');return t;}
  Future<List<dynamic>> archive(String id)async{final r=await http.get(Uri.parse('https://archive.org/metadata/'+id)).timeout(const Duration(seconds:25));if(r.statusCode!=200)throw Exception('archive');return compute(_parseArchiveFiles,r.body);}
  static const adhkarAudio=<(String,String,String)>[
-  ('أذكار الصباح — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_assaba7.mp3'),
-  ('أذكار المساء — مشاري راشد العفاسي','adkar_sabah_masae_safar','adkar_affassi_lmasae.mp3'),
   ('أذكار الصباح — رامي محمد','azkar-alsaba7-Ramy-mohamed-qurancloud','azkar-alsaba7-Ramy-mohamed-qurancloud.mp3'),
   ('أذكار الصباح — ماهر المعيقلي','adkar-sabah-maher-moaiqly','أذكار الصباح بصوت الشيخ ماهر المعيقلي Adkar sabah Maher Moaiqly.mp3'),
   ('أذكار الصباح — فارس عباد','adhkar-alsabah-walmasa-faris-abaad','أذكار الصباح.mp3'),
@@ -1979,7 +2160,6 @@ class _AudioScreenState extends State<AudioScreen>{
   ('أذكار الصباح والمساء — هاني الرفاعي','AthkarHani247247247247245242aei','Athkar Hani Alrefaei.mp3'),
  ];
  static const ruqyahAudio=<(String,String,String)>[
-  ('الرقية الشرعية (آيات السحر) — مشاري راشد العفاسي','e3fasi-Rokia','e3fasi-seher.mp3'),
   ('الرقية الشرعية (آيات السحر) — ماهر المعيقلي','Maher-Al-Meaqli-Roqia2','maher-seher.mp3'),
   ('الرقية الشرعية — أحمد بن علي العجمي','014-alroqyah-al-3gmy_202208','014-Alroqyah_Al3gmy.mp3'),
   ('الرقية الشرعية — سعود الفايز','alrqa_hh','alrqa_hh.mp3'),
@@ -2026,25 +2206,23 @@ class _AudioScreenState extends State<AudioScreen>{
      ]),
     ])),
    const SizedBox(height:26),
+   // No radio icon here (Said): the home radio card is the player itself,
+   // so its place is reused and the grid stays balanced with no gap.
    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:16,crossAxisSpacing:16,childAspectRatio:1.02,children:[
     libraryCard(Icons.mosque,'المسجد الأموي','$umayyadCount مقطع',0),
     libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length} مجموعات أرشيفية',1),
-    libraryCard(Icons.radio,'بث الإذاعة','مباشر الآن',2),
     libraryCard(Icons.lightbulb_outline,'خواطر الشيخ الشعراوي','114 سورة',3),
     libraryCard(Icons.volunteer_activism,'أذكار الصباح والمساء','${adhkarAudio.length} ذكر',4),
     libraryCard(Icons.menu_book,'المصحف المرتل','114 سورة',5),
+    libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6),
    ]),
    const SizedBox(height:16),
-   Row(children:[
-    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6))),
-    const SizedBox(width:16),
-    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7))),
-   ]),
+   SizedBox(height:110,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7)),
    const SizedBox(height:16),
    ValueListenableBuilder<int>(valueListenable:OfflineAudio.revision,builder:(c,_,__)=>Card(color:ink2,child:ListTile(
     leading:const Icon(Icons.download_done,color:gold),
     title:const Text('المحتوى المحمّل أوفلاين',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
-    subtitle:Text(OfflineAudio.count==0?'حمّل أي مقطع بزر التحميل ليعمل بدون إنترنت':'${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)}',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    subtitle:Text(OfflineAudio.count==0?'لا يوجد محتوى محمّل بعد':'${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)}',style:const TextStyle(color:Colors.white54,fontSize:11)),
     trailing:const Icon(Icons.chevron_left,color:gold),
     onTap:showOfflineManager,
    ))),
@@ -2061,7 +2239,7 @@ class _AudioScreenState extends State<AudioScreen>{
     Text('${OfflineAudio.count} مقطع — ${OfflineAudio.formatSize(OfflineAudio.totalBytes)} — يعمل بدون إنترنت',style:const TextStyle(color:Colors.white54,fontSize:11)),
     const SizedBox(height:12),
     Expanded(child:OfflineAudio.count==0
-     ?const Center(child:Text('لا يوجد محتوى محمّل بعد.\nاستخدم زر التحميل بجوار أي مقطع.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,height:1.8)))
+     ?const Center(child:Text('لا يوجد محتوى محمّل بعد.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,height:1.8)))
      :ListView(children:OfflineAudio.items.map((e)=>ListTile(
        leading:const Icon(Icons.play_circle_fill,color:gold),
        title:Text(e.value['title']??'',style:const TextStyle(color:Colors.white,fontSize:13)),
@@ -2116,7 +2294,7 @@ class _AudioScreenState extends State<AudioScreen>{
      final tracks=all.where((t)=>ibtihalQuery.isEmpty||t[0].contains(ibtihalQuery)).toList();
      if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
      return ListView.builder(padding:const EdgeInsets.all(14),itemCount:tracks.length+1,itemBuilder:(c,i){
-      if(i==0)return section(singer,'${tracks.length} ابتهال — زر التحميل للاستماع بدون إنترنت');
+      if(i==0)return section(singer,'${tracks.length} ابتهال');
       final t=tracks[i-1];
       return Card(color:ink2,child:audioTile(title:t[0],url:t[1],album:'الابتهالات — $singer',dense:true));
      });
@@ -2211,9 +2389,43 @@ class _AudioScreenState extends State<AudioScreen>{
    ))),
   ]);
  }
+ final Map<String,String> _rareQuery={};
+ final Map<String,int> _rareShown={};
+ bool _shahatLoading=false;
+ Future<void> _playShahatAalaGhashiya()async{
+  if(_shahatLoading)return;
+  setState(()=>_shahatLoading=true);
+  try{
+   final dir=await getTemporaryDirectory();
+   final file=File(dir.path+'/shahat-aala-ghashiya.m4a');
+   if(!await file.exists()||await file.length()<1000000){
+    final b64=StringBuffer();
+    for(var i=1;i<=8;i++){
+     final r=await http.get(Uri.parse('https://saidelghysh.github.io/Elghysh/audio/shahat-aala-ghashiya-$i.txt')).timeout(const Duration(seconds:30));
+     if(r.statusCode!=200)throw Exception('chunk $i');
+     b64.write(r.body.trim());
+    }
+    await file.writeAsBytes(base64Decode(b64.toString()),flush:true);
+   }
+   await widget.onPlay(Uri.file(file.path).toString(),'الشحات محمد أنور — سورتي الأعلى والغاشية',album:'حفلات وتسجيلات خارجية نادرة');
+  }catch(_){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تحميل التلاوة، تحقق من الاتصال')));
+  }finally{
+   if(mounted)setState(()=>_shahatLoading=false);
+  }
+ }
  Widget rareHaflasTab(){
   return ListView(padding:const EdgeInsets.all(14),children:[
    section('حفلات وتسجيلات خارجية نادرة','تسجيلات أرشيفية لكبار القراء'),
+   ...rareCustom.entries.map((e)=>Card(color:ink2,child:ExpansionTile(
+    leading:const Icon(Icons.library_music,color:gold),
+    title:Text(e.key,style:const TextStyle(color:pale)),
+    subtitle:Text(e.value.length.toString()+' تلاوات نادرة موثقة',style:const TextStyle(color:Colors.white54,fontSize:11)),
+    children:e.value.map((t){
+     final url='https://archive.org/download/'+t.$2+'/'+Uri.encodeComponent(t.$3);
+     return audioTile(title:e.key+' — '+t.$1,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
+    }).toList(),
+   ))),
    ...haflas.map((e)=>Card(color:ink2,child:ExpansionTile(
     onExpansionChanged:(v)=>setState(()=>v?_expanded.add('rare${e.$2}'):_expanded.remove('rare${e.$2}')),
     leading:const Icon(Icons.library_music,color:gold),
@@ -2222,11 +2434,48 @@ class _AudioScreenState extends State<AudioScreen>{
     children:[if(_expanded.contains('rare${e.$2}'))FutureBuilder<List<dynamic>>(future:archiveCached(e.$2),builder:(c,s){
      if(s.connectionState!=ConnectionState.done)return const Padding(padding:EdgeInsets.all(12),child:LinearProgressIndicator(color:gold));
      if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
-     return Column(children:(s.data??[]).map((f){
-      final name=(f as Map)['name'].toString();final title=archiveTitle(f);
-      final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
-      return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
-     }).toList());
+     final all=s.data??[];
+     final q=(_rareQuery[e.$2]??'').trim();
+     final filtered=q.isEmpty?all:all.where((f)=>archiveTitle(f as Map).contains(q)||(f['name']??'').toString().contains(q)).toList();
+     // Huge collections (الشحات/الليثي آلاف الملفات): render at most 300
+     // tiles so the app stays light; search covers the whole collection.
+     final shownCount=_rareShown[e.$2]??40;
+     final shown=filtered.take(shownCount).toList();
+     return Column(children:[
+      if(e.$1=='الشحات محمد أنور')ListTile(
+       dense:true,
+       leading:_shahatLoading?const SizedBox(width:30,height:30,child:CircularProgressIndicator(color:gold,strokeWidth:2)):const Icon(Icons.play_circle_fill,color:gold,size:30),
+       title:const Text('سورتي الأعلى والغاشية',style:TextStyle(color:pale,fontSize:12,fontWeight:FontWeight.w600)),
+       subtitle:const Text('في ذكرى وفاة الشيخ 13 يناير 2008 (57 سنة) — 11:10',style:TextStyle(color:Colors.white54,fontSize:10)),
+       trailing:const Icon(Icons.play_arrow,color:gold),
+       onTap:_playShahatAalaGhashiya,
+      ),
+      if(all.length>40)Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(
+       onChanged:(v)=>setState((){_rareQuery[e.$2]=v;_rareShown[e.$2]=40;}),
+       style:const TextStyle(color:pale,fontSize:13),
+       decoration:InputDecoration(
+        hintText:'ابحث في ${all.length} تلاوة — ${e.$1}',
+        hintStyle:const TextStyle(color:Colors.white38,fontSize:12),
+        prefixIcon:const Icon(Icons.search,color:gold,size:20),
+        filled:true,fillColor:ink3,
+        contentPadding:const EdgeInsets.symmetric(vertical:8),
+        enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:gold.withValues(alpha:.22))),
+        focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:const BorderSide(color:gold)),
+       ),
+      )),
+      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.all(8),child:Text('يُعرض ${shown.length} من ${filtered.length} — البحث يشمل الكل',style:const TextStyle(color:Colors.white54,fontSize:11))),
+      ...shown.map((f){
+       final name=(f as Map)['name'].toString();final title=archiveTitle(f);
+       final url='https://archive.org/download/'+e.$2+'/'+Uri.encodeComponent(name);
+       return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
+      }),
+      if(filtered.length>shown.length)Padding(padding:const EdgeInsets.fromLTRB(14,4,14,12),child:OutlinedButton.icon(
+       onPressed:()=>setState(()=>_rareShown[e.$2]=shownCount+60),
+       icon:const Icon(Icons.expand_more,color:gold),
+       label:const Text('عرض المزيد',style:TextStyle(color:pale)),
+       style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.45))),
+      )),
+     ]);
     })],
    ))),
   ]);
@@ -2334,7 +2583,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    if(!mounted)return;
    setState((){
     alertsEnabled=saved;
-    selectedMuezzin=prefs.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';
+    selectedMuezzin=prefs.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';if(!PrayerAlerts.muezzinOptions.containsKey(selectedMuezzin))selectedMuezzin='abdulbasit';
     preAlertMinutes=prefs.getInt(PrayerAlerts.preAlertKey)??10;
     iqamaDelayMinutes=prefs.getInt(PrayerAlerts.iqamaDelayKey)??15;
    });
@@ -2462,40 +2711,141 @@ class _PrayerScreenState extends State<PrayerScreen>{
     subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الثلاثين يومًا القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
    )),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
-   const SizedBox(height:18),const QiblaCard(),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
   ]);
  });
 }
 
-class QiblaCard extends StatelessWidget{
- const QiblaCard({super.key});
- double get _bearingToKaaba{
-  const kaabaLatitude=21.4225,kaabaLongitude=39.8262;
-  final lat1=PrayerTimeService.latitude*math.pi/180;
-  final lat2=kaabaLatitude*math.pi/180;
-  final deltaLongitude=(kaabaLongitude-PrayerTimeService.longitude)*math.pi/180;
-  final y=math.sin(deltaLongitude);
-  final x=math.cos(lat1)*math.tan(lat2)-math.sin(lat1)*math.cos(deltaLongitude);
-  return (math.atan2(y,x)*180/math.pi+360)%360;
+// Qibla bearing from the current location (unchanged calculation).
+double qiblaBearingToKaaba(){
+ const kaabaLatitude=21.4225,kaabaLongitude=39.8262;
+ final lat1=PrayerTimeService.latitude*math.pi/180;
+ final lat2=kaabaLatitude*math.pi/180;
+ final deltaLongitude=(kaabaLongitude-PrayerTimeService.longitude)*math.pi/180;
+ final y=math.sin(deltaLongitude);
+ final x=math.cos(lat1)*math.tan(lat2)-math.sin(lat1)*math.cos(deltaLongitude);
+ return (math.atan2(y,x)*180/math.pi+360)%360;
+}
+
+// Black-and-gold qibla compass matching Said's reference image: glowing
+// gold rings with graduations, N/E/S/W dial turning with the device
+// heading, a large gold needle and a small Kaaba marker on the rim, both
+// following the real qibla direction. Degree below is the real bearing.
+class QiblaCompass extends StatelessWidget{
+ final double size;
+ const QiblaCompass({super.key,this.size=340});
+ @override Widget build(BuildContext context){
+  final bearing=qiblaBearingToKaaba();
+  return StreamBuilder<CompassEvent>(
+   stream:FlutterCompass.events,
+   builder:(c,snap){
+    final heading=snap.data?.heading;
+    return Column(mainAxisSize:MainAxisSize.min,children:[
+     SizedBox(width:size,height:size,child:CustomPaint(painter:_QiblaPainter(bearing:bearing,heading:heading??0))),
+     const SizedBox(height:6),
+     Row(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(width:44,height:1,margin:const EdgeInsets.only(top:34),color:gold.withValues(alpha:.45)),
+      const SizedBox(width:14),
+      Text('${bearing.round()}°',style:const TextStyle(color:Color(0xFFE8C87E),fontSize:58,height:1.05,fontWeight:FontWeight.w300)),
+      const SizedBox(width:14),
+      Container(width:44,height:1,margin:const EdgeInsets.only(top:34),color:gold.withValues(alpha:.45)),
+     ]),
+     const Text('درجة',style:TextStyle(color:pale,fontSize:13)),
+     const SizedBox(height:4),
+     Text(heading==null?'البوصلة غير متاحة على هذا الجهاز — الدرجة من موقعك الحالي':'اتجاه القبلة من ${PrayerTimeService.locationLabel}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.white54,fontSize:11)),
+    ]);
+   },
+  );
  }
- @override Widget build(BuildContext context)=>Container(
-  padding:const EdgeInsets.all(16),
-  decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(20),border:Border.all(color:gold.withValues(alpha:.25))),
-  child:Column(children:[
-   const Text('اتجاه القبلة',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
-   const SizedBox(height:10),
-   StreamBuilder<CompassEvent>(
-    stream:FlutterCompass.events,
-    builder:(c,s){
-     final heading=s.data?.heading;
-     if(heading==null)return const Text('البوصلة غير متاحة على هذا الجهاز',style:TextStyle(color:Colors.white54,fontSize:11));
-     return Transform.rotate(angle:(_bearingToKaaba-heading)*math.pi/180,child:const Icon(Icons.navigation_rounded,color:gold,size:54));
-    },
-   ),
-   Text('اتجاه القبلة من ${PrayerTimeService.locationLabel}',style:const TextStyle(color:Colors.white54,fontSize:10)),
-  ]),
- );}
+}
+
+class _QiblaPainter extends CustomPainter{
+ final double bearing,heading;
+ _QiblaPainter({required this.bearing,required this.heading});
+ Offset _dir(double deg)=>Offset(math.sin(deg*math.pi/180),-math.cos(deg*math.pi/180));
+ @override void paint(Canvas canvas,Size size){
+  final center=Offset(size.width/2,size.height/2);
+  final r=size.width/2-16;
+  const bright=Color(0xFFF3D68B),deep=Color(0xFFB98A3E);
+  // Soft emerald heart glow on the black ground (app identity, light touch).
+  canvas.drawCircle(center,r,Paint()..shader=RadialGradient(colors:[ink3.withValues(alpha:.35),Colors.transparent]).createShader(Rect.fromCircle(center:center,radius:r)));
+  // Glowing outer gold ring.
+  canvas.drawCircle(center,r,Paint()..style=PaintingStyle.stroke..strokeWidth=5..color=bright.withValues(alpha:.55)..maskFilter=const MaskFilter.blur(BlurStyle.normal,9));
+  canvas.drawCircle(center,r,Paint()..style=PaintingStyle.stroke..strokeWidth=2.4..shader=SweepGradient(colors:const [deep,bright,deep,bright,deep]).createShader(Rect.fromCircle(center:center,radius:r)));
+  canvas.drawCircle(center,r-16,Paint()..style=PaintingStyle.stroke..strokeWidth=1..color=gold.withValues(alpha:.5));
+  canvas.drawCircle(center,r-52,Paint()..style=PaintingStyle.stroke..strokeWidth=.8..color=gold.withValues(alpha:.28));
+  // Graduations turn with the dial (north stays true north).
+  for(var i=0;i<72;i++){
+   final deg=i*5-heading;
+   final major=i%6==0,mid=i%2==0;
+   final len=major?13.0:mid?8.0:4.5;
+   canvas.drawLine(center+_dir(deg)*(r-4),center+_dir(deg)*(r-4-len),Paint()..strokeWidth=major?1.6:.9..color=gold.withValues(alpha:major ? .95 : .55));
+  }
+  // Cardinal letters on the dial.
+  const cards=[('N',0.0),('E',90.0),('S',180.0),('W',270.0)];
+  for(final (label,deg) in cards){
+   final tp=TextPainter(text:TextSpan(text:label,style:TextStyle(color:label=='N'?bright:pale.withValues(alpha:.85),fontSize:15,fontWeight:FontWeight.w600)),textDirection:TextDirection.ltr)..layout();
+   final pos=center+_dir(deg-heading)*(r-34);
+   tp.paint(canvas,pos-Offset(tp.width/2,tp.height/2));
+  }
+  // Faint cross hairs.
+  final cross=Paint()..strokeWidth=.7..color=gold.withValues(alpha:.18);
+  canvas.drawLine(center+_dir(-heading)*(r-52),center-_dir(-heading)*(r-52),cross);
+  canvas.drawLine(center+_dir(90-heading)*(r-52),center-_dir(90-heading)*(r-52),cross);
+  // Large gold needle toward the Kaaba, relative to device heading.
+  final rel=bearing-heading;
+  final d=_dir(rel),perp=Offset(-d.dy,d.dx);
+  final tip=center+d*(r-24),tail=center-d*(r*.34);
+  final needle=Path()
+   ..moveTo(tip.dx,tip.dy)
+   ..lineTo((center+perp*11).dx,(center+perp*11).dy)
+   ..lineTo(tail.dx,tail.dy)
+   ..lineTo((center-perp*11).dx,(center-perp*11).dy)
+   ..close();
+  canvas.drawPath(needle,Paint()..color=Colors.black54..maskFilter=const MaskFilter.blur(BlurStyle.normal,5));
+  canvas.drawPath(needle,Paint()..shader=LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:const [bright,deep]).createShader(Rect.fromCircle(center:center,radius:r)));
+  canvas.drawLine(center,tip,Paint()..strokeWidth=1.2..color=const Color(0xFFFFF3D0).withValues(alpha:.8));
+  // Kaaba marker riding the rim where the needle points.
+  final k=center+d*r;
+  canvas.drawCircle(k,21,Paint()..color=bright.withValues(alpha:.35)..maskFilter=const MaskFilter.blur(BlurStyle.normal,8));
+  canvas.drawCircle(k,20,Paint()..style=PaintingStyle.stroke..strokeWidth=1.6..color=bright);
+  final cube=Rect.fromCenter(center:k,width:24,height:21);
+  canvas.drawRRect(RRect.fromRectAndRadius(cube,const Radius.circular(2)),Paint()..color=const Color(0xFF111111));
+  canvas.drawRect(Rect.fromLTWH(cube.left,cube.top+4.5,cube.width,4),Paint()..color=bright);
+  canvas.drawRect(Rect.fromLTWH(k.dx+3.5,k.dy+1,5.5,9.5),Paint()..color=deep);
+  canvas.drawRRect(RRect.fromRectAndRadius(cube,const Radius.circular(2)),Paint()..style=PaintingStyle.stroke..strokeWidth=.8..color=gold.withValues(alpha:.8));
+  // Centre hub.
+  canvas.drawCircle(center,15,Paint()..shader=RadialGradient(colors:const [bright,deep]).createShader(Rect.fromCircle(center:center,radius:15)));
+  canvas.drawCircle(center,15,Paint()..style=PaintingStyle.stroke..strokeWidth=1..color=const Color(0xFF8A6A2F));
+  canvas.drawCircle(center,5,Paint()..color=const Color(0xFF6E521F));
+ }
+ @override bool shouldRepaint(_QiblaPainter old)=>old.bearing!=bearing||old.heading!=heading;
+}
+
+// Full qibla screen in the reference shape: black ground, gold title,
+// big compass, real degree beneath.
+class QiblaScreen extends StatelessWidget{
+ const QiblaScreen({super.key});
+ @override Widget build(BuildContext context){
+  final w=MediaQuery.sizeOf(context).width;
+  return Scaffold(
+   backgroundColor:const Color(0xFF050505),
+   appBar:AppBar(backgroundColor:Colors.transparent,elevation:0,iconTheme:const IconThemeData(color:gold)),
+   body:SafeArea(child:SingleChildScrollView(child:Column(children:[
+    const Icon(Icons.nightlight_round,color:gold,size:20),
+    const SizedBox(height:8),
+    const Text('بوصلة القبلة',style:TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),
+    const SizedBox(height:4),
+    const Text('اتجاه الكعبة المشرفة',style:TextStyle(color:Colors.white60,fontSize:13)),
+    const SizedBox(height:22),
+    QiblaCompass(size:math.min(w-28,392)),
+    const SizedBox(height:14),
+    const Padding(padding:EdgeInsets.symmetric(horizontal:32),child:Text('أدر الهاتف حتى يشير السهم الذهبي والكعبة إلى اتجاه القبلة، وأبعد الهاتف عن المعادن لمعايرة البوصلة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white38,fontSize:11,height:1.7))),
+    const SizedBox(height:24),
+   ]))),
+  );
+ }
+}
 
 class PrayerAlerts{
  static final plugin=FlutterLocalNotificationsPlugin();
@@ -2506,7 +2856,6 @@ class PrayerAlerts{
  static Future<void>? _initialization;
  static const Map<String,Map<String,String>> muezzinOptions={
   'abdulbasit':{'name':'عبدالباسط عبدالصمد','sound':'adhan_abdulbasit'},
-  'mishary':{'name':'مشاري راشد العفاسي','sound':'adhan_mishary'},
   'yasser':{'name':'ياسر الدوسري','sound':'adhan_yasser'},
   'haram_madani':{'name':'أذان الحرم النبوي — المدينة المنورة','sound':'adhan_haram_madani'},
   'haram_maki':{'name':'أذان الفجر من الحرم المكي','sound':'adhan_haram_maki'},
@@ -3514,7 +3863,7 @@ class _ZadSoundsScreenState extends State<ZadSoundsScreen>{
    volumeEnabled=p.getBool('alert_general_volume_enabled')??false;
    volume=(p.getInt('alert_general_volume')??10).toDouble();
    respectSilent=p.getBool('alert_respect_silent')??true;
-   muezzin=p.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';
+   muezzin=p.getString(PrayerAlerts.selectedMuezzinKey)??'abdulbasit';if(!PrayerAlerts.muezzinOptions.containsKey(muezzin))muezzin='abdulbasit';
    loading=false;
   });
  }

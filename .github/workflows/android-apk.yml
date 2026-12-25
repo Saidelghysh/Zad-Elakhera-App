@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -275,7 +277,7 @@ jobs:
           from urllib.request import urlopen
           recordings = {
               "adhan_abdulbasit.mp3": "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3",
-              "adhan_mishary.mp3": "Mishary_Al_Afasy_-_HQ_(مشاري_العفاسي).mp3",
+              
               "adhan_yasser.mp3": "Yasser_Al-Dosari_-_Saudi_Arabia_(ياسر_الدوسري_-_المملكة_العربية_السعودية).mp3",
               "adhan_haram_madani.mp3": "Adhan_Al_Haram_Al_Madani_-_Al_Madinah_1_(أذان_الحرم_المدني_-_المدينة_المنورة).mp3",
               "adhan_haram_maki.mp3": "Adhan_Fajr_Al_Haram_Al_Maki_(أذان_الفجر_الحرم_المكي).mp3",
@@ -295,7 +297,7 @@ jobs:
           # so explicitly preserve them in release builds.
           keep = Path("android/app/src/main/res/raw/keep.xml")
           keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
+              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
           for target_name in recordings:
               target = Path("android/app/src/main/res/raw") / target_name
               if not target.is_file() or target.stat().st_size < 10000:
@@ -318,7 +320,7 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -n "$aapt"
           "$aapt" dump resources "$apk" > /tmp/apk-resources.txt
-          for name in adhan_abdulbasit adhan_mishary adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade; do
+          for name in adhan_abdulbasit adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade; do
             if ! grep -Fq ":raw/$name" /tmp/apk-resources.txt; then
               echo "APK is missing Android raw resource: $name"
               exit 1
@@ -351,8 +353,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 28 ] || [ "$name" != "2.3.6" ]; then
-            echo "::error::Release version must be newer than 2.3.5 (versionCode > 28, versionName 2.3.6)."
+          if [ -z "$code" ] || [ "$code" -le 81 ]; then
+            echo "::error::Release version must have versionCode > 81."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -363,6 +365,18 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
+      - name: Publish test prerelease 2.3.49
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/rare-recitations-2.3.40' && steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          if gh release view "test-2.3.49" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.49" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          else
+            gh release create "test-2.3.49" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "feature/rare-recitations-2.3.40" --prerelease --title "Test 2.3.49" --notes "Test prerelease for rare recitations 2.3.49+82. Not for public release."
+          fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
         env:
