@@ -585,7 +585,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      // card, and returning Home hides it again without touching playback.
      if(audioReadyState&&!_hidePlayerBar&&title.isNotEmpty&&!(radio&&_curUrl.isNotEmpty&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
     ])),
-    bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
+    bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBarTheme(data:NavigationBarThemeData(iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),size:24))),child:NavigationBar(
      height:66,
      // Emerald bar with gold selection so icons/labels stay readable
      // (the cream bar rendered washed-out on Said's device).
@@ -593,7 +593,6 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      surfaceTintColor:Colors.transparent,
      indicatorColor:gold.withValues(alpha:.28),
      labelTextStyle:WidgetStateProperty.resolveWith((states)=>TextStyle(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),fontSize:12,fontWeight:states.contains(WidgetState.selected)?FontWeight.bold:FontWeight.w600)),
-     iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),size:24)),
      selectedIndex:tab,
      onDestinationSelected:_goTab,
      destinations:const[
@@ -603,7 +602,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
       NavigationDestination(icon:Icon(Icons.mosque_outlined),selectedIcon:Icon(Icons.mosque),label:'الصلاة'),
       NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),selectedIcon:Icon(Icons.auto_awesome),label:'الأذكار'),
      ],
-    ),
+    )),
     ),
    ),
   );
