@@ -587,9 +587,13 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     ])),
     bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBar(
      height:66,
-     backgroundColor:paper,
+     // Emerald bar with gold selection so icons/labels stay readable
+     // (the cream bar rendered washed-out on Said's device).
+     backgroundColor:ink2,
      surfaceTintColor:Colors.transparent,
-     indicatorColor:gold.withValues(alpha:.18),
+     indicatorColor:gold.withValues(alpha:.28),
+     labelTextStyle:WidgetStateProperty.resolveWith((states)=>TextStyle(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),fontSize:12,fontWeight:states.contains(WidgetState.selected)?FontWeight.bold:FontWeight.w600)),
+     iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),size:24)),
      selectedIndex:tab,
      onDestinationSelected:_goTab,
      destinations:const[
@@ -1175,8 +1179,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
    ])),
-   const Positioned(left:16,bottom:64,child:ZadAnalogClock(size:126)),
-   const Positioned(right:16,bottom:96,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   // Clock raised clear of the date capsule below it (Said's 2.3.46
+   // screenshot showed it overlapping and covering part of the capsule).
+   const Positioned(left:16,bottom:114,child:ZadAnalogClock(size:112)),
+   const Positioned(right:16,bottom:116,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
     Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
    ])),
