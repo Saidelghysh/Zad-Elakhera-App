@@ -1185,26 +1185,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    final state=snap.data;
    final playing=widget.isRadioCurrent&&(state?.playing??false)&&state?.processingState==ProcessingState.ready;
    final buffering=widget.isRadioCurrent&&!widget.radioError&&(state?.processingState==ProcessingState.loading||state?.processingState==ProcessingState.buffering);
-   final status=widget.radioError?'تعذر الاتصال — اضغط للمحاولة مرة أخرى':buffering?'جارٍ الاتصال بالبث…':playing?'يُشغَّل الآن — اضغط للإيقاف':'تلاوة خاشعة على مدار الساعة';
-   return Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFFFFFBF2),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.4)),child:Row(children:[
-   Container(width:104,height:128,decoration:const BoxDecoration(color:Color(0xFF063F27),borderRadius:BorderRadius.horizontal(right:Radius.circular(22),left:Radius.circular(60))),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-    Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),child:const Icon(Icons.menu_book_rounded,color:gold,size:28)),
-    const SizedBox(height:6),
-    const Text('إذاعة القرآن الكريم',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:11,fontWeight:FontWeight.bold)),
-    const Text('من القاهرة',style:TextStyle(color:Colors.white70,fontSize:10)),
-   ])),
-   Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(12,12,14,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('إذاعة القرآن الكريم من القاهرة',style:TextStyle(color:Color(0xFF063F27),fontSize:17,fontWeight:FontWeight.bold)),
-    const SizedBox(height:4),
-    Row(children:[Container(width:8,height:8,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.red:Colors.grey)),const SizedBox(width:6),const Text('بث مباشر',style:TextStyle(color:Colors.red,fontSize:12.5,fontWeight:FontWeight.bold)),const SizedBox(width:10),Flexible(child:Text(status,style:TextStyle(color:widget.radioError?Colors.red:const Color(0xFF5A6B60),fontSize:11),overflow:TextOverflow.ellipsis))]),
-    const SizedBox(height:10),
-    Row(children:[
-     Container(width:52,height:52,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(colors:[Color(0xFFE8C87E),Color(0xFFB98A3E)]),border:Border.all(color:const Color(0xFF8A6A2F),width:2)),child:buffering?const Padding(padding:EdgeInsets.all(14),child:CircularProgressIndicator(color:Colors.white,strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:Colors.white,size:32)),
-     const SizedBox(width:12),
-     Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[for(final (i,h) in const [8.0,15.0,22.0,12.0,26.0,17.0,9.0,19.0,27.0,14.0,22.0,11.0,18.0,24.0,13.0,20.0].indexed)AnimatedContainer(duration:const Duration(milliseconds:450),width:3,height:playing?(now.second.isEven?h:29-h):h*.45,margin:const EdgeInsets.only(left:4),decoration:BoxDecoration(color:playing?(h>20?const Color(0xFF0A6B45):gold):Colors.grey.shade400,borderRadius:BorderRadius.circular(2)))])),
-    ]),
-   ]))),
-  ])))));})),
+   final status=widget.radioError?'تعذر الاتصال — اضغط للمحاولة مرة أخرى':buffering?'جارٍ الاتصال بالبث…':playing?'يُشغَّل الآن — اضغط للإيقاف':'تلاوة عطرة على مدار الساعة';
+   // Card shape matches Said's first reference design: dark scenic
+   // mosque-at-sunset card, red live dot, white/gold title on the right,
+   // big gold play button with sound arcs on the left, waveform below.
+   return Padding(padding:const EdgeInsets.fromLTRB(16,14,16,2),child:Material(color:const Color(0xFF032A1E),borderRadius:BorderRadius.circular(22),elevation:2,shadowColor:Colors.black26,child:InkWell(onTap:widget.onRadioToggle,borderRadius:BorderRadius.circular(22),child:ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:198,child:Stack(children:[
+    Positioned.fill(child:Image.memory(umayyadSunsetBytes,fit:BoxFit.cover,cacheWidth:900)),
+    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerRight,end:Alignment.centerLeft,stops:[0,.45,.78,1],colors:[Color(0xE6032A1E),Color(0x99032A1E),Color(0x4D032A1E),Color(0xB3032A1E)])))),
+    Positioned.fill(child:Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:gold,width:1.2)))),
+    Positioned(right:18,top:14,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Row(mainAxisSize:MainAxisSize.min,children:[Container(width:9,height:9,decoration:BoxDecoration(shape:BoxShape.circle,color:playing?Colors.red:Colors.red.withValues(alpha:.55))),const SizedBox(width:7),const Text('بث مباشر',style:TextStyle(color:pale,fontSize:13.5,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]))]),
+     const SizedBox(height:2),
+     const Text('إذاعة القرآن',style:TextStyle(color:Colors.white,fontSize:35,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+     const Text('من القاهرة',style:TextStyle(color:gold,fontSize:30,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+     const SizedBox(height:4),
+     Text(status,style:TextStyle(color:widget.radioError?const Color(0xFFFFB4A2):Colors.white70,fontSize:12,shadows:const [Shadow(color:Colors.black87,blurRadius:6)])),
+    ])),
+    Positioned(left:16,top:38,child:SizedBox(width:124,height:124,child:Stack(alignment:Alignment.center,children:[
+     for(final d in const [124.0,102.0,82.0])Container(width:d,height:d,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold.withValues(alpha:playing?.75:.4),width:1.3))),
+     Container(width:64,height:64,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFFF0D79A),Color(0xFFC79A4B)]),border:Border.all(color:const Color(0xFF8A6A2F),width:1.6),boxShadow:const [BoxShadow(color:Colors.black45,blurRadius:10,offset:Offset(0,3))]),child:buffering?const Padding(padding:EdgeInsets.all(18),child:CircularProgressIndicator(color:Color(0xFF063F27),strokeWidth:3)):Icon(playing?Icons.pause:Icons.play_arrow,color:const Color(0xFF063F27),size:38)),
+    ]))),
+    Positioned(left:18,right:18,bottom:9,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[for(final (i,h) in const [6.0,11.0,16.0,9.0,19.0,13.0,7.0,15.0,21.0,12.0,17.0,8.0,14.0,20.0,10.0,16.0,7.0,13.0,18.0,11.0,15.0,9.0,17.0,12.0,19.0,8.0,14.0,16.0,10.0,13.0].indexed)Expanded(child:AnimatedContainer(duration:const Duration(milliseconds:450),height:playing?(now.second.isEven?h:23-h):h*.5,margin:const EdgeInsets.symmetric(horizontal:1.5),decoration:BoxDecoration(color:gold.withValues(alpha:playing?.9:.45),borderRadius:BorderRadius.circular(2))))])),
+   ])))));})),
 
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(18,22,18,12),child:Row(children:[
    const Icon(Icons.auto_awesome,color:gold,size:18),const SizedBox(width:8),

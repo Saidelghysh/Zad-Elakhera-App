@@ -15,10 +15,10 @@ void main() {
     // The radio card sits below the tall hero in the CustomScrollView, so it
     // is not built until scrolled into view in the test viewport.
     await tester.scrollUntilVisible(
-      find.text('إذاعة القرآن الكريم من القاهرة'),
+      find.text('إذاعة القرآن'),
       200,
     );
-    expect(find.text('إذاعة القرآن الكريم من القاهرة'), findsOneWidget);
+    expect(find.text('إذاعة القرآن'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('أقسام التطبيق'), 200);
     expect(find.text('أقسام التطبيق'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('تلاوات نادرة'), 200);
