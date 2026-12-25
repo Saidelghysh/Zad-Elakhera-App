@@ -1,13 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:zad_elakhera/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('home screen presents the app dedication and main sections', (tester) async {
+    // Idle player: never loaded, so no platform audio is touched in tests.
+    final player = AudioPlayer();
+    addTearDown(player.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: HomeScreen(go: (_) {}, onRadio: () async {}, openLibrarySection: (_) {})),
+        home: Scaffold(
+          body: HomeScreen(
+            go: (_) {},
+            player: player,
+            isRadioCurrent: false,
+            radioError: false,
+            onRadioToggle: () async {},
+            openLibrarySection: (_) {},
+          ),
+        ),
       ),
     );
     expect(find.text('زَادُ الآخِرَة'), findsOneWidget);
