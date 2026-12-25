@@ -2195,20 +2195,18 @@ class _AudioScreenState extends State<AudioScreen>{
      ]),
     ])),
    const SizedBox(height:26),
+   // No radio icon here (Said): the home radio card is the player itself,
+   // so its place is reused and the grid stays balanced with no gap.
    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:16,crossAxisSpacing:16,childAspectRatio:1.02,children:[
     libraryCard(Icons.mosque,'المسجد الأموي','$umayyadCount مقطع',0),
     libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length} مجموعات أرشيفية',1),
-    libraryCard(Icons.radio,'بث الإذاعة','مباشر الآن',2),
     libraryCard(Icons.lightbulb_outline,'خواطر الشيخ الشعراوي','114 سورة',3),
     libraryCard(Icons.volunteer_activism,'أذكار الصباح والمساء','${adhkarAudio.length} ذكر',4),
     libraryCard(Icons.menu_book,'المصحف المرتل','114 سورة',5),
+    libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6),
    ]),
    const SizedBox(height:16),
-   Row(children:[
-    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6))),
-    const SizedBox(width:16),
-    Expanded(child:SizedBox(height:MediaQuery.of(context).size.width*0.45,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7))),
-   ]),
+   SizedBox(height:110,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7)),
    const SizedBox(height:16),
    ValueListenableBuilder<int>(valueListenable:OfflineAudio.revision,builder:(c,_,__)=>Card(color:ink2,child:ListTile(
     leading:const Icon(Icons.download_done,color:gold),
