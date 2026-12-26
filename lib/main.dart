@@ -2953,7 +2953,7 @@ class PrayerAlerts{
   // adhan that Android can always play from the APK.
   return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
  }
- static String _adhanChannelId(String selected,bool respectSilent)=>'adhan_${selected}_v9_${respectSilent?'notif':'alarm'}';
+ static String _adhanChannelId(String selected,bool respectSilent)=>'adhan_${selected}_v10_alarm';
  static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound,{bool respectSilent=true})async{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   if(android==null)return;
@@ -2961,7 +2961,7 @@ class PrayerAlerts{
   // creation. Earlier adhan channels could be created silent (sound not yet
   // resolved / user-lowered importance), so delete them and create a fresh
   // alarm-usage channel with the resolved sound before scheduling.
-  for(final oldId in ['adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+  for(final oldId in ['adhan_${selected}_v9_notif','adhan_${selected}_v9_alarm','adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
    try{await android.deleteNotificationChannel(oldId);}catch(_){}
   }
   await android.createNotificationChannel(AndroidNotificationChannel(
@@ -2969,10 +2969,10 @@ class PrayerAlerts{
    description:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,playSound:true,sound:sound,
    enableVibration:true,
-   // Respect-silent must be judged when the adhan fires, not when it is
-   // scheduled: notification-usage sound is muted by a silent phone at
-   // fire time and audible on ring; alarm-usage always sounds.
-   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
+   // The adhan is an alarm: notification-usage sound follows the separate
+   // notification volume, which can be zero on a ringing phone and made
+   // the 2.3.52 test arrive silent. Alarm usage plays on the alarm stream.
+   audioAttributesUsage:AudioAttributesUsage.alarm,
   ));
  }
 
@@ -3038,13 +3038,13 @@ class PrayerAlerts{
    channelDescription:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:sound,category:AndroidNotificationCategory.alarm,
-   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
+   audioAttributesUsage:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
   final when=DateTime.now().add(const Duration(seconds:60));
   await plugin.zonedSchedule(9902,'اختبار الأذان — زاد الآخرة','هذا إشعار مجدول حقيقي بصوت المؤذن: ${chosen['name']}',tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:exact?AndroidScheduleMode.exactAllowWhileIdle:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
   final hh=when.hour.toString().padLeft(2,'0'),mm=when.minute.toString().padLeft(2,'0'),ss=when.second.toString().padLeft(2,'0');
-  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\n${await diagnostic()}';
+  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\nالقناة: ${_adhanChannelId(selected,respectSilent)} · الصوت: ${chosen['sound']??'adhan_abdulbasit'} · مسار الصوت: منبّه (alarm)\n${await diagnostic()}';
  }
  static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
   try{await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:mode,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
@@ -3102,7 +3102,7 @@ class PrayerAlerts{
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:adhanSound,category:AndroidNotificationCategory.alarm,
-   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
+   audioAttributesUsage:AudioAttributesUsage.alarm,
    enableVibration:true,timeoutAfter:adhanStopMinutes>0?adhanStopMinutes*60*1000:null,
   ));
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
