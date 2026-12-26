@@ -2705,14 +2705,50 @@ class _PrayerScreenState extends State<PrayerScreen>{
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=loadTimes()),child:const Text('تعذر تحميل المواقيت — إعادة المحاولة')));
-  final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];final entries=<MapEntry<String,DateTime>>[];
+  final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];
+  const icons=[Icons.nightlight_round,Icons.wb_sunny_outlined,Icons.wb_sunny_rounded,Icons.wb_cloudy_outlined,Icons.wb_twilight,Icons.nights_stay_outlined];
+  final entries=<MapEntry<String,DateTime>>[];
   for(var i=0;i<keys.length;i++){entries.add(MapEntry(names[i],parse(t[keys[i]].toString())));}
   final upcoming=entries.where((e)=>e.key!='الشروق'&&e.value.isAfter(now)).toList();final next=upcoming.isEmpty?MapEntry('الفجر',entries.first.value.add(const Duration(days:1))):upcoming.first;final d=next.value.difference(now);
-  return ListView(padding:const EdgeInsets.all(16),children:[
-   Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(14),border:Border.all(color:gold.withValues(alpha:.25))),child:Row(children:[const Icon(Icons.location_on_outlined,color:gold),const SizedBox(width:8),Expanded(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:pale,fontSize:12))),TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:17),label:const Text('تحديث الموقع'))])),
-   const SizedBox(height:10),
-   Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11))])),
-   const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(PrayerTimeService.displayTime(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0')),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
+  final passed=entries.where((e)=>e.key!='الشروق'&&!e.value.isAfter(now)).toList();final current=passed.isEmpty?null:passed.last.key;
+  String fmt(DateTime v)=>PrayerTimeService.displayTime(v.hour.toString().padLeft(2,'0')+':'+v.minute.toString().padLeft(2,'0'));
+  return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[ink3,ink,ink])),child:ListView(padding:const EdgeInsets.all(16),children:[
+   // Header in the approved emerald-gold spirit; drawn gradients only, no new image asset.
+   Container(padding:const EdgeInsets.fromLTRB(18,16,18,14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D6B47),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.55),width:1.2),boxShadow:[BoxShadow(color:gold.withValues(alpha:.18),blurRadius:18,offset:const Offset(0,6))]),child:Column(children:[
+    const Icon(Icons.mosque_rounded,color:gold,size:34),
+    const SizedBox(height:4),
+    const Text('مواقيت الصلاة',style:TextStyle(color:pale,fontSize:27,fontWeight:FontWeight.bold)),
+    const SizedBox(height:2),
+    Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white60,fontSize:12),textAlign:TextAlign.center),
+    TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:16,color:gold),label:const Text('تحديث الموقع',style:TextStyle(color:gold,fontSize:12))),
+   ])),
+   const SizedBox(height:12),
+   // Next-prayer card with the existing analogue clock (already in the app, zero added weight).
+   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.5),width:1.2)),child:Row(children:[
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:13)),
+     const SizedBox(height:4),
+     Text(next.key,style:const TextStyle(color:pale,fontSize:34,fontWeight:FontWeight.bold)),
+     Text(fmt(next.value),style:const TextStyle(color:Colors.white70,fontSize:15)),
+     const SizedBox(height:8),
+     Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),decoration:BoxDecoration(color:gold.withValues(alpha:.16),borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.45))),child:Text('متبقٍّ '+d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold))),
+    ])),
+    const ZadAnalogClock(size:92),
+   ])),
+   const SizedBox(height:14),
+   ...List.generate(entries.length,(i){
+    final e=entries[i];final isNext=e.key==next.key&&upcoming.isNotEmpty;final isCurrent=e.key==current&&!isNext;
+    return Container(margin:const EdgeInsets.only(bottom:8),padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),gradient:isNext?const LinearGradient(colors:[Color(0xFF0D6B47),ink2]):null,color:isNext?null:ink2,border:Border.all(color:gold.withValues(alpha:isNext?0.75:isCurrent?0.45:.22),width:isNext?1.4:1),boxShadow:isNext?[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:14,offset:const Offset(0,4))]:null),child:Row(children:[
+     Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:isNext?0.28:.14),border:Border.all(color:gold.withValues(alpha:.5))),child:Icon(icons[i],color:gold,size:21)),
+     const SizedBox(width:12),
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(e.key,style:TextStyle(color:isNext?pale:Colors.white,fontSize:17,fontWeight:isNext||isCurrent?FontWeight.bold:FontWeight.w500)),
+      if(isNext)const Text('الصلاة القادمة',style:TextStyle(color:gold,fontSize:11,fontWeight:FontWeight.bold)),
+      if(isCurrent)const Text('الصلاة الحالية',style:TextStyle(color:Colors.white54,fontSize:11)),
+     ])),
+     Text(fmt(e.value),style:TextStyle(color:isNext?Colors.white:pale,fontSize:19,fontWeight:FontWeight.bold)),
+    ]));
+   }),
    const SizedBox(height:12),
    _adhanSettings(t),
    const SizedBox(height:12),
@@ -2727,7 +2763,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    if(permissionDenied)Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:_openNotificationSettings,icon:const Icon(Icons.settings_outlined,color:gold),label:const Text('فتح إعدادات إشعارات التطبيق')))),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
-  ]);
+  ]));
  });
 }
 
