@@ -3015,9 +3015,16 @@ class _PrayerScreenState extends State<PrayerScreen>{
    // Bundled muezzins carry only a raw-resource 'sound' (no url), so the
    // old preview fell through to scheduling a test instead of playing.
    // Play the raw resource directly; url muezzins stream as before.
-   final uri=option['url']!=null?Uri.parse(option['url']!):Uri.parse('android.resource://com.saidelghysh.zad_elakhera/raw/${option['sound']}');
    await previewPlayer.stop();
-   await previewPlayer.setAudioSource(AudioSource.uri(uri));
+   if(option['url']!=null){
+    await previewPlayer.setAudioSource(AudioSource.uri(Uri.parse(option['url']!)));
+   }else{
+    // just_audio/ExoPlayer cannot open android.resource:// URIs reliably;
+    // extract the bundled raw resource to cache and play the file.
+    final path=await ZadNative.extractRawAudio(option['sound']!);
+    if(path==null)throw StateError('raw extract failed');
+    await previewPlayer.setAudioSource(AudioSource.file(path));
+   }
    if(mounted)setState(()=>previewing=true);
    unawaited(previewPlayer.play().catchError((Object e){if(mounted)setState(()=>previewing=false);}));
   }catch(e){if(mounted)setState((){previewing=false;status='تعذر تشغيل معاينة الصوت.';});}
@@ -4051,6 +4058,7 @@ class ZadNative{
   try{return await _ch.invokeMethod<bool>('callNumber',{'number':number,'sim':sim})??false;}
   catch(_){return false;}
  }
+ static Future<String?> extractRawAudio(String name)async{try{return await _ch.invokeMethod<String>('extractRawAudio',{'name':name});}catch(_){return null;}}
  static Future<int> ringerMode()async{try{return await _ch.invokeMethod<int>('ringerMode')??2;}catch(_){return 2;}}
  static Future<void> setAlarmVolume(int level)async{try{await _ch.invokeMethod('setAlarmVolume',{'level':level});}catch(_){}}
  static Future<void> scheduleSilentWindows(List<Map<String,int>> windows)async{
