@@ -2600,7 +2600,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
    await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
    await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث التنبيهات.');}
+   if(alertsEnabled){await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث التنبيهات.');}
    else if(mounted)setState(()=>status='تم حفظ إعدادات المؤذن والتنبيهات. فعّل المفتاح لتشغيلها.');
   }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات.');}
  }
@@ -2694,7 +2694,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
     await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
     await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-    final n=await PrayerAlerts.schedule(times);
+    await PrayerAlerts.schedule(times);
     if(!mounted)return;
     setState((){alertsEnabled=true;permissionDenied=false;});
     setState(()=>status='تم تفعيل الأذان والتنبيهات.');
