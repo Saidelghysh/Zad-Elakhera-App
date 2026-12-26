@@ -1181,10 +1181,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
    ])),
-   // Clock raised opposite «صدقة جارية» (Said), clear of the dua
-   // below; mosque name + phase up top, clear of the date capsule.
-   const Positioned(left:12,top:96,child:ZadAnalogClock(size:64)),
-   const Positioned(right:16,top:84,child:Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]))),
+   // Clock raised opposite «صدقة جارية» (Said), large enough for its
+   // numerals to read clearly, clear of the dua below.
+   const Positioned(left:6,top:88,child:ZadAnalogClock(size:88)),
    Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
   SliverToBoxAdapter(child:_countdownCard()),
@@ -1310,8 +1309,8 @@ class _ZadClockPainter extends CustomPainter{
   final numerals=roman?const ['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI']:const ['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
   for(var i=0;i<12;i++){
    final a=i*math.pi/6;
-   final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
-   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:roman?r*.15:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   final pos=c+Offset(math.sin(a)*(roman?r-19:r*.72),-math.cos(a)*(roman?r-19:r*.72));
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:roman?gold:pale,fontSize:roman?r*.15:r*.26,fontWeight:FontWeight.w900)),textDirection:TextDirection.rtl)..layout();
    tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
   }
   if(roman){
@@ -1329,8 +1328,6 @@ class _ZadClockPainter extends CustomPainter{
    // Crescent accent above centre.
    canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
    canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
-   final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
-   tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
   }
   void hand(double angle,double len,double width,Color color){
    canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
