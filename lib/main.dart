@@ -2575,8 +2575,10 @@ class PrayerScreen extends StatefulWidget{
 }
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;bool permissionDenied=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
- @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
- @override void dispose(){timer?.cancel();super.dispose();}
+ final AudioPlayer previewPlayer=AudioPlayer();bool previewing=false;
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();previewPlayer.processingStateStream.listen((s){if(s==ProcessingState.completed&&mounted)setState(()=>previewing=false);});}
+ @override void didUpdateWidget(PrayerScreen old){super.didUpdateWidget(old);if(!widget.active&&previewing){previewPlayer.stop();setState(()=>previewing=false);}}
+ @override void dispose(){timer?.cancel();previewPlayer.dispose();super.dispose();}
  Future<void> _restoreAlerts()async{
   try{
    await PrayerAlerts.init();
@@ -2590,9 +2592,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     iqamaDelayMinutes=prefs.getInt(PrayerAlerts.iqamaDelayKey)??15;
    });
    if(saved){final t=await future!;await PrayerAlerts.schedule(t);}
-   final diag=await PrayerAlerts.diagnostic();
-   if(mounted)setState(()=>status=diag);
-  }catch(e){if(mounted)setState(()=>status='تعذر تهيئة التنبيهات: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر تهيئة التنبيهات.');}
  }
  Future<void> _saveSettings(Map<String,dynamic> times)async{
   try{
@@ -2600,9 +2600,9 @@ class _PrayerScreenState extends State<PrayerScreen>{
    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
    await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
    await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث $n تنبيهًا للثلاثين يومًا القادمة.');}
+   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث التنبيهات.');}
    else if(mounted)setState(()=>status='تم حفظ إعدادات المؤذن والتنبيهات. فعّل المفتاح لتشغيلها.');
-  }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات.');}
  }
  Widget _adhanSettings(Map<String,dynamic> times)=>Container(
   margin:const EdgeInsets.only(top:14),
@@ -2631,7 +2631,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     onChanged:(v){if(v!=null)setState(()=>iqamaDelayMinutes=v);},
    ),
    const SizedBox(height:12),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة الصوت'))),
+   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:Icon(previewing?Icons.stop_circle_outlined:Icons.play_circle_outline,color:gold),label:Text(previewing?'إيقاف المعاينة':'معاينة الصوت'))),
    const SizedBox(height:8),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.notifications_active_outlined),label:const Text('اختبار إشعار وأذان بعد دقيقة'),style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink,padding:const EdgeInsets.symmetric(vertical:13)))),
    const SizedBox(height:8),
@@ -2639,23 +2639,29 @@ class _PrayerScreenState extends State<PrayerScreen>{
   ]),
  );
  Future<void> _previewAdhan()async{
+  if(previewing){await previewPlayer.stop();if(mounted)setState(()=>previewing=false);return;}
   final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
-  final url=option?['url'];
-  if(url!=null&&widget.onPlay!=null){
-   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'استماع للمؤذن');
-  }else{
-   await _testAdhan();
-  }
+  if(option==null)return;
+  try{
+   // Bundled muezzins carry only a raw-resource 'sound' (no url), so the
+   // old preview fell through to scheduling a test instead of playing.
+   // Play the raw resource directly; url muezzins stream as before.
+   final uri=option['url']!=null?Uri.parse(option['url']!):Uri.parse('android.resource://com.saidelghysh.zad_elakhera/raw/${option['sound']}');
+   await previewPlayer.stop();
+   await previewPlayer.setAudioSource(AudioSource.uri(uri));
+   if(mounted)setState(()=>previewing=true);
+   unawaited(previewPlayer.play().catchError((Object e){if(mounted)setState(()=>previewing=false);}));
+  }catch(e){if(mounted)setState((){previewing=false;status='تعذر تشغيل معاينة الصوت.';});}
  }
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
    final prefs=await SharedPreferences.getInstance();
    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
-   final msg=await PrayerAlerts.scheduleTestAdhan(selectedMuezzin);
-   if(mounted)setState(()=>status=msg);
+   await PrayerAlerts.scheduleTestAdhan(selectedMuezzin);
+   if(mounted)setState(()=>status='سيصلك إشعار وصوت الأذان بعد دقيقة للاختبار.');
   }catch(e){
-   if(mounted)setState(()=>status='فشل جدولة اختبار الأذان: $e');
+   if(mounted)setState(()=>status='تعذر جدولة اختبار الأذان.');
   }finally{if(mounted)setState(()=>changing=false);}
  }
  Future<Map<String,dynamic>> loadTimes()=>PrayerTimeService.loadToday();
@@ -2666,7 +2672,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    final t=await PrayerTimeService.refreshForCurrentLocation();
    if(alertsEnabled)await PrayerAlerts.schedule(t);
    if(mounted){setState(()=>future=Future.value(t));setState(()=>status='تم تحديث المواقيت حسب: ${PrayerTimeService.locationLabel}');}
-  }catch(e){if(mounted)setState(()=>status='تعذر تحديث الموقع: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر تحديث الموقع.');}
   finally{if(mounted)setState(()=>changing=false);}
  }
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
@@ -2691,7 +2697,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     final n=await PrayerAlerts.schedule(times);
     if(!mounted)return;
     setState((){alertsEnabled=true;permissionDenied=false;});
-    setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الثلاثين يومًا القادمة.');
+    setState(()=>status='تم تفعيل الأذان والتنبيهات.');
    }else{
     await PrayerAlerts.disable();
     if(!mounted)return;
@@ -2701,7 +2707,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
   }catch(e){
    debugPrint('Prayer alert activation failed: $e');
    final denied=e.toString().contains('Notification permission denied')||e.toString().contains('إذن الإشعارات');
-   if(mounted)setState((){permissionDenied=denied;status=denied?'إذن الإشعارات مرفوض من إعدادات الهاتف، فلا يمكن تفعيل الأذان. فعّل إشعارات زاد الآخرة من الزر بالأسفل ثم جرّب المفتاح مرة أخرى.':'تعذر التفعيل: '+e.toString();});
+   if(mounted)setState((){permissionDenied=denied;status=denied?'إذن الإشعارات مرفوض من إعدادات الهاتف، فلا يمكن تفعيل الأذان. فعّل إشعارات زاد الآخرة من الزر بالأسفل ثم جرّب المفتاح مرة أخرى.':'تعذر التفعيل، حاول مرة أخرى.';});
   }finally{if(mounted)setState(()=>changing=false);}
  }
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
