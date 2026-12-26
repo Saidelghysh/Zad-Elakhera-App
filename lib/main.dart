@@ -29,6 +29,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'logo_data.dart';
 import 'hero_data.dart';
+import 'prayer_mosque_data.dart';
 import 'opening_pages_data.dart';
 import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
@@ -38,6 +39,7 @@ const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
 final umayyadSunsetBytes=base64Decode(umayyadSunsetWebpBase64);
+final prayerMosqueBytes=base64Decode(prayerMosqueWebpBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
@@ -91,7 +93,7 @@ Future<void> zadCheckUpdateAndNotify({bool throttle=false})async{
   if(!zadIsNewerVersion(latest,installed.version))return;
   if(prefs.getString('update_last_notified_version')==latest)return;
   final plugin=FlutterLocalNotificationsPlugin();
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
+  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
   const details=NotificationDetails(android:AndroidNotificationDetails(
    'app_updates','تحديثات التطبيق',
    channelDescription:'إشعار عند توفر إصدار جديد من زاد الآخرة',
@@ -1243,19 +1245,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
 // Analog clock on the side of the home countdown card (Said asked for it
 // in this update): emerald-gold, device local time, 1s tick, no images.
 class ZadAnalogClock extends StatefulWidget{
- final double size;
- const ZadAnalogClock({super.key,this.size=64});
+ final double size;final bool roman;
+ const ZadAnalogClock({super.key,this.size=64,this.roman=false});
  @override State<ZadAnalogClock> createState()=>_ZadAnalogClockState();
 }
 class _ZadAnalogClockState extends State<ZadAnalogClock>{
  Timer? _timer;
  @override void initState(){super.initState();_timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
  @override void dispose(){_timer?.cancel();super.dispose();}
- @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now())));
+ @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now(),roman:widget.roman)));
 }
 class _ZadClockPainter extends CustomPainter{
- final DateTime now;
- _ZadClockPainter(this.now);
+ final DateTime now;final bool roman;
+ _ZadClockPainter(this.now,{this.roman=false});
  @override void paint(Canvas canvas,Size size){
   final c=Offset(size.width/2,size.height/2);
   final r=size.width/2;
@@ -1269,31 +1271,44 @@ class _ZadClockPainter extends CustomPainter{
    final a=i*math.pi/18;
    canvas.drawCircle(c+Offset(math.sin(a)*(r-4),-math.cos(a)*(r-4)),i%3==0?1.7:1.1,Paint()..color=const Color(0xFF063F27));
   }
-  const numerals=['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
+  final numerals=roman?const ['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI']:const ['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
   for(var i=0;i<12;i++){
    final a=i*math.pi/6;
    final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
-   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:roman?r*.15:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
    tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
   }
-  // Crescent accent above centre.
-  canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
-  canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
-  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
-  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
+  if(roman){
+   // Reference luxury face: dotted bead ring outside the rim.
+   for(var i=0;i<48;i++){
+    final a=i*math.pi/24;
+    canvas.drawCircle(c+Offset(math.sin(a)*(r-1.5),-math.cos(a)*(r-1.5)),i%4==0?1.8:1.1,Paint()..color=gold);
+   }
+   // Crescent moon sub-dial in the lower half, as in the reference.
+   final sub=c+Offset(0,r*.42);
+   canvas.drawArc(Rect.fromCircle(center:sub,radius:r*.30),math.pi*.15,math.pi*.7,false,Paint()..color=gold.withValues(alpha:.8)..style=PaintingStyle.stroke..strokeWidth=1.2);
+   canvas.drawCircle(sub+Offset(0,-r*.02),r*.13,Paint()..color=gold);
+   canvas.drawCircle(sub+Offset(r*.06,-r*.06),r*.115,Paint()..color=const Color(0xFF0A4A33));
+  }else{
+   // Crescent accent above centre.
+   canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
+   canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
+   final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
+  }
   void hand(double angle,double len,double width,Color color){
    canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
   }
   final hour=((now.hour%12)+now.minute/60)*math.pi/6;
   final minute=(now.minute+now.second/60)*math.pi/30;
   final second=now.second*math.pi/30;
-  hand(hour,r*.42,4,pale);
-  hand(minute,r*.62,2.8,pale);
+  hand(hour,r*.42,4,roman?gold:pale);
+  hand(minute,r*.62,2.8,roman?gold:pale);
   hand(second,r*.68,1.1,gold);
   canvas.drawCircle(c,3.4,Paint()..color=gold);
   canvas.drawCircle(c,1.6,Paint()..color=const Color(0xFF063F27));
  }
- @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second;
+ @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second||old.roman!=roman;
 }
 
 class HomeTile extends StatelessWidget{
@@ -2565,6 +2580,362 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
 
+// --- Prayer page ornaments matching Said's approved reference ---
+class _MihrabClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final w = size.width, h = size.height;
+    return Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h * .34)
+      ..quadraticBezierTo(0, h * .16, w * .10, h * .13)
+      ..quadraticBezierTo(w * .22, h * .10, w * .30, h * .045)
+      ..quadraticBezierTo(w * .40, h * .005, w / 2, 0)
+      ..quadraticBezierTo(w * .60, h * .005, w * .70, h * .045)
+      ..quadraticBezierTo(w * .78, h * .10, w * .90, h * .13)
+      ..quadraticBezierTo(w, h * .16, w, h * .34)
+      ..lineTo(w, h)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_MihrabClipper old) => false;
+}
+
+class _MihrabFramePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _MihrabClipper().getClip(size);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
+    final inner = Path()..addPath(path, Offset.zero);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(.965, .94);
+    canvas.translate(-size.width / 2, -size.height / 2);
+    canvas.drawPath(
+      inner,
+      Paint()
+        ..color = gold.withValues(alpha: .55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    canvas.restore();
+    // Star medallion at the arch apex.
+    final c = Offset(size.width / 2, 4);
+    for (var i = 0; i < 8; i++) {
+      final a = i * math.pi / 4;
+      canvas.drawLine(
+        c,
+        c + Offset(math.sin(a) * 11, -math.cos(a) * 11),
+        Paint()
+          ..color = gold
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    canvas.drawCircle(c, 4.5, Paint()..color = gold);
+    canvas.drawCircle(c, 2, Paint()..color = ink);
+  }
+
+  @override
+  bool shouldRepaint(_MihrabFramePainter old) => false;
+}
+
+// Subtle arabesque diamond lattice for the page background.
+class _ArabesquePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = gold.withValues(alpha: .05)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    const step = 44.0;
+    for (var y = 0.0; y < size.height + step; y += step) {
+      for (var x = 0.0; x < size.width + step; x += step) {
+        final cx = x + ((y / step).round().isOdd ? step / 2 : 0);
+        canvas.drawPath(
+          Path()
+            ..moveTo(cx, y - step * .32)
+            ..lineTo(cx + step * .32, y)
+            ..lineTo(cx, y + step * .32)
+            ..lineTo(cx - step * .32, y)
+            ..close(),
+          paint,
+        );
+        canvas.drawCircle(
+          Offset(cx, y),
+          1.4,
+          Paint()..color = gold.withValues(alpha: .07),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArabesquePainter old) => false;
+}
+
+// Gold line-art prayer icons drawn in code, as in the reference:
+// 0 Fajr sunrise, 1 Dhuhr sun, 2 Asr sun+cloud, 3 Maghrib mosque, 4 Isha crescent.
+class PrayerGlyph extends StatelessWidget {
+  final int kind;
+  final double size;
+  const PrayerGlyph({super.key, required this.kind, this.size = 54});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: gold, width: 1.4),
+      color: ink.withValues(alpha: .35),
+      boxShadow: [BoxShadow(color: gold.withValues(alpha: .18), blurRadius: 8)],
+    ),
+    child: CustomPaint(painter: _PrayerGlyphPainter(kind)),
+  );
+}
+
+class _PrayerGlyphPainter extends CustomPainter {
+  final int kind;
+  _PrayerGlyphPainter(this.kind);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+    final line = Paint()
+      ..color = gold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round;
+    final fill = Paint()..color = gold;
+    void rays(
+      Offset centre,
+      double inner,
+      double outer,
+      int count,
+      double from,
+      double to,
+    ) {
+      for (var i = 0; i < count; i++) {
+        final a = from + (to - from) * (count == 1 ? 0 : i / (count - 1));
+        canvas.drawLine(
+          centre + Offset(math.sin(a) * inner, -math.cos(a) * inner),
+          centre + Offset(math.sin(a) * outer, -math.cos(a) * outer),
+          line,
+        );
+      }
+    }
+
+    switch (kind) {
+      case 0: // sunrise over horizon lines
+        canvas.drawArc(
+          Rect.fromCircle(center: c + Offset(0, r * .18), radius: r * .34),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+        rays(
+          c + Offset(0, r * .18),
+          r * .44,
+          r * .58,
+          7,
+          -math.pi / 2.4,
+          math.pi / 2.4,
+        );
+        for (var i = 0; i < 3; i++) {
+          final y = c.dy + r * (.30 + i * .17);
+          canvas.drawLine(
+            Offset(c.dx - r * (.52 - i * .09), y),
+            Offset(c.dx + r * (.52 - i * .09), y),
+            line,
+          );
+        }
+      case 1: // full sun
+        canvas.drawCircle(c, r * .30, line);
+        canvas.drawCircle(c, r * .20, line);
+        rays(c, r * .42, r * .60, 12, 0, math.pi * 11 / 6);
+      case 2: // afternoon sun behind cloud
+        canvas.drawCircle(c + Offset(r * .16, -r * .22), r * .24, line);
+        rays(
+          c + Offset(r * .16, -r * .22),
+          r * .32,
+          r * .46,
+          7,
+          -math.pi / 2.2,
+          math.pi / 1.6,
+        );
+        final cloud = Path()
+          ..moveTo(c.dx - r * .48, c.dy + r * .34)
+          ..quadraticBezierTo(
+            c.dx - r * .52,
+            c.dy + r * .02,
+            c.dx - r * .26,
+            c.dy,
+          )
+          ..quadraticBezierTo(
+            c.dx - r * .16,
+            c.dy - r * .24,
+            c.dx + r * .06,
+            c.dy - r * .10,
+          )
+          ..quadraticBezierTo(
+            c.dx + r * .34,
+            c.dy - r * .16,
+            c.dx + r * .42,
+            c.dy + r * .08,
+          )
+          ..quadraticBezierTo(
+            c.dx + r * .56,
+            c.dy + r * .20,
+            c.dx + r * .44,
+            c.dy + r * .34,
+          )
+          ..close();
+        canvas.drawPath(cloud, line);
+      case 3: // mosque with dome and minarets
+        final base = c.dy + r * .42;
+        canvas.drawLine(
+          Offset(c.dx - r * .56, base),
+          Offset(c.dx + r * .56, base),
+          line,
+        );
+        canvas.drawRect(
+          Rect.fromLTRB(c.dx - r * .34, c.dy + r * .02, c.dx + r * .34, base),
+          line,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(
+            center: Offset(c.dx, c.dy + r * .04),
+            radius: r * .30,
+          ),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+        canvas.drawLine(
+          Offset(c.dx, c.dy - r * .26),
+          Offset(c.dx, c.dy - r * .44),
+          line,
+        );
+        canvas.drawCircle(Offset(c.dx, c.dy - r * .50), r * .055, fill);
+        for (final side in [-1.0, 1.0]) {
+          final x = c.dx + side * r * .48;
+          canvas.drawLine(Offset(x, base), Offset(x, c.dy - r * .30), line);
+          canvas.drawLine(
+            Offset(x - r * .09, c.dy - r * .30),
+            Offset(x + r * .09, c.dy - r * .30),
+            line,
+          );
+          canvas.drawPath(
+            Path()
+              ..moveTo(x - r * .09, c.dy - r * .30)
+              ..lineTo(x, c.dy - r * .52)
+              ..lineTo(x + r * .09, c.dy - r * .30),
+            line,
+          );
+        }
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset(c.dx, base), radius: r * .13),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+      default: // crescent and stars
+        canvas.drawCircle(c + Offset(-r * .06, 0), r * .42, line);
+        canvas.drawCircle(
+          c + Offset(r * .16, -r * .12),
+          r * .36,
+          Paint()..color = ink2,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(
+            center: c + Offset(r * .16, -r * .12),
+            radius: r * .36,
+          ),
+          math.pi * .55,
+          math.pi * 1.05,
+          false,
+          line,
+        );
+        for (final star in [
+          Offset(r * .34, -r * .34),
+          Offset(r * .48, -r * .05),
+          Offset(r * .30, r * .26),
+        ]) {
+          final sc = c + star;
+          canvas.drawPath(
+            Path()
+              ..moveTo(sc.dx, sc.dy - r * .11)
+              ..lineTo(sc.dx + r * .035, sc.dy - r * .035)
+              ..lineTo(sc.dx + r * .11, sc.dy)
+              ..lineTo(sc.dx + r * .035, sc.dy + r * .035)
+              ..lineTo(sc.dx, sc.dy + r * .11)
+              ..lineTo(sc.dx - r * .035, sc.dy + r * .035)
+              ..lineTo(sc.dx - r * .11, sc.dy)
+              ..lineTo(sc.dx - r * .035, sc.dy - r * .035)
+              ..close(),
+            fill,
+          );
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PrayerGlyphPainter old) => old.kind != kind;
+}
+
+// Ornate corner flourish for the next-prayer card.
+class _CornerOrnament extends StatelessWidget {
+  final bool flipX, flipY;
+  const _CornerOrnament({this.flipX = false, this.flipY = false});
+  @override
+  Widget build(BuildContext context) => Transform.scale(
+    scaleX: flipX ? -1 : 1,
+    scaleY: flipY ? -1 : 1,
+    child: CustomPaint(size: const Size(46, 46), painter: _CornerPainter()),
+  );
+}
+
+class _CornerPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = gold.withValues(alpha: .8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromLTWH(2, 2, 34, 34),
+      math.pi,
+      math.pi / 2,
+      false,
+      line,
+    );
+    canvas.drawArc(
+      Rect.fromLTWH(8, 8, 22, 22),
+      math.pi,
+      math.pi / 2,
+      false,
+      line,
+    );
+    canvas.drawCircle(const Offset(24, 24), 2.2, Paint()..color = gold);
+    canvas.drawLine(const Offset(36, 4), const Offset(44, 4), line);
+    canvas.drawLine(const Offset(4, 36), const Offset(4, 44), line);
+  }
+
+  @override
+  bool shouldRepaint(_CornerPainter old) => false;
+}
+
 class PrayerScreen extends StatefulWidget{
  final bool active;
  final Future<void> Function(String,String,{String album,bool isRadio})? onPlay;
@@ -2572,7 +2943,7 @@ class PrayerScreen extends StatefulWidget{
  @override State<PrayerScreen> createState()=>_PrayerScreenState();
 }
 class _PrayerScreenState extends State<PrayerScreen>{
- Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
+ Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;bool permissionDenied=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
  @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
  @override void dispose(){timer?.cancel();super.dispose();}
  Future<void> _restoreAlerts()async{
@@ -2588,7 +2959,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     iqamaDelayMinutes=prefs.getInt(PrayerAlerts.iqamaDelayKey)??15;
    });
    if(saved){final t=await future!;await PrayerAlerts.schedule(t);}
-  }catch(e){if(mounted)setState(()=>status='تعذر تهيئة التنبيهات: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر تهيئة التنبيهات.');}
  }
  Future<void> _saveSettings(Map<String,dynamic> times)async{
   try{
@@ -2596,9 +2967,9 @@ class _PrayerScreenState extends State<PrayerScreen>{
    await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
    await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
    await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-   if(alertsEnabled){final n=await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث $n تنبيهًا للثلاثين يومًا القادمة.');}
+   if(alertsEnabled){await PrayerAlerts.schedule(times);if(mounted)setState(()=>status='تم حفظ الإعدادات وتحديث التنبيهات.');}
    else if(mounted)setState(()=>status='تم حفظ إعدادات المؤذن والتنبيهات. فعّل المفتاح لتشغيلها.');
-  }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر حفظ الإعدادات.');}
  }
  Widget _adhanSettings(Map<String,dynamic> times)=>Container(
   margin:const EdgeInsets.only(top:14),
@@ -2627,27 +2998,20 @@ class _PrayerScreenState extends State<PrayerScreen>{
     onChanged:(v){if(v!=null)setState(()=>iqamaDelayMinutes=v);},
    ),
    const SizedBox(height:12),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة الصوت'))),
+   SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.notifications_active_outlined),label:const Text('اختبار إشعار وأذان بعد دقيقة'),style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink,padding:const EdgeInsets.symmetric(vertical:13)))),
    const SizedBox(height:8),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ'))),
   ]),
  );
- Future<void> _previewAdhan()async{
-  final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
-  final url=option?['url'];
-  if(url!=null&&widget.onPlay!=null){
-   await widget.onPlay!(url,'أذان — ${option!['name']}',album:'استماع للمؤذن');
-  }else{
-   await _testAdhan();
-  }
- }
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
-   await PrayerAlerts.testAdhan(selectedMuezzin);
-   if(mounted)setState(()=>status='تم إرسال إشعار اختبار. تحقق من صوت الإشعار وإعدادات صوت التطبيق في الهاتف.');
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
+   await PrayerAlerts.scheduleTestAdhan(selectedMuezzin);
+   if(mounted)setState(()=>status='سيصلك إشعار وصوت الأذان بعد دقيقة للاختبار.');
   }catch(e){
-   if(mounted)setState(()=>status='فشل اختبار صوت الأذان: $e');
+   if(mounted)setState(()=>status='تعذر جدولة اختبار الأذان.');
   }finally{if(mounted)setState(()=>changing=false);}
  }
  Future<Map<String,dynamic>> loadTimes()=>PrayerTimeService.loadToday();
@@ -2658,10 +3022,17 @@ class _PrayerScreenState extends State<PrayerScreen>{
    final t=await PrayerTimeService.refreshForCurrentLocation();
    if(alertsEnabled)await PrayerAlerts.schedule(t);
    if(mounted){setState(()=>future=Future.value(t));setState(()=>status='تم تحديث المواقيت حسب: ${PrayerTimeService.locationLabel}');}
-  }catch(e){if(mounted)setState(()=>status='تعذر تحديث الموقع: $e');}
+  }catch(e){if(mounted)setState(()=>status='تعذر تحديث الموقع.');}
   finally{if(mounted)setState(()=>changing=false);}
  }
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
+ Future<void> _openNotificationSettings()async{
+  try{
+   await const AndroidIntent(action:'android.settings.APP_NOTIFICATION_SETTINGS',arguments:{'android.provider.extra.APP_PACKAGE':'com.saidelghysh.zad_elakhera'}).launch();
+  }catch(_){
+   try{await const AndroidIntent(action:'android.settings.APPLICATION_DETAILS_SETTINGS',data:'package:com.saidelghysh.zad_elakhera').launch();}catch(e){if(mounted)setState(()=>status='افتح إعدادات الهاتف ← التطبيقات ← زاد الآخرة ← الإشعارات وفعّلها.');}
+  }
+ }
  Future<void> _toggleAlerts(Map<String,dynamic> times,bool enable)async{
   if(changing)return;
   setState(()=>changing=true);
@@ -2673,10 +3044,10 @@ class _PrayerScreenState extends State<PrayerScreen>{
     await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
     await prefs.setInt(PrayerAlerts.preAlertKey,preAlertMinutes);
     await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
-    final n=await PrayerAlerts.schedule(times);
+    await PrayerAlerts.schedule(times);
     if(!mounted)return;
-    setState(()=>alertsEnabled=true);
-    setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الثلاثين يومًا القادمة.');
+    setState((){alertsEnabled=true;permissionDenied=false;});
+    setState(()=>status='تم تفعيل الأذان والتنبيهات.');
    }else{
     await PrayerAlerts.disable();
     if(!mounted)return;
@@ -2685,20 +3056,115 @@ class _PrayerScreenState extends State<PrayerScreen>{
    }
   }catch(e){
    debugPrint('Prayer alert activation failed: $e');
-   if(mounted)setState(()=>status='تعذر التفعيل: '+e.toString()+' — راجع أذونات الإشعارات والتنبيهات الدقيقة في إعدادات الهاتف.');
+   final denied=e.toString().contains('Notification permission denied')||e.toString().contains('إذن الإشعارات');
+   if(mounted)setState((){permissionDenied=denied;status=denied?'إذن الإشعارات مرفوض من إعدادات الهاتف، فلا يمكن تفعيل الأذان. فعّل إشعارات زاد الآخرة من الزر بالأسفل ثم جرّب المفتاح مرة أخرى.':'تعذر التفعيل، حاول مرة أخرى.';});
   }finally{if(mounted)setState(()=>changing=false);}
  }
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=loadTimes()),child:const Text('تعذر تحميل المواقيت — إعادة المحاولة')));
-  final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];final entries=<MapEntry<String,DateTime>>[];
+  final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];
+  final entries=<MapEntry<String,DateTime>>[];
   for(var i=0;i<keys.length;i++){entries.add(MapEntry(names[i],parse(t[keys[i]].toString())));}
   final upcoming=entries.where((e)=>e.key!='الشروق'&&e.value.isAfter(now)).toList();final next=upcoming.isEmpty?MapEntry('الفجر',entries.first.value.add(const Duration(days:1))):upcoming.first;final d=next.value.difference(now);
-  return ListView(padding:const EdgeInsets.all(16),children:[
-   Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:ink2,borderRadius:BorderRadius.circular(14),border:Border.all(color:gold.withValues(alpha:.25))),child:Row(children:[const Icon(Icons.location_on_outlined,color:gold),const SizedBox(width:8),Expanded(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:pale,fontSize:12))),TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:17),label:const Text('تحديث الموقع'))])),
-   const SizedBox(height:10),
-   Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.4))),child:Column(children:[const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60)),const SizedBox(height:6),Text(next.key,style:const TextStyle(color:pale,fontSize:30,fontWeight:FontWeight.bold)),Text(d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w300)),Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white54,fontSize:11))])),
-   const SizedBox(height:14),...entries.map((e)=>Card(color:ink2,margin:const EdgeInsets.only(bottom:7),child:ListTile(leading:Icon(e.key=='الفجر'?Icons.nightlight_round:e.key=='المغرب'?Icons.wb_twilight:Icons.access_time,color:gold),title:Text(e.key,style:const TextStyle(color:Colors.white)),trailing:Text(PrayerTimeService.displayTime(e.value.hour.toString().padLeft(2,'0')+':'+e.value.minute.toString().padLeft(2,'0')),style:const TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))))),
+  final passed=entries.where((e)=>e.key!='الشروق'&&!e.value.isAfter(now)).toList();final current=passed.isEmpty?null:passed.last.key;
+  String fmt(DateTime v)=>PrayerTimeService.displayTime(v.hour.toString().padLeft(2,'0')+':'+v.minute.toString().padLeft(2,'0'));
+  final h=hijriFromGregorian(now);
+  const weekdays=['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+  const hMonths=['محرم','صفر','ربيع الأول','ربيع الآخر','جمادى الأولى','جمادى الآخرة','رجب','شعبان','رمضان','شوال','ذو القعدة','ذو الحجة'];
+  const gMonths=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  final sunrise=entries[1].value;
+  final rows=[entries[0],entries[2],entries[3],entries[4],entries[5]];
+  final subs=['قبل الشروق ${fmt(sunrise)}','بعد الزوال','صلاة العصر','بعد الغروب','صلاة العشاء'];
+  final prevEntry=passed.isEmpty?null:passed.last;
+  final progress=(prevEntry==null||next.value==prevEntry.value)?0.0:(now.difference(prevEntry.value).inSeconds/next.value.difference(prevEntry.value).inSeconds).clamp(0.0,1.0);
+  return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[ink3,ink,ink])),child:Stack(children:[
+   Positioned.fill(child:CustomPaint(painter:_ArabesquePainter())),
+   ListView(padding:const EdgeInsets.fromLTRB(14,10,14,16),children:[
+   const Center(child:Column(children:[
+    Icon(Icons.menu_book_rounded,color:gold,size:20),
+    Text('زاد الآخرة',style:TextStyle(color:pale,fontSize:24,fontWeight:FontWeight.bold,height:1.1)),
+    Text('ZAD AL-AKHIRAH',style:TextStyle(color:gold,fontSize:9,letterSpacing:3)),
+   ])),
+   const SizedBox(height:8),
+   SizedBox(height:252,width:double.infinity,child:Stack(children:[
+    Positioned.fill(child:ClipPath(clipper:_MihrabClipper(),child:Stack(children:[
+     Positioned.fill(child:Image.memory(prayerMosqueBytes,fit:BoxFit.cover,cacheWidth:1080)),
+     Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.42,.72,1],colors:[Colors.transparent,Colors.transparent,Color(0xB3032A1E),Color(0xF2032A1E)])))),
+    ]))),
+    Positioned.fill(child:CustomPaint(painter:_MihrabFramePainter())),
+    Positioned(left:14,right:14,bottom:10,child:Column(children:[
+     const Text('مواقيت الصلاة',style:TextStyle(color:Color(0xFFF0D79A),fontSize:36,height:1.15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+     Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:56,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:13)),Container(width:56,height:1,color:gold)]),
+     const SizedBox(height:6),
+     Row(children:[
+      Expanded(child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+       const Icon(Icons.location_on,color:gold,size:15),const SizedBox(width:3),
+       Flexible(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white,fontSize:12.5,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis)),
+       IconButton(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:15,color:gold),padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:28,minHeight:28),tooltip:'تحديث الموقع'),
+      ])),
+      Container(width:1,height:30,color:gold.withValues(alpha:.6)),
+      Expanded(child:Column(children:[
+       Text('${weekdays[now.weekday-1]} ${h.$3} ${hMonths[h.$2-1]} ${h.$1} هـ',style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis),
+       Text('${now.day} ${gMonths[now.month-1]} ${now.year}',style:const TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+      ])),
+     ]),
+    ])),
+   ])),
+   const SizedBox(height:12),
+   Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold,width:1.4),boxShadow:[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:16,offset:const Offset(0,5))]),child:Stack(children:[
+    const Positioned(top:4,right:4,child:_CornerOrnament()),
+    const Positioned(top:4,left:4,child:_CornerOrnament(flipX:true)),
+    const Positioned(bottom:4,right:4,child:_CornerOrnament(flipY:true)),
+    const Positioned(bottom:4,left:4,child:_CornerOrnament(flipX:true,flipY:true)),
+    Padding(padding:const EdgeInsets.fromLTRB(16,14,16,14),child:Column(children:[
+     Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+      const ZadAnalogClock(size:138,roman:true),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.center,children:[
+       Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:26,height:1,color:gold.withValues(alpha:.7)),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Text('الصلاة القادمة',style:TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold))),Container(width:26,height:1,color:gold.withValues(alpha:.7))]),
+       const SizedBox(height:2),
+       FittedBox(fit:BoxFit.scaleDown,child:Text('صلاة ${next.key}',style:const TextStyle(color:Color(0xFFF0D79A),fontSize:34,fontWeight:FontWeight.bold,height:1.15))),
+       Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.65))),child:Text('متبقٍّ على الصلاة ${fmt(next.value)}',style:const TextStyle(color:pale,fontSize:11.5))),
+       const SizedBox(height:8),
+       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        for(var i=0;i<3;i++)...[
+         if(i>0)const Padding(padding:EdgeInsets.symmetric(horizontal:3),child:Text(':',style:TextStyle(color:gold,fontSize:20,fontWeight:FontWeight.bold))),
+         Container(width:52,padding:const EdgeInsets.symmetric(vertical:5),decoration:BoxDecoration(color:ink.withValues(alpha:.45),borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.75))),child:Column(children:[Text([(d.inHours),(d.inMinutes%60),(d.inSeconds%60)][i].toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold,height:1.1)),Text(const ['ساعة','دقيقة','ثانية'][i],style:const TextStyle(color:Colors.white70,fontSize:9.5))])),
+        ],
+       ]),
+      ])),
+     ]),
+     const SizedBox(height:12),
+     Row(children:[
+      Text(prevEntry==null?'':fmt(prevEntry.value),style:const TextStyle(color:Colors.white70,fontSize:11)),
+      const SizedBox(width:8),
+      Expanded(child:Stack(alignment:Alignment.centerRight,children:[
+       Container(height:5,decoration:BoxDecoration(color:gold.withValues(alpha:.25),borderRadius:BorderRadius.circular(999))),
+       FractionallySizedBox(widthFactor:progress,child:Container(height:5,decoration:BoxDecoration(gradient:const LinearGradient(colors:[gold,Color(0xFFF0D79A)]),borderRadius:BorderRadius.circular(999),boxShadow:[BoxShadow(color:gold.withValues(alpha:.7),blurRadius:6)]))),
+      ])),
+      const SizedBox(width:8),
+      Text(fmt(next.value),style:const TextStyle(color:pale,fontSize:11,fontWeight:FontWeight.bold)),
+     ]),
+     if(prevEntry!=null)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(next.key,style:const TextStyle(color:Colors.white54,fontSize:10)),Text(prevEntry.key,style:const TextStyle(color:Colors.white54,fontSize:10))]),
+    ])),
+   ])),
+   const SizedBox(height:12),
+   ...List.generate(rows.length,(i){
+    final e=rows[i];final isNext=e.key==next.key&&upcoming.isNotEmpty;final isCurrent=e.key==current&&!isNext;
+    return Container(margin:const EdgeInsets.only(bottom:8),child:Stack(clipBehavior:Clip.none,children:[
+     Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),gradient:isCurrent?const LinearGradient(colors:[Color(0xFF8A6A2F),Color(0xFF0D5C3F),ink2]):const LinearGradient(colors:[Color(0xFF0A4A33),ink2]),border:Border.all(color:gold.withValues(alpha:isCurrent?1.0:isNext?0.8:0.45),width:isCurrent?1.6:1.1),boxShadow:isCurrent?[BoxShadow(color:gold.withValues(alpha:.45),blurRadius:16,offset:const Offset(0,4))]:null),child:Row(children:[
+      PrayerGlyph(kind:i,size:52),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Text(e.key,style:TextStyle(color:isCurrent?pale:Colors.white,fontSize:19,fontWeight:FontWeight.bold,height:1.15)),
+       Text(isNext?'الصلاة القادمة':subs[i],style:TextStyle(color:isNext?gold:Colors.white60,fontSize:11.5)),
+      ])),
+      Text(fmt(e.value),style:TextStyle(color:isCurrent?const Color(0xFFF0D79A):pale,fontSize:21,fontWeight:FontWeight.bold)),
+     ])),
+     if(isCurrent)Positioned(top:-8,right:18,child:Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:2),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFF0D79A),gold]),borderRadius:BorderRadius.circular(999),boxShadow:[BoxShadow(color:gold.withValues(alpha:.5),blurRadius:8)]),child:const Text('الآن',style:TextStyle(color:ink,fontSize:11,fontWeight:FontWeight.bold)))),
+    ]));
+   }),
    const SizedBox(height:12),
    _adhanSettings(t),
    const SizedBox(height:12),
@@ -2710,9 +3176,10 @@ class _PrayerScreenState extends State<PrayerScreen>{
     title:Text(alertsEnabled?'الأذان والتنبيهات مفعّلة':'تفعيل الأذان والتنبيهات',style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),
     subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الثلاثين يومًا القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
    )),
+   if(permissionDenied)Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:_openNotificationSettings,icon:const Icon(Icons.settings_outlined,color:gold),label:const Text('فتح إعدادات إشعارات التطبيق')))),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
-  ]);
+   ])]));
  });
 }
 
@@ -2876,12 +3343,29 @@ class PrayerAlerts{
   'husari':{'name':'محمود خليل الحصري','url':'https://archive.org/download/KuranDosyalarm/MahmudHalilHusari-rastMakami.mp3'},
   'mustafa_ismail':{'name':'مصطفى إسماعيل','url':'https://archive.org/download/KuranDosyalarm/1-mustafaIsmail.mp3'},
  };
- static Future<void> init()=>_initialization??=_initialize();
+ static Future<void> init()async{
+  try{await (_initialization??=_initialize());}
+  catch(e){_initialization=null;rethrow;}
+ }
  static Future<void> _initialize()async{
   tzdata.initializeTimeZones();
   final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
   tz.setLocalLocation(tz.getLocation(deviceTimeZone));
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
+  final ok=await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
+  if(ok!=true)throw StateError('تعذر تهيئة الإشعارات');
+ }
+ // Live diagnostic for the adhan settings screen: permission, exact-alarm
+ // capability and how many notifications Android currently holds for us.
+ static Future<String> diagnostic()async{
+  try{
+   await init();
+   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+   final granted=await android?.areNotificationsEnabled();
+   final exact=await android?.canScheduleExactNotifications();
+   final pending=await plugin.pendingNotificationRequests();
+   final enabled=await isEnabled();
+   return 'الإشعارات: ${granted==true?'مسموحة':'غير مسموحة'} · المنبه الدقيق: ${exact==true?'متاح':'غير متاح'} · الأذان مفعّل: ${enabled?'نعم':'لا'} · تنبيهات مجدولة الآن: ${pending.length}';
+  }catch(e){return 'تعذر فحص حالة الإشعارات: $e';}
  }
  static Future<bool> isEnabled()async{final p=await SharedPreferences.getInstance();return p.getBool(_preferenceKey)??false;}
  static Future<void> cancelPrayerAlerts()async{
@@ -2921,22 +3405,26 @@ class PrayerAlerts{
   // adhan that Android can always play from the APK.
   return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
  }
- static String _adhanChannelId(String selected)=>'adhan_${selected}_v8_alarm';
- static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound)async{
+ static String _adhanChannelId(String selected,bool respectSilent)=>'adhan_${selected}_v10_alarm';
+ static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound,{bool respectSilent=true})async{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   if(android==null)return;
   // Android notification channel sound/importance are immutable after first
   // creation. Earlier adhan channels could be created silent (sound not yet
   // resolved / user-lowered importance), so delete them and create a fresh
   // alarm-usage channel with the resolved sound before scheduling.
-  for(final oldId in ['adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+  for(final oldId in ['adhan_${selected}_v9_notif','adhan_${selected}_v9_alarm','adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
    try{await android.deleteNotificationChannel(oldId);}catch(_){}
   }
   await android.createNotificationChannel(AndroidNotificationChannel(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
    description:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,playSound:true,sound:sound,
-   enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+   enableVibration:true,
+   // The adhan is an alarm: notification-usage sound follows the separate
+   // notification volume, which can be zero on a ringing phone and made
+   // the 2.3.52 test arrive silent. Alarm usage plays on the alarm stream.
+   audioAttributesUsage:AudioAttributesUsage.alarm,
   ));
  }
 
@@ -2982,22 +3470,33 @@ class PrayerAlerts{
    return await _externalSound(file.path);
   }catch(_){return null;}
  }
- static Future<void> testAdhan(String selected)async{
+ // Real scheduled test: a genuine notification with the adhan sound one
+ // minute from now (not an in-app preview), so the whole path — permission,
+ // exact alarm, channel, receiver, sound — is proven on the device without
+ // waiting for a prayer. Returns a human-readable status for the screen.
+ static Future<String> scheduleTestAdhan(String selected)async{
   await init();
+  final prefs=await SharedPreferences.getInstance();
+  final respectSilent=prefs.getBool('alert_respect_silent')??true;
   final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
+  final exact=await android?.canScheduleExactNotifications()==true;
   final sound=await _resolveSound(chosen);
-  await _createAdhanChannel(selected,chosen,sound);
+  await _createAdhanChannel(selected,chosen,sound,respectSilent:respectSilent);
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
-   channelDescription:'اختبار صوت الأذان المختار',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
+   channelDescription:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:sound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   sound:sound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
-  await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
+  final when=DateTime.now().add(const Duration(seconds:60));
+  await plugin.zonedSchedule(9902,'اختبار الأذان — زاد الآخرة','هذا إشعار مجدول حقيقي بصوت المؤذن: ${chosen['name']}',tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:exact?AndroidScheduleMode.exactAllowWhileIdle:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
+  final hh=when.hour.toString().padLeft(2,'0'),mm=when.minute.toString().padLeft(2,'0'),ss=when.second.toString().padLeft(2,'0');
+  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\nالقناة: ${_adhanChannelId(selected,respectSilent)} · الصوت: ${chosen['sound']??'adhan_abdulbasit'} · مسار الصوت: منبّه (alarm)\n${await diagnostic()}';
  }
  static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
   try{await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:mode,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
@@ -3028,18 +3527,16 @@ class PrayerAlerts{
   if(generalVolumeEnabled){try{await ZadNative.setAlarmVolume(generalVolume);}catch(_){}}
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final notificationsGranted=await android?.requestNotificationsPermission();
-  if(notificationsGranted==false)throw StateError('Notification permission denied');
+  if(notificationsGranted==false)throw StateError('إذن الإشعارات مرفوض');
   // Android may return null while the exact-alarm settings screen is opening
   // or on devices where the permission is unavailable. Never interpret null
   // as permission granted: verify the actual capability after requesting it.
+  // USE_EXACT_ALARM is auto-granted for alarm apps; never pop the system
+  // exact-alarm settings screen from an automatic reschedule. If exact is
+  // somehow unavailable, inexact alarms still deliver (possibly delayed).
   var exactGranted=false;
-  try{
-   exactGranted=await android?.canScheduleExactNotifications()==true;
-   if(!exactGranted){
-    await android?.requestExactAlarmsPermission();
-    exactGranted=await android?.canScheduleExactNotifications()==true;
-   }
-  }catch(e){debugPrint('Exact alarm check failed, using inexact: $e');}
+  try{exactGranted=await android?.canScheduleExactNotifications()==true;}
+  catch(e){debugPrint('Exact alarm check failed, using inexact: $e');}
   // Notifications must still be scheduled when exact-alarm access is denied.
   // Inexact alarms may be delayed by Android, but must not make activation fail.
   final scheduleMode=exactGranted
@@ -3048,17 +3545,16 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   var adhanSound=await _resolveSound(chosen);
-  try{await _createAdhanChannel(selected,chosen,adhanSound);}
+  try{await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
   catch(e){debugPrint('Adhan channel create failed, fallback raw: $e');
    adhanSound=const RawResourceAndroidNotificationSound('adhan_abdulbasit');
-   await _createAdhanChannel(selected,chosen,adhanSound);}
-  var deviceSilent=false;
-  if(respectSilent){try{deviceSilent=(await ZadNative.ringerMode())!=2;}catch(_){}}
+   await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
-   importance:Importance.max,priority:Priority.max,playSound:!deviceSilent,
-   sound:adhanSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   importance:Importance.max,priority:Priority.max,playSound:true,
+   sound:adhanSound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:AudioAttributesUsage.alarm,
    enableVibration:true,timeoutAfter:adhanStopMinutes>0?adhanStopMinutes*60*1000:null,
   ));
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
@@ -3067,21 +3563,22 @@ class PrayerAlerts{
   final preSound=preMinutes>0?await _prePrayerSound():null;
   if(preMinutes>0){
    final androidPlugin=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-   for(final oldId in ['prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
+   for(final oldId in ['prayer_prealert_voice_v7_alarm','prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
     try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
    }
    try{await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
-    'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
+    'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
     description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
     importance:Importance.max,playSound:true,sound:preSound,
-    enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+    enableVibration:true,audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    ));}catch(e){debugPrint('Prealert channel create failed: $e');}
   }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
+   'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:preSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   sound:preSound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
   const iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(

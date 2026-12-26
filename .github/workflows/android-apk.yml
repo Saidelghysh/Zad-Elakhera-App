@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40, fix/adhan-notifications-2.3.50]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40, fix/adhan-notifications-2.3.50, fix/adhan-icon-init-2.3.51]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -131,7 +131,7 @@ jobs:
             "android.permission.ACCESS_COARSE_LOCATION",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.POST_NOTIFICATIONS",
-            "android.permission.SCHEDULE_EXACT_ALARM",
+
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.WAKE_LOCK",
             "android.permission.FOREGROUND_SERVICE",
@@ -297,7 +297,7 @@ jobs:
           # so explicitly preserve them in release builds.
           keep = Path("android/app/src/main/res/raw/keep.xml")
           keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
+              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade,@drawable/ic_stat_zad" />""")
           for target_name in recordings:
               target = Path("android/app/src/main/res/raw") / target_name
               if not target.is_file() or target.stat().st_size < 10000:
@@ -327,6 +327,11 @@ jobs:
             fi
             echo "Verified Android raw resource: $name"
           done
+          if ! grep -Fq ":drawable/ic_stat_zad" /tmp/apk-resources.txt; then
+            echo "APK is missing Android drawable resource: ic_stat_zad"
+            exit 1
+          fi
+          echo "Verified Android drawable resource: ic_stat_zad"
       - name: Verify signed release APK and update version
         if: github.event_name != 'pull_request' && steps.signing.outputs.configured == 'true'
         run: |
@@ -353,8 +358,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 82 ]; then
-            echo "::error::Release version must have versionCode > 82."
+          if [ -z "$code" ] || [ "$code" -le 91 ]; then
+            echo "::error::Release version must have versionCode > 91."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -365,17 +370,17 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
-      - name: Publish test prerelease 2.3.50
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/fix/adhan-notifications-2.3.50' && steps.signing.outputs.configured == 'true'
+      - name: Publish test prerelease 2.3.59
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/fix/adhan-icon-init-2.3.51' && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           apk="build/app/outputs/flutter-apk/app-release.apk"
-          if gh release view "test-2.3.50" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
-            gh release upload "test-2.3.50" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          if gh release view "test-2.3.59" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.59" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
           else
-            gh release create "test-2.3.50" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "fix/adhan-notifications-2.3.50" --prerelease --title "Test 2.3.50" --notes "Test prerelease for adhan notifications 2.3.50+83. Not for public release."
+            gh release create "test-2.3.59" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "fix/adhan-icon-init-2.3.51" --prerelease --title "Test 2.3.59" --notes "Test prerelease 2.3.59+92. Not for public release."
           fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
