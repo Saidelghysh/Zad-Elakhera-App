@@ -1181,13 +1181,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
    ])),
-   // Smaller clock (Said: «نصغر الساعة»), still clear of the date
-   // capsule below it; mosque name centred against the clock.
-   const Positioned(left:16,bottom:64,child:ZadAnalogClock(size:84)),
-   Positioned(right:16,bottom:82,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
-    Text(_heroPhase==0?'دمشق صباحًا':_heroPhase==1?'دمشق وقت الغروب':'دمشق ليلًا',style:const TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
-   ])),
+   // Clock raised opposite «صدقة جارية» (Said), clear of the dua
+   // below; mosque name + phase up top, clear of the date capsule.
+   const Positioned(left:12,top:96,child:ZadAnalogClock(size:64)),
+   const Positioned(right:16,top:84,child:Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]))),
    Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
   SliverToBoxAdapter(child:_countdownCard()),
