@@ -1,0 +1,2 @@
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_zad,@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />

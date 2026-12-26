@@ -2572,7 +2572,7 @@ class PrayerScreen extends StatefulWidget{
  @override State<PrayerScreen> createState()=>_PrayerScreenState();
 }
 class _PrayerScreenState extends State<PrayerScreen>{
- Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
+ Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;bool permissionDenied=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
  @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
  @override void dispose(){timer?.cancel();super.dispose();}
  Future<void> _restoreAlerts()async{
@@ -2668,6 +2668,13 @@ class _PrayerScreenState extends State<PrayerScreen>{
   finally{if(mounted)setState(()=>changing=false);}
  }
  DateTime parse(String v){final p=v.split(' ').first.split(':');return DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));}
+ Future<void> _openNotificationSettings()async{
+  try{
+   await const AndroidIntent(action:'android.settings.APP_NOTIFICATION_SETTINGS',arguments:{'android.provider.extra.APP_PACKAGE':'com.saidelghysh.zad_elakhera'}).launch();
+  }catch(_){
+   try{await const AndroidIntent(action:'android.settings.APPLICATION_DETAILS_SETTINGS',data:'package:com.saidelghysh.zad_elakhera').launch();}catch(e){if(mounted)setState(()=>status='افتح إعدادات الهاتف ← التطبيقات ← زاد الآخرة ← الإشعارات وفعّلها.');}
+  }
+ }
  Future<void> _toggleAlerts(Map<String,dynamic> times,bool enable)async{
   if(changing)return;
   setState(()=>changing=true);
@@ -2681,7 +2688,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     await prefs.setInt(PrayerAlerts.iqamaDelayKey,iqamaDelayMinutes);
     final n=await PrayerAlerts.schedule(times);
     if(!mounted)return;
-    setState(()=>alertsEnabled=true);
+    setState((){alertsEnabled=true;permissionDenied=false;});
     setState(()=>status='تم تفعيل الأذان والتنبيهات وجدولة '+n.toString()+' موعدًا خلال الثلاثين يومًا القادمة.');
    }else{
     await PrayerAlerts.disable();
@@ -2691,7 +2698,8 @@ class _PrayerScreenState extends State<PrayerScreen>{
    }
   }catch(e){
    debugPrint('Prayer alert activation failed: $e');
-   if(mounted)setState(()=>status='تعذر التفعيل: '+e.toString()+' — راجع أذونات الإشعارات والتنبيهات الدقيقة في إعدادات الهاتف.');
+   final denied=e.toString().contains('Notification permission denied')||e.toString().contains('إذن الإشعارات');
+   if(mounted)setState((){permissionDenied=denied;status=denied?'إذن الإشعارات مرفوض من إعدادات الهاتف، فلا يمكن تفعيل الأذان. فعّل إشعارات زاد الآخرة من الزر بالأسفل ثم جرّب المفتاح مرة أخرى.':'تعذر التفعيل: '+e.toString();});
   }finally{if(mounted)setState(()=>changing=false);}
  }
  @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
@@ -2716,6 +2724,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
     title:Text(alertsEnabled?'الأذان والتنبيهات مفعّلة':'تفعيل الأذان والتنبيهات',style:const TextStyle(color:pale,fontWeight:FontWeight.bold,fontSize:14)),
     subtitle:Text(changing?'جارٍ تحديث جدول الأذان...':alertsEnabled?'سيتم تنبيهك بمواقيت الصلاة خلال الثلاثين يومًا القادمة':'فعّل المفتاح للسماح بجدولة الأذان تلقائيًا',style:const TextStyle(color:Colors.white54,fontSize:11)),
    )),
+   if(permissionDenied)Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:_openNotificationSettings,icon:const Icon(Icons.settings_outlined,color:gold),label:const Text('فتح إعدادات إشعارات التطبيق')))),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
   ]);
@@ -3066,7 +3075,7 @@ class PrayerAlerts{
   if(generalVolumeEnabled){try{await ZadNative.setAlarmVolume(generalVolume);}catch(_){}}
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final notificationsGranted=await android?.requestNotificationsPermission();
-  if(notificationsGranted==false)throw StateError('Notification permission denied');
+  if(notificationsGranted==false)throw StateError('إذن الإشعارات مرفوض');
   // Android may return null while the exact-alarm settings screen is opening
   // or on devices where the permission is unavailable. Never interpret null
   // as permission granted: verify the actual capability after requesting it.
