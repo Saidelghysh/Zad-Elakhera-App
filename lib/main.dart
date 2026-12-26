@@ -91,7 +91,7 @@ Future<void> zadCheckUpdateAndNotify({bool throttle=false})async{
   if(!zadIsNewerVersion(latest,installed.version))return;
   if(prefs.getString('update_last_notified_version')==latest)return;
   final plugin=FlutterLocalNotificationsPlugin();
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
+  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
   const details=NotificationDetails(android:AndroidNotificationDetails(
    'app_updates','تحديثات التطبيق',
    channelDescription:'إشعار عند توفر إصدار جديد من زاد الآخرة',
@@ -2588,6 +2588,8 @@ class _PrayerScreenState extends State<PrayerScreen>{
     iqamaDelayMinutes=prefs.getInt(PrayerAlerts.iqamaDelayKey)??15;
    });
    if(saved){final t=await future!;await PrayerAlerts.schedule(t);}
+   final diag=await PrayerAlerts.diagnostic();
+   if(mounted)setState(()=>status=diag);
   }catch(e){if(mounted)setState(()=>status='تعذر تهيئة التنبيهات: $e');}
  }
  Future<void> _saveSettings(Map<String,dynamic> times)async{
@@ -2629,6 +2631,8 @@ class _PrayerScreenState extends State<PrayerScreen>{
    const SizedBox(height:12),
    SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:const Icon(Icons.play_circle_outline,color:gold),label:const Text('معاينة الصوت'))),
    const SizedBox(height:8),
+   SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.notifications_active_outlined),label:const Text('اختبار إشعار وأذان بعد دقيقة'),style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink,padding:const EdgeInsets.symmetric(vertical:13)))),
+   const SizedBox(height:8),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ'))),
   ]),
  );
@@ -2644,10 +2648,12 @@ class _PrayerScreenState extends State<PrayerScreen>{
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
-   await PrayerAlerts.testAdhan(selectedMuezzin);
-   if(mounted)setState(()=>status='تم إرسال إشعار اختبار. تحقق من صوت الإشعار وإعدادات صوت التطبيق في الهاتف.');
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setString(PrayerAlerts.selectedMuezzinKey,selectedMuezzin);
+   final msg=await PrayerAlerts.scheduleTestAdhan(selectedMuezzin);
+   if(mounted)setState(()=>status=msg);
   }catch(e){
-   if(mounted)setState(()=>status='فشل اختبار صوت الأذان: $e');
+   if(mounted)setState(()=>status='فشل جدولة اختبار الأذان: $e');
   }finally{if(mounted)setState(()=>changing=false);}
  }
  Future<Map<String,dynamic>> loadTimes()=>PrayerTimeService.loadToday();
@@ -2876,12 +2882,29 @@ class PrayerAlerts{
   'husari':{'name':'محمود خليل الحصري','url':'https://archive.org/download/KuranDosyalarm/MahmudHalilHusari-rastMakami.mp3'},
   'mustafa_ismail':{'name':'مصطفى إسماعيل','url':'https://archive.org/download/KuranDosyalarm/1-mustafaIsmail.mp3'},
  };
- static Future<void> init()=>_initialization??=_initialize();
+ static Future<void> init()async{
+  try{await (_initialization??=_initialize());}
+  catch(e){_initialization=null;rethrow;}
+ }
  static Future<void> _initialize()async{
   tzdata.initializeTimeZones();
   final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
   tz.setLocalLocation(tz.getLocation(deviceTimeZone));
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher_zad')));
+  final ok=await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
+  if(ok!=true)throw StateError('تعذر تهيئة الإشعارات');
+ }
+ // Live diagnostic for the adhan settings screen: permission, exact-alarm
+ // capability and how many notifications Android currently holds for us.
+ static Future<String> diagnostic()async{
+  try{
+   await init();
+   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+   final granted=await android?.areNotificationsEnabled();
+   final exact=await android?.canScheduleExactNotifications();
+   final pending=await plugin.pendingNotificationRequests();
+   final enabled=await isEnabled();
+   return 'الإشعارات: ${granted==true?'مسموحة':'غير مسموحة'} · المنبه الدقيق: ${exact==true?'متاح':'غير متاح'} · الأذان مفعّل: ${enabled?'نعم':'لا'} · تنبيهات مجدولة الآن: ${pending.length}';
+  }catch(e){return 'تعذر فحص حالة الإشعارات: $e';}
  }
  static Future<bool> isEnabled()async{final p=await SharedPreferences.getInstance();return p.getBool(_preferenceKey)??false;}
  static Future<void> cancelPrayerAlerts()async{
@@ -2921,22 +2944,26 @@ class PrayerAlerts{
   // adhan that Android can always play from the APK.
   return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
  }
- static String _adhanChannelId(String selected)=>'adhan_${selected}_v8_alarm';
- static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound)async{
+ static String _adhanChannelId(String selected,bool respectSilent)=>'adhan_${selected}_v9_${respectSilent?'notif':'alarm'}';
+ static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound,{bool respectSilent=true})async{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   if(android==null)return;
   // Android notification channel sound/importance are immutable after first
   // creation. Earlier adhan channels could be created silent (sound not yet
   // resolved / user-lowered importance), so delete them and create a fresh
   // alarm-usage channel with the resolved sound before scheduling.
-  for(final oldId in ['adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+  for(final oldId in ['adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
    try{await android.deleteNotificationChannel(oldId);}catch(_){}
   }
   await android.createNotificationChannel(AndroidNotificationChannel(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
    description:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,playSound:true,sound:sound,
-   enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+   enableVibration:true,
+   // Respect-silent must be judged when the adhan fires, not when it is
+   // scheduled: notification-usage sound is muted by a silent phone at
+   // fire time and audible on ring; alarm-usage always sounds.
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
   ));
  }
 
@@ -2982,22 +3009,33 @@ class PrayerAlerts{
    return await _externalSound(file.path);
   }catch(_){return null;}
  }
- static Future<void> testAdhan(String selected)async{
+ // Real scheduled test: a genuine notification with the adhan sound one
+ // minute from now (not an in-app preview), so the whole path — permission,
+ // exact alarm, channel, receiver, sound — is proven on the device without
+ // waiting for a prayer. Returns a human-readable status for the screen.
+ static Future<String> scheduleTestAdhan(String selected)async{
   await init();
+  final prefs=await SharedPreferences.getInstance();
+  final respectSilent=prefs.getBool('alert_respect_silent')??true;
   final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
+  final exact=await android?.canScheduleExactNotifications()==true;
   final sound=await _resolveSound(chosen);
-  await _createAdhanChannel(selected,chosen,sound);
+  await _createAdhanChannel(selected,chosen,sound,respectSilent:respectSilent);
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
-   channelDescription:'اختبار صوت الأذان المختار',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
+   channelDescription:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:sound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   sound:sound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
-  await plugin.show(9901,'اختبار الأذان','المؤذن المختار: ${chosen['name']}',details);
+  final when=DateTime.now().add(const Duration(seconds:60));
+  await plugin.zonedSchedule(9902,'اختبار الأذان — زاد الآخرة','هذا إشعار مجدول حقيقي بصوت المؤذن: ${chosen['name']}',tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:exact?AndroidScheduleMode.exactAllowWhileIdle:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
+  final hh=when.hour.toString().padLeft(2,'0'),mm=when.minute.toString().padLeft(2,'0'),ss=when.second.toString().padLeft(2,'0');
+  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\n${await diagnostic()}';
  }
  static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
   try{await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:mode,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
@@ -3032,14 +3070,12 @@ class PrayerAlerts{
   // Android may return null while the exact-alarm settings screen is opening
   // or on devices where the permission is unavailable. Never interpret null
   // as permission granted: verify the actual capability after requesting it.
+  // USE_EXACT_ALARM is auto-granted for alarm apps; never pop the system
+  // exact-alarm settings screen from an automatic reschedule. If exact is
+  // somehow unavailable, inexact alarms still deliver (possibly delayed).
   var exactGranted=false;
-  try{
-   exactGranted=await android?.canScheduleExactNotifications()==true;
-   if(!exactGranted){
-    await android?.requestExactAlarmsPermission();
-    exactGranted=await android?.canScheduleExactNotifications()==true;
-   }
-  }catch(e){debugPrint('Exact alarm check failed, using inexact: $e');}
+  try{exactGranted=await android?.canScheduleExactNotifications()==true;}
+  catch(e){debugPrint('Exact alarm check failed, using inexact: $e');}
   // Notifications must still be scheduled when exact-alarm access is denied.
   // Inexact alarms may be delayed by Android, but must not make activation fail.
   final scheduleMode=exactGranted
@@ -3048,17 +3084,16 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   var adhanSound=await _resolveSound(chosen);
-  try{await _createAdhanChannel(selected,chosen,adhanSound);}
+  try{await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
   catch(e){debugPrint('Adhan channel create failed, fallback raw: $e');
    adhanSound=const RawResourceAndroidNotificationSound('adhan_abdulbasit');
-   await _createAdhanChannel(selected,chosen,adhanSound);}
-  var deviceSilent=false;
-  if(respectSilent){try{deviceSilent=(await ZadNative.ringerMode())!=2;}catch(_){}}
+   await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
-   importance:Importance.max,priority:Priority.max,playSound:!deviceSilent,
-   sound:adhanSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   importance:Importance.max,priority:Priority.max,playSound:true,
+   sound:adhanSound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,timeoutAfter:adhanStopMinutes>0?adhanStopMinutes*60*1000:null,
   ));
   // Spoken pre-prayer reminder (Said): voice says «اقترب موعد الصلاة»,
@@ -3067,21 +3102,22 @@ class PrayerAlerts{
   final preSound=preMinutes>0?await _prePrayerSound():null;
   if(preMinutes>0){
    final androidPlugin=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-   for(final oldId in ['prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
+   for(final oldId in ['prayer_prealert_voice_v7_alarm','prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
     try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
    }
    try{await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
-    'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
+    'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
     description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
     importance:Importance.max,playSound:true,sound:preSound,
-    enableVibration:true,audioAttributesUsage:AudioAttributesUsage.alarm,
+    enableVibration:true,audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    ));}catch(e){debugPrint('Prealert channel create failed: $e');}
   }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v7_alarm','تذكير صوتي قبل الصلاة',
+   'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
-   sound:preSound,audioAttributesUsage:AudioAttributesUsage.alarm,category:AndroidNotificationCategory.alarm,
+   sound:preSound,category:AndroidNotificationCategory.alarm,
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
   const iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(
