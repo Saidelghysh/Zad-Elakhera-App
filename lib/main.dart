@@ -1159,31 +1159,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
   // gold title + sadaqa inside the image, analog clock on its side,
   // Hijri/Gregorian date and the dua for his father inside it too.
   SliverToBoxAdapter(child:Stack(children:[
-   Image.memory(umayyadSunsetBytes,height:500,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
+   Image.memory(umayyadSunsetBytes,height:345,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.52,.78,1],colors:[Color(0xF2032A1E),Color(0xB3032A1E),Color(0x33032A1E),Colors.transparent])))),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,.82,1],colors:[Color(0x66031A12),Colors.transparent,Color(0x80031A12),Color(0xE6031A12)])))),
-   Positioned(top:10,right:12,child:Row(children:[
+   Positioned(top:8,left:12,right:12,child:Row(mainAxisAlignment:MainAxisAlignment.end,children:[
     _heroIcon(Icons.settings,'إعدادات التطبيق',_showSettings),
     _heroIcon(Icons.info_outline_rounded,'حول التطبيق',_showAbout),
-    _heroIcon(Icons.system_update_alt_rounded,'التحقق من التحديث',_checkForUpdate),
+    Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:StadiumBorder(side:BorderSide(color:gold.withValues(alpha:.7))),child:InkWell(onTap:_checkForUpdate,borderRadius:BorderRadius.circular(999),child:const Padding(padding:EdgeInsets.symmetric(horizontal:10,vertical:7),child:Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.system_update_alt_rounded,color:paper,size:16),SizedBox(width:4),Text('تحديث',style:TextStyle(color:paper,fontSize:12,fontWeight:FontWeight.bold))]))))),
     _heroIcon(Icons.share_rounded,'مشاركة التطبيق',_shareApp),
    ])),
-   Positioned(left:18,top:38,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:38,height:1.25,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
-    const SizedBox(height:6),
+   Positioned(left:18,top:52,width:230,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('زَادُ الآخِرَة',style:TextStyle(color:gold,fontSize:34,height:1.2,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+    const SizedBox(height:4),
     Row(children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
-    const SizedBox(height:8),
-    const Text('صدقة جارية',style:TextStyle(color:paper,fontSize:22,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
+    const SizedBox(height:5),
+    const Text('صدقة جارية',style:TextStyle(color:paper,fontSize:20,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const SizedBox(height:4),
     const Text('رفيقك اليومي للقرآن الكريم والذكر والعبادة',style:TextStyle(color:Colors.white70,fontSize:11,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
-    const SizedBox(height:10),
+    const SizedBox(height:6),
     const Text('على روح الحاج عبدالحميد إبراهيم الغايش',style:TextStyle(color:pale,fontSize:12.5,fontWeight:FontWeight.bold,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
     const Text('اللهم اغفر له وارحمه واجعل هذا العمل نورًا في قبره، ولكل من نشرها وانتفع بها',style:TextStyle(color:Colors.white70,fontSize:10.5,height:1.6,shadows:[Shadow(color:Colors.black87,blurRadius:8)])),
    ])),
    // Smaller clock (Said: «نصغر الساعة»), still clear of the date
    // capsule below it; mosque name centred against the clock.
-   const Positioned(left:16,bottom:108,child:ZadAnalogClock(size:94)),
-   const Positioned(right:16,bottom:128,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   const Positioned(left:16,bottom:64,child:ZadAnalogClock(size:84)),
+   const Positioned(right:16,bottom:82,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
     Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
    ])),
@@ -1238,7 +1238,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Text('سورة الإسراء — الآية 9',style:TextStyle(color:gold,fontSize:11)),
   ])))),
  ]));
- Widget _heroIcon(IconData icon,String tooltip,VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:const CircleBorder(side:BorderSide(color:gold)),child:IconButton(tooltip:tooltip,onPressed:onPressed,padding:const EdgeInsets.all(6),constraints:const BoxConstraints(minWidth:38,minHeight:38),icon:Icon(icon,color:paper,size:20))));
+ Widget _heroIcon(IconData icon,String tooltip,VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:CircleBorder(side:BorderSide(color:gold.withValues(alpha:.7))),child:IconButton(tooltip:tooltip,onPressed:onPressed,padding:const EdgeInsets.all(5),constraints:const BoxConstraints(minWidth:34,minHeight:34),icon:Icon(icon,color:paper,size:18))));
 
 }
 
