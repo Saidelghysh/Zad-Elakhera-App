@@ -29,6 +29,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'logo_data.dart';
 import 'hero_data.dart';
+import 'prayer_mosque_data.dart';
 import 'opening_pages_data.dart';
 import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
@@ -38,6 +39,7 @@ const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
 final zadLogoBytes=base64Decode(zadLogoPngBase64);
 final umayyadSunsetBytes=base64Decode(umayyadSunsetWebpBase64);
+final prayerMosqueBytes=base64Decode(prayerMosqueWebpBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
@@ -2713,15 +2715,24 @@ class _PrayerScreenState extends State<PrayerScreen>{
   final passed=entries.where((e)=>e.key!='الشروق'&&!e.value.isAfter(now)).toList();final current=passed.isEmpty?null:passed.last.key;
   String fmt(DateTime v)=>PrayerTimeService.displayTime(v.hour.toString().padLeft(2,'0')+':'+v.minute.toString().padLeft(2,'0'));
   return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[ink3,ink,ink])),child:ListView(padding:const EdgeInsets.all(16),children:[
-   // Header in the approved emerald-gold spirit; drawn gradients only, no new image asset.
-   Container(padding:const EdgeInsets.fromLTRB(18,16,18,14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D6B47),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.55),width:1.2),boxShadow:[BoxShadow(color:gold.withValues(alpha:.18),blurRadius:18,offset:const Offset(0,6))]),child:Column(children:[
-    const Icon(Icons.mosque_rounded,color:gold,size:34),
-    const SizedBox(height:4),
-    const Text('مواقيت الصلاة',style:TextStyle(color:pale,fontSize:27,fontWeight:FontWeight.bold)),
-    const SizedBox(height:2),
-    Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white60,fontSize:12),textAlign:TextAlign.center),
-    TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:16,color:gold),label:const Text('تحديث الموقع',style:TextStyle(color:gold,fontSize:12))),
-   ])),
+   // Header matching Said's approved reference exactly: the sunset
+   // mosque image cropped from the design reference itself (~41 KB
+   // WebP embedded, not the home hero) in a gold frame, large gold
+   // title inside the image.
+   Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),border:Border.all(color:gold,width:1.6),boxShadow:[BoxShadow(color:gold.withValues(alpha:.25),blurRadius:18,offset:const Offset(0,6))]),child:ClipRRect(borderRadius:BorderRadius.circular(27),child:SizedBox(height:300,width:double.infinity,child:Stack(children:[
+    Positioned.fill(child:Image.memory(prayerMosqueBytes,fit:BoxFit.cover,cacheWidth:1080)),
+    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.45,.75,1],colors:[Colors.transparent,Colors.transparent,Color(0x99032A1E),Color(0xF2032A1E)])))),
+    Positioned(left:16,right:16,bottom:14,child:Column(children:[
+     const Text('مواقيت الصلاة',style:TextStyle(color:Color(0xFFF0D79A),fontSize:38,height:1.2,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+     Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
+     const SizedBox(height:4),
+     Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      const Icon(Icons.location_on,color:gold,size:16),const SizedBox(width:4),
+      Flexible(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis)),
+      TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:15,color:gold),label:const Text('تحديث الموقع',style:TextStyle(color:gold,fontSize:12))),
+     ]),
+    ])),
+   ])))),
    const SizedBox(height:12),
    // Next-prayer card with the existing analogue clock (already in the app, zero added weight).
    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.5),width:1.2)),child:Row(children:[
@@ -2731,22 +2742,24 @@ class _PrayerScreenState extends State<PrayerScreen>{
      Text(next.key,style:const TextStyle(color:pale,fontSize:34,fontWeight:FontWeight.bold)),
      Text(fmt(next.value),style:const TextStyle(color:Colors.white70,fontSize:15)),
      const SizedBox(height:8),
-     Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),decoration:BoxDecoration(color:gold.withValues(alpha:.16),borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.45))),child:Text('متبقٍّ '+d.inHours.toString().padLeft(2,'0')+':'+(d.inMinutes%60).toString().padLeft(2,'0')+':'+(d.inSeconds%60).toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:17,fontWeight:FontWeight.bold))),
+     const Text('متبقٍّ على الصلاة',style:TextStyle(color:Colors.white60,fontSize:11)),
+     const SizedBox(height:4),
+     Row(children:[for(final part in [(d.inHours,'ساعة'),(d.inMinutes%60,'دقيقة'),(d.inSeconds%60,'ثانية')])Expanded(child:Container(margin:const EdgeInsets.only(left:6),padding:const EdgeInsets.symmetric(vertical:6),decoration:BoxDecoration(color:gold.withValues(alpha:.14),borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[Text(part.$1.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),Text(part.$2,style:const TextStyle(color:Colors.white60,fontSize:9))])))]),
     ])),
-    const ZadAnalogClock(size:92),
+    const ZadAnalogClock(size:148),
    ])),
    const SizedBox(height:14),
    ...List.generate(entries.length,(i){
     final e=entries[i];final isNext=e.key==next.key&&upcoming.isNotEmpty;final isCurrent=e.key==current&&!isNext;
-    return Container(margin:const EdgeInsets.only(bottom:8),padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),gradient:isNext?const LinearGradient(colors:[Color(0xFF0D6B47),ink2]):null,color:isNext?null:ink2,border:Border.all(color:gold.withValues(alpha:isNext?0.75:isCurrent?0.45:.22),width:isNext?1.4:1),boxShadow:isNext?[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:14,offset:const Offset(0,4))]:null),child:Row(children:[
-     Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:isNext?0.28:.14),border:Border.all(color:gold.withValues(alpha:.5))),child:Icon(icons[i],color:gold,size:21)),
+    return Container(margin:const EdgeInsets.only(bottom:8),padding:const EdgeInsets.symmetric(horizontal:16,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),gradient:isNext?const LinearGradient(colors:[Color(0xFF0D6B47),ink2]):null,color:isNext?null:ink2,border:Border.all(color:gold.withValues(alpha:isNext?0.75:isCurrent?0.45:.22),width:isNext?1.4:1),boxShadow:isNext?[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:14,offset:const Offset(0,4))]:null),child:Row(children:[
+     Container(width:54,height:54,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:isNext?0.28:.14),border:Border.all(color:gold.withValues(alpha:.5))),child:Icon(icons[i],color:gold,size:27)),
      const SizedBox(width:12),
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(e.key,style:TextStyle(color:isNext?pale:Colors.white,fontSize:17,fontWeight:isNext||isCurrent?FontWeight.bold:FontWeight.w500)),
+      Text(e.key,style:TextStyle(color:isNext?pale:Colors.white,fontSize:20,fontWeight:isNext||isCurrent?FontWeight.bold:FontWeight.w500)),
       if(isNext)const Text('الصلاة القادمة',style:TextStyle(color:gold,fontSize:11,fontWeight:FontWeight.bold)),
       if(isCurrent)const Text('الصلاة الحالية',style:TextStyle(color:Colors.white54,fontSize:11)),
      ])),
-     Text(fmt(e.value),style:TextStyle(color:isNext?Colors.white:pale,fontSize:19,fontWeight:FontWeight.bold)),
+     Text(fmt(e.value),style:TextStyle(color:isNext?Colors.white:pale,fontSize:22,fontWeight:FontWeight.bold)),
     ]));
    }),
    const SizedBox(height:12),
