@@ -1240,7 +1240,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
  // Said's idea: the sunset hero follows local time — bright morning,
  // sunset as-is, dark night with a moon. Drawn overlays only, zero new
  // assets, so the APK does not grow.
- int get _heroPhase{final m=now.hour*60+now.minute;if(m>=300&&m<1020)return 0;if(m>=1020&&m<1170)return 1;return 2;}
+ int get _heroPhase{
+  // By the user's actual location prayer times (Said): day after
+  // sunrise, sunset around Maghrib, night after Isha until Fajr.
+  try{
+   final t=PrayerTimeService.calculate(now);
+   int mins(String k){final p=t[k].toString().split(' ').first.split(':');return int.parse(p[0])*60+int.parse(p[1]);}
+   final m=now.hour*60+now.minute;
+   if(m>=mins('Isha')||m<mins('Fajr'))return 2;
+   if(m>=mins('Maghrib')-45)return 1;
+   if(m>=mins('Sunrise'))return 0;
+   return 1; // Fajr..sunrise dawn glow
+  }catch(_){
+   final m=now.hour*60+now.minute;
+   if(m>=300&&m<1020)return 0;
+   if(m>=1020&&m<1170)return 1;
+   return 2;
+  }
+ }
  Widget _heroTimeOverlay(){
   if(_heroPhase==1)return const SizedBox.shrink();
   if(_heroPhase==0)return Positioned.fill(child:Stack(children:[
