@@ -3386,6 +3386,8 @@ class PrayerAlerts{
   await cancelPrayerAlerts();
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
+  await p.remove('prayer_alerts_fingerprint');
+  await p.remove('prayer_alerts_schedule_day');
  }
  static Future<AndroidNotificationSound> _resolveSound(Map<String,String> chosen)async{
   final raw=chosen['sound'];
@@ -3499,11 +3501,24 @@ class PrayerAlerts{
   return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\nالقناة: ${_adhanChannelId(selected,respectSilent)} · الصوت: ${chosen['sound']??'adhan_abdulbasit'} · مسار الصوت: منبّه (alarm)\n${await diagnostic()}';
  }
  static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
+  // A time that passed during the long scheduling pass must be skipped,
+  // not thrown: zonedSchedule in the past throws and would abort the
+  // remaining 30 days of alarms.
+  if(!when.isAfter(DateTime.now().add(const Duration(seconds:2))))return;
   try{await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:mode,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
   catch(e){debugPrint('zonedSchedule $id failed ($e), retry inexact');
    await plugin.zonedSchedule(id,title,body,tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);}
  }
- static Future<int> schedule(Map<String,dynamic> todayTimes)async{
+ static Future<int>? _scheduling;
+ // Coalesce concurrent reschedules: HomeScreen (3s after open) and
+ // PrayerScreen (restore) both call schedule() on every app open. Running
+ // two full cancel+reschedule passes at once, or killing the app during
+ // the long sequential cancel phase, could leave today's adhan cancelled
+ // and never rescheduled — while the one-shot test button still worked.
+ static Future<int> schedule(Map<String,dynamic> todayTimes){
+  return _scheduling??=_schedule(todayTimes).whenComplete(()=>_scheduling=null);
+ }
+ static Future<int> _schedule(Map<String,dynamic> todayTimes)async{
   await init();
   final prefs=await SharedPreferences.getInstance();
   final selected=prefs.getString(selectedMuezzinKey)??'abdulbasit';
@@ -3524,6 +3539,16 @@ class PrayerAlerts{
   final fajrCallsEnabled=prefs.getBool('fajr_calls_enabled')??false;
   final fajrCallOffset=prefs.getInt('fajr_calls_offset_minutes')??0;
   final fajrCallCount=(prefs.getStringList('fajr_calls_list')??[]).length;
+  // Skip the full 30-day reschedule when it already ran today with the
+  // same settings and Android still holds the alarms. Re-running it on
+  // every app open was the churn that could cancel today's adhan.
+  // The version tag forces one reschedule after this update.
+  final fingerprint='2.3.60|$selected|$preMinutes|$iqamaMinutes|$adhanEnabled|$iqamaEnabled|$endMinutes|$duhaEnabled|$lastThirdEnabled|$silentEnabled|$silentMinutes|$respectSilent|$fajrCallsEnabled|$fajrCallOffset|$fajrCallCount|${todayTimes.values.join(',')}';
+  final todayKey=DateTime.now().toIso8601String().substring(0,10);
+  if(prefs.getString('prayer_alerts_fingerprint')==fingerprint&&prefs.getString('prayer_alerts_schedule_day')==todayKey){
+   final pending=await plugin.pendingNotificationRequests();
+   if(pending.length>=100)return pending.length;
+  }
   if(generalVolumeEnabled){try{await ZadNative.setAlarmVolume(generalVolume);}catch(_){}}
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final notificationsGranted=await android?.requestNotificationsPermission();
@@ -3593,7 +3618,11 @@ class PrayerAlerts{
    importance:Importance.high,priority:Priority.high,playSound:true,
    enableVibration:true,
   ));
-  await cancelPrayerAlerts();
+  // Do NOT cancel all alarms first: zonedSchedule with the same id
+  // replaces the existing alarm, so rescheduling over the top keeps
+  // today's adhan alive even if the process dies mid-pass. The old
+  // cancel-all-first pass (690 sequential cancels) was the window in
+  // which a real prayer adhan could be lost.
   final now=DateTime.now();
   final silentWindows=<Map<String,int>>[];
   final fajrCallTimes=<int>[];
@@ -3665,6 +3694,8 @@ class PrayerAlerts{
   try{await ZadNative.scheduleFajrCalls(fajrCallTimes);}catch(e){debugPrint('Fajr calls schedule failed: $e');}
   if(count==0)throw StateError('No upcoming prayer alerts were scheduled');
   await prefs.setBool(_preferenceKey,true);
+  await prefs.setString('prayer_alerts_fingerprint',fingerprint);
+  await prefs.setString('prayer_alerts_schedule_day',todayKey);
   return count;
  }
 }
