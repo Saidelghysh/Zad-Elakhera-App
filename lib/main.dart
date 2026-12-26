@@ -1245,19 +1245,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
 // Analog clock on the side of the home countdown card (Said asked for it
 // in this update): emerald-gold, device local time, 1s tick, no images.
 class ZadAnalogClock extends StatefulWidget{
- final double size;
- const ZadAnalogClock({super.key,this.size=64});
+ final double size;final bool roman;
+ const ZadAnalogClock({super.key,this.size=64,this.roman=false});
  @override State<ZadAnalogClock> createState()=>_ZadAnalogClockState();
 }
 class _ZadAnalogClockState extends State<ZadAnalogClock>{
  Timer? _timer;
  @override void initState(){super.initState();_timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
  @override void dispose(){_timer?.cancel();super.dispose();}
- @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now())));
+ @override Widget build(BuildContext context)=>SizedBox(width:widget.size,height:widget.size,child:CustomPaint(painter:_ZadClockPainter(DateTime.now(),roman:widget.roman)));
 }
 class _ZadClockPainter extends CustomPainter{
- final DateTime now;
- _ZadClockPainter(this.now);
+ final DateTime now;final bool roman;
+ _ZadClockPainter(this.now,{this.roman=false});
  @override void paint(Canvas canvas,Size size){
   final c=Offset(size.width/2,size.height/2);
   final r=size.width/2;
@@ -1271,31 +1271,44 @@ class _ZadClockPainter extends CustomPainter{
    final a=i*math.pi/18;
    canvas.drawCircle(c+Offset(math.sin(a)*(r-4),-math.cos(a)*(r-4)),i%3==0?1.7:1.1,Paint()..color=const Color(0xFF063F27));
   }
-  const numerals=['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
+  final numerals=roman?const ['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI']:const ['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
   for(var i=0;i<12;i++){
    final a=i*math.pi/6;
    final pos=c+Offset(math.sin(a)*(r-19),-math.cos(a)*(r-19));
-   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   final tp=TextPainter(text:TextSpan(text:numerals[i],style:TextStyle(color:gold,fontSize:roman?r*.15:r*.18,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
    tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
   }
-  // Crescent accent above centre.
-  canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
-  canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
-  final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
-  tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
+  if(roman){
+   // Reference luxury face: dotted bead ring outside the rim.
+   for(var i=0;i<48;i++){
+    final a=i*math.pi/24;
+    canvas.drawCircle(c+Offset(math.sin(a)*(r-1.5),-math.cos(a)*(r-1.5)),i%4==0?1.8:1.1,Paint()..color=gold);
+   }
+   // Crescent moon sub-dial in the lower half, as in the reference.
+   final sub=c+Offset(0,r*.42);
+   canvas.drawArc(Rect.fromCircle(center:sub,radius:r*.30),math.pi*.15,math.pi*.7,false,Paint()..color=gold.withValues(alpha:.8)..style=PaintingStyle.stroke..strokeWidth=1.2);
+   canvas.drawCircle(sub+Offset(0,-r*.02),r*.13,Paint()..color=gold);
+   canvas.drawCircle(sub+Offset(r*.06,-r*.06),r*.115,Paint()..color=const Color(0xFF0A4A33));
+  }else{
+   // Crescent accent above centre.
+   canvas.drawCircle(c+Offset(0,-r*.30),r*.075,Paint()..color=gold);
+   canvas.drawCircle(c+Offset(r*.035,-r*.325),r*.065,Paint()..color=const Color(0xFF0A4A33));
+   final tp=TextPainter(text:TextSpan(text:'زاد الآخرة',style:TextStyle(color:gold,fontSize:r*.16,fontWeight:FontWeight.bold)),textDirection:TextDirection.rtl)..layout();
+   tp.paint(canvas,Offset(c.dx-tp.width/2,c.dy+r*.30));
+  }
   void hand(double angle,double len,double width,Color color){
    canvas.drawLine(c,c+Offset(math.sin(angle)*len,-math.cos(angle)*len),Paint()..color=color..strokeWidth=width..strokeCap=StrokeCap.round);
   }
   final hour=((now.hour%12)+now.minute/60)*math.pi/6;
   final minute=(now.minute+now.second/60)*math.pi/30;
   final second=now.second*math.pi/30;
-  hand(hour,r*.42,4,pale);
-  hand(minute,r*.62,2.8,pale);
+  hand(hour,r*.42,4,roman?gold:pale);
+  hand(minute,r*.62,2.8,roman?gold:pale);
   hand(second,r*.68,1.1,gold);
   canvas.drawCircle(c,3.4,Paint()..color=gold);
   canvas.drawCircle(c,1.6,Paint()..color=const Color(0xFF063F27));
  }
- @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second;
+ @override bool shouldRepaint(_ZadClockPainter old)=>old.now.second!=now.second||old.roman!=roman;
 }
 
 class HomeTile extends StatelessWidget{
@@ -2567,6 +2580,362 @@ class _AudioScreenState extends State<AudioScreen>{
  Widget retry(String msg,VoidCallback fn)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg),TextButton(onPressed:fn,child:const Text('إعادة المحاولة'))]));
 }
 
+// --- Prayer page ornaments matching Said's approved reference ---
+class _MihrabClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final w = size.width, h = size.height;
+    return Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h * .34)
+      ..quadraticBezierTo(0, h * .16, w * .10, h * .13)
+      ..quadraticBezierTo(w * .22, h * .10, w * .30, h * .045)
+      ..quadraticBezierTo(w * .40, h * .005, w / 2, 0)
+      ..quadraticBezierTo(w * .60, h * .005, w * .70, h * .045)
+      ..quadraticBezierTo(w * .78, h * .10, w * .90, h * .13)
+      ..quadraticBezierTo(w, h * .16, w, h * .34)
+      ..lineTo(w, h)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_MihrabClipper old) => false;
+}
+
+class _MihrabFramePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _MihrabClipper().getClip(size);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
+    final inner = Path()..addPath(path, Offset.zero);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(.965, .94);
+    canvas.translate(-size.width / 2, -size.height / 2);
+    canvas.drawPath(
+      inner,
+      Paint()
+        ..color = gold.withValues(alpha: .55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    canvas.restore();
+    // Star medallion at the arch apex.
+    final c = Offset(size.width / 2, 4);
+    for (var i = 0; i < 8; i++) {
+      final a = i * math.pi / 4;
+      canvas.drawLine(
+        c,
+        c + Offset(math.sin(a) * 11, -math.cos(a) * 11),
+        Paint()
+          ..color = gold
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    canvas.drawCircle(c, 4.5, Paint()..color = gold);
+    canvas.drawCircle(c, 2, Paint()..color = ink);
+  }
+
+  @override
+  bool shouldRepaint(_MihrabFramePainter old) => false;
+}
+
+// Subtle arabesque diamond lattice for the page background.
+class _ArabesquePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = gold.withValues(alpha: .05)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    const step = 44.0;
+    for (var y = 0.0; y < size.height + step; y += step) {
+      for (var x = 0.0; x < size.width + step; x += step) {
+        final cx = x + ((y / step).round().isOdd ? step / 2 : 0);
+        canvas.drawPath(
+          Path()
+            ..moveTo(cx, y - step * .32)
+            ..lineTo(cx + step * .32, y)
+            ..lineTo(cx, y + step * .32)
+            ..lineTo(cx - step * .32, y)
+            ..close(),
+          paint,
+        );
+        canvas.drawCircle(
+          Offset(cx, y),
+          1.4,
+          Paint()..color = gold.withValues(alpha: .07),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArabesquePainter old) => false;
+}
+
+// Gold line-art prayer icons drawn in code, as in the reference:
+// 0 Fajr sunrise, 1 Dhuhr sun, 2 Asr sun+cloud, 3 Maghrib mosque, 4 Isha crescent.
+class PrayerGlyph extends StatelessWidget {
+  final int kind;
+  final double size;
+  const PrayerGlyph({super.key, required this.kind, this.size = 54});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: gold, width: 1.4),
+      color: ink.withValues(alpha: .35),
+      boxShadow: [BoxShadow(color: gold.withValues(alpha: .18), blurRadius: 8)],
+    ),
+    child: CustomPaint(painter: _PrayerGlyphPainter(kind)),
+  );
+}
+
+class _PrayerGlyphPainter extends CustomPainter {
+  final int kind;
+  _PrayerGlyphPainter(this.kind);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+    final line = Paint()
+      ..color = gold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round;
+    final fill = Paint()..color = gold;
+    void rays(
+      Offset centre,
+      double inner,
+      double outer,
+      int count,
+      double from,
+      double to,
+    ) {
+      for (var i = 0; i < count; i++) {
+        final a = from + (to - from) * (count == 1 ? 0 : i / (count - 1));
+        canvas.drawLine(
+          centre + Offset(math.sin(a) * inner, -math.cos(a) * inner),
+          centre + Offset(math.sin(a) * outer, -math.cos(a) * outer),
+          line,
+        );
+      }
+    }
+
+    switch (kind) {
+      case 0: // sunrise over horizon lines
+        canvas.drawArc(
+          Rect.fromCircle(center: c + Offset(0, r * .18), radius: r * .34),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+        rays(
+          c + Offset(0, r * .18),
+          r * .44,
+          r * .58,
+          7,
+          -math.pi / 2.4,
+          math.pi / 2.4,
+        );
+        for (var i = 0; i < 3; i++) {
+          final y = c.dy + r * (.30 + i * .17);
+          canvas.drawLine(
+            Offset(c.dx - r * (.52 - i * .09), y),
+            Offset(c.dx + r * (.52 - i * .09), y),
+            line,
+          );
+        }
+      case 1: // full sun
+        canvas.drawCircle(c, r * .30, line);
+        canvas.drawCircle(c, r * .20, line);
+        rays(c, r * .42, r * .60, 12, 0, math.pi * 11 / 6);
+      case 2: // afternoon sun behind cloud
+        canvas.drawCircle(c + Offset(r * .16, -r * .22), r * .24, line);
+        rays(
+          c + Offset(r * .16, -r * .22),
+          r * .32,
+          r * .46,
+          7,
+          -math.pi / 2.2,
+          math.pi / 1.6,
+        );
+        final cloud = Path()
+          ..moveTo(c.dx - r * .48, c.dy + r * .34)
+          ..quadraticBezierTo(
+            c.dx - r * .52,
+            c.dy + r * .02,
+            c.dx - r * .26,
+            c.dy,
+          )
+          ..quadraticBezierTo(
+            c.dx - r * .16,
+            c.dy - r * .24,
+            c.dx + r * .06,
+            c.dy - r * .10,
+          )
+          ..quadraticBezierTo(
+            c.dx + r * .34,
+            c.dy - r * .16,
+            c.dx + r * .42,
+            c.dy + r * .08,
+          )
+          ..quadraticBezierTo(
+            c.dx + r * .56,
+            c.dy + r * .20,
+            c.dx + r * .44,
+            c.dy + r * .34,
+          )
+          ..close();
+        canvas.drawPath(cloud, line);
+      case 3: // mosque with dome and minarets
+        final base = c.dy + r * .42;
+        canvas.drawLine(
+          Offset(c.dx - r * .56, base),
+          Offset(c.dx + r * .56, base),
+          line,
+        );
+        canvas.drawRect(
+          Rect.fromLTRB(c.dx - r * .34, c.dy + r * .02, c.dx + r * .34, base),
+          line,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(
+            center: Offset(c.dx, c.dy + r * .04),
+            radius: r * .30,
+          ),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+        canvas.drawLine(
+          Offset(c.dx, c.dy - r * .26),
+          Offset(c.dx, c.dy - r * .44),
+          line,
+        );
+        canvas.drawCircle(Offset(c.dx, c.dy - r * .50), r * .055, fill);
+        for (final side in [-1.0, 1.0]) {
+          final x = c.dx + side * r * .48;
+          canvas.drawLine(Offset(x, base), Offset(x, c.dy - r * .30), line);
+          canvas.drawLine(
+            Offset(x - r * .09, c.dy - r * .30),
+            Offset(x + r * .09, c.dy - r * .30),
+            line,
+          );
+          canvas.drawPath(
+            Path()
+              ..moveTo(x - r * .09, c.dy - r * .30)
+              ..lineTo(x, c.dy - r * .52)
+              ..lineTo(x + r * .09, c.dy - r * .30),
+            line,
+          );
+        }
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset(c.dx, base), radius: r * .13),
+          math.pi,
+          math.pi,
+          false,
+          line,
+        );
+      default: // crescent and stars
+        canvas.drawCircle(c + Offset(-r * .06, 0), r * .42, line);
+        canvas.drawCircle(
+          c + Offset(r * .16, -r * .12),
+          r * .36,
+          Paint()..color = ink2,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(
+            center: c + Offset(r * .16, -r * .12),
+            radius: r * .36,
+          ),
+          math.pi * .55,
+          math.pi * 1.05,
+          false,
+          line,
+        );
+        for (final star in [
+          Offset(r * .34, -r * .34),
+          Offset(r * .48, -r * .05),
+          Offset(r * .30, r * .26),
+        ]) {
+          final sc = c + star;
+          canvas.drawPath(
+            Path()
+              ..moveTo(sc.dx, sc.dy - r * .11)
+              ..lineTo(sc.dx + r * .035, sc.dy - r * .035)
+              ..lineTo(sc.dx + r * .11, sc.dy)
+              ..lineTo(sc.dx + r * .035, sc.dy + r * .035)
+              ..lineTo(sc.dx, sc.dy + r * .11)
+              ..lineTo(sc.dx - r * .035, sc.dy + r * .035)
+              ..lineTo(sc.dx - r * .11, sc.dy)
+              ..lineTo(sc.dx - r * .035, sc.dy - r * .035)
+              ..close(),
+            fill,
+          );
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PrayerGlyphPainter old) => old.kind != kind;
+}
+
+// Ornate corner flourish for the next-prayer card.
+class _CornerOrnament extends StatelessWidget {
+  final bool flipX, flipY;
+  const _CornerOrnament({this.flipX = false, this.flipY = false});
+  @override
+  Widget build(BuildContext context) => Transform.scale(
+    scaleX: flipX ? -1 : 1,
+    scaleY: flipY ? -1 : 1,
+    child: CustomPaint(size: const Size(46, 46), painter: _CornerPainter()),
+  );
+}
+
+class _CornerPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = gold.withValues(alpha: .8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromLTWH(2, 2, 34, 34),
+      math.pi,
+      math.pi / 2,
+      false,
+      line,
+    );
+    canvas.drawArc(
+      Rect.fromLTWH(8, 8, 22, 22),
+      math.pi,
+      math.pi / 2,
+      false,
+      line,
+    );
+    canvas.drawCircle(const Offset(24, 24), 2.2, Paint()..color = gold);
+    canvas.drawLine(const Offset(36, 4), const Offset(44, 4), line);
+    canvas.drawLine(const Offset(4, 36), const Offset(4, 44), line);
+  }
+
+  @override
+  bool shouldRepaint(_CornerPainter old) => false;
+}
+
 class PrayerScreen extends StatefulWidget{
  final bool active;
  final Future<void> Function(String,String,{String album,bool isRadio})? onPlay;
@@ -2714,58 +3083,105 @@ class _PrayerScreenState extends State<PrayerScreen>{
   if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator(color:gold));
   if(s.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=loadTimes()),child:const Text('تعذر تحميل المواقيت — إعادة المحاولة')));
   final t=s.data!;const keys=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];const names=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'];
-  const icons=[Icons.nightlight_round,Icons.wb_sunny_outlined,Icons.wb_sunny_rounded,Icons.wb_cloudy_outlined,Icons.wb_twilight,Icons.nights_stay_outlined];
   final entries=<MapEntry<String,DateTime>>[];
   for(var i=0;i<keys.length;i++){entries.add(MapEntry(names[i],parse(t[keys[i]].toString())));}
   final upcoming=entries.where((e)=>e.key!='الشروق'&&e.value.isAfter(now)).toList();final next=upcoming.isEmpty?MapEntry('الفجر',entries.first.value.add(const Duration(days:1))):upcoming.first;final d=next.value.difference(now);
   final passed=entries.where((e)=>e.key!='الشروق'&&!e.value.isAfter(now)).toList();final current=passed.isEmpty?null:passed.last.key;
   String fmt(DateTime v)=>PrayerTimeService.displayTime(v.hour.toString().padLeft(2,'0')+':'+v.minute.toString().padLeft(2,'0'));
-  return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[ink3,ink,ink])),child:ListView(padding:const EdgeInsets.all(16),children:[
-   // Header matching Said's approved reference exactly: the sunset
-   // mosque image cropped from the design reference itself (~41 KB
-   // WebP embedded, not the home hero) in a gold frame, large gold
-   // title inside the image.
-   Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),border:Border.all(color:gold,width:1.6),boxShadow:[BoxShadow(color:gold.withValues(alpha:.25),blurRadius:18,offset:const Offset(0,6))]),child:ClipRRect(borderRadius:BorderRadius.circular(27),child:SizedBox(height:300,width:double.infinity,child:Stack(children:[
-    Positioned.fill(child:Image.memory(prayerMosqueBytes,fit:BoxFit.cover,cacheWidth:1080)),
-    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.45,.75,1],colors:[Colors.transparent,Colors.transparent,Color(0x99032A1E),Color(0xF2032A1E)])))),
-    Positioned(left:16,right:16,bottom:14,child:Column(children:[
-     const Text('مواقيت الصلاة',style:TextStyle(color:Color(0xFFF0D79A),fontSize:38,height:1.2,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
-     Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:52,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:14)),Container(width:52,height:1,color:gold)]),
-     const SizedBox(height:4),
-     Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-      const Icon(Icons.location_on,color:gold,size:16),const SizedBox(width:4),
-      Flexible(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis)),
-      TextButton.icon(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:15,color:gold),label:const Text('تحديث الموقع',style:TextStyle(color:gold,fontSize:12))),
+  final h=hijriFromGregorian(now);
+  const weekdays=['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+  const hMonths=['محرم','صفر','ربيع الأول','ربيع الآخر','جمادى الأولى','جمادى الآخرة','رجب','شعبان','رمضان','شوال','ذو القعدة','ذو الحجة'];
+  const gMonths=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  final sunrise=entries[1].value;
+  final rows=[entries[0],entries[2],entries[3],entries[4],entries[5]];
+  final subs=['قبل الشروق ${fmt(sunrise)}','بعد الزوال','صلاة العصر','بعد الغروب','صلاة العشاء'];
+  final prevEntry=passed.isEmpty?null:passed.last;
+  final progress=(prevEntry==null||next.value==prevEntry.value)?0.0:(now.difference(prevEntry.value).inSeconds/next.value.difference(prevEntry.value).inSeconds).clamp(0.0,1.0);
+  return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[ink3,ink,ink])),child:Stack(children:[
+   Positioned.fill(child:CustomPaint(painter:_ArabesquePainter())),
+   ListView(padding:const EdgeInsets.fromLTRB(14,10,14,16),children:[
+   const Center(child:Column(children:[
+    Icon(Icons.menu_book_rounded,color:gold,size:20),
+    Text('زاد الآخرة',style:TextStyle(color:pale,fontSize:24,fontWeight:FontWeight.bold,height:1.1)),
+    Text('ZAD AL-AKHIRAH',style:TextStyle(color:gold,fontSize:9,letterSpacing:3)),
+   ])),
+   const SizedBox(height:8),
+   SizedBox(height:252,width:double.infinity,child:Stack(children:[
+    Positioned.fill(child:ClipPath(clipper:_MihrabClipper(),child:Stack(children:[
+     Positioned.fill(child:Image.memory(prayerMosqueBytes,fit:BoxFit.cover,cacheWidth:1080)),
+     Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.42,.72,1],colors:[Colors.transparent,Colors.transparent,Color(0xB3032A1E),Color(0xF2032A1E)])))),
+    ]))),
+    Positioned.fill(child:CustomPaint(painter:_MihrabFramePainter())),
+    Positioned(left:14,right:14,bottom:10,child:Column(children:[
+     const Text('مواقيت الصلاة',style:TextStyle(color:Color(0xFFF0D79A),fontSize:36,height:1.15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:10)])),
+     Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:56,height:1,color:gold),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Icon(Icons.auto_awesome,color:gold,size:13)),Container(width:56,height:1,color:gold)]),
+     const SizedBox(height:6),
+     Row(children:[
+      Expanded(child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+       const Icon(Icons.location_on,color:gold,size:15),const SizedBox(width:3),
+       Flexible(child:Text(PrayerTimeService.locationLabel,style:const TextStyle(color:Colors.white,fontSize:12.5,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis)),
+       IconButton(onPressed:changing?null:_refreshLocation,icon:const Icon(Icons.my_location,size:15,color:gold),padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:28,minHeight:28),tooltip:'تحديث الموقع'),
+      ])),
+      Container(width:1,height:30,color:gold.withValues(alpha:.6)),
+      Expanded(child:Column(children:[
+       Text('${weekdays[now.weekday-1]} ${h.$3} ${hMonths[h.$2-1]} ${h.$1} هـ',style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)]),overflow:TextOverflow.ellipsis),
+       Text('${now.day} ${gMonths[now.month-1]} ${now.year}',style:const TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+      ])),
      ]),
     ])),
-   ])))),
-   const SizedBox(height:12),
-   // Next-prayer card with the existing analogue clock (already in the app, zero added weight).
-   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold.withValues(alpha:.5),width:1.2)),child:Row(children:[
-    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     const Text('الصلاة القادمة',style:TextStyle(color:Colors.white60,fontSize:13)),
-     const SizedBox(height:4),
-     Text(next.key,style:const TextStyle(color:pale,fontSize:34,fontWeight:FontWeight.bold)),
-     Text(fmt(next.value),style:const TextStyle(color:Colors.white70,fontSize:15)),
-     const SizedBox(height:8),
-     const Text('متبقٍّ على الصلاة',style:TextStyle(color:Colors.white60,fontSize:11)),
-     const SizedBox(height:4),
-     Row(children:[for(final part in [(d.inHours,'ساعة'),(d.inMinutes%60,'دقيقة'),(d.inSeconds%60,'ثانية')])Expanded(child:Container(margin:const EdgeInsets.only(left:6),padding:const EdgeInsets.symmetric(vertical:6),decoration:BoxDecoration(color:gold.withValues(alpha:.14),borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.5))),child:Column(children:[Text(part.$1.toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold)),Text(part.$2,style:const TextStyle(color:Colors.white60,fontSize:9))])))]),
-    ])),
-    const ZadAnalogClock(size:148),
    ])),
-   const SizedBox(height:14),
-   ...List.generate(entries.length,(i){
-    final e=entries[i];final isNext=e.key==next.key&&upcoming.isNotEmpty;final isCurrent=e.key==current&&!isNext;
-    return Container(margin:const EdgeInsets.only(bottom:8),padding:const EdgeInsets.symmetric(horizontal:16,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),gradient:isNext?const LinearGradient(colors:[Color(0xFF0D6B47),ink2]):null,color:isNext?null:ink2,border:Border.all(color:gold.withValues(alpha:isNext?0.75:isCurrent?0.45:.22),width:isNext?1.4:1),boxShadow:isNext?[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:14,offset:const Offset(0,4))]:null),child:Row(children:[
-     Container(width:54,height:54,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withValues(alpha:isNext?0.28:.14),border:Border.all(color:gold.withValues(alpha:.5))),child:Icon(icons[i],color:gold,size:27)),
-     const SizedBox(width:12),
-     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(e.key,style:TextStyle(color:isNext?pale:Colors.white,fontSize:20,fontWeight:isNext||isCurrent?FontWeight.bold:FontWeight.w500)),
-      if(isNext)const Text('الصلاة القادمة',style:TextStyle(color:gold,fontSize:11,fontWeight:FontWeight.bold)),
-      if(isCurrent)const Text('الصلاة الحالية',style:TextStyle(color:Colors.white54,fontSize:11)),
+   const SizedBox(height:12),
+   Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF0D5C3F),ink2,ink]),border:Border.all(color:gold,width:1.4),boxShadow:[BoxShadow(color:gold.withValues(alpha:.22),blurRadius:16,offset:const Offset(0,5))]),child:Stack(children:[
+    const Positioned(top:4,right:4,child:_CornerOrnament()),
+    const Positioned(top:4,left:4,child:_CornerOrnament(flipX:true)),
+    const Positioned(bottom:4,right:4,child:_CornerOrnament(flipY:true)),
+    const Positioned(bottom:4,left:4,child:_CornerOrnament(flipX:true,flipY:true)),
+    Padding(padding:const EdgeInsets.fromLTRB(16,14,16,14),child:Column(children:[
+     Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+      const ZadAnalogClock(size:138,roman:true),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.center,children:[
+       Row(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:26,height:1,color:gold.withValues(alpha:.7)),const Padding(padding:EdgeInsets.symmetric(horizontal:6),child:Text('الصلاة القادمة',style:TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold))),Container(width:26,height:1,color:gold.withValues(alpha:.7))]),
+       const SizedBox(height:2),
+       FittedBox(fit:BoxFit.scaleDown,child:Text('صلاة ${next.key}',style:const TextStyle(color:Color(0xFFF0D79A),fontSize:34,fontWeight:FontWeight.bold,height:1.15))),
+       Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:2),decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),border:Border.all(color:gold.withValues(alpha:.65))),child:Text('متبقٍّ على الصلاة ${fmt(next.value)}',style:const TextStyle(color:pale,fontSize:11.5))),
+       const SizedBox(height:8),
+       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        for(var i=0;i<3;i++)...[
+         if(i>0)const Padding(padding:EdgeInsets.symmetric(horizontal:3),child:Text(':',style:TextStyle(color:gold,fontSize:20,fontWeight:FontWeight.bold))),
+         Container(width:52,padding:const EdgeInsets.symmetric(vertical:5),decoration:BoxDecoration(color:ink.withValues(alpha:.45),borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.75))),child:Column(children:[Text([(d.inHours),(d.inMinutes%60),(d.inSeconds%60)][i].toString().padLeft(2,'0'),style:const TextStyle(color:pale,fontSize:21,fontWeight:FontWeight.bold,height:1.1)),Text(const ['ساعة','دقيقة','ثانية'][i],style:const TextStyle(color:Colors.white70,fontSize:9.5))])),
+        ],
+       ]),
+      ])),
+     ]),
+     const SizedBox(height:12),
+     Row(children:[
+      Text(prevEntry==null?'':fmt(prevEntry.value),style:const TextStyle(color:Colors.white70,fontSize:11)),
+      const SizedBox(width:8),
+      Expanded(child:Stack(alignment:Alignment.centerRight,children:[
+       Container(height:5,decoration:BoxDecoration(color:gold.withValues(alpha:.25),borderRadius:BorderRadius.circular(999))),
+       FractionallySizedBox(widthFactor:progress,child:Container(height:5,decoration:BoxDecoration(gradient:const LinearGradient(colors:[gold,Color(0xFFF0D79A)]),borderRadius:BorderRadius.circular(999),boxShadow:[BoxShadow(color:gold.withValues(alpha:.7),blurRadius:6)]))),
+      ])),
+      const SizedBox(width:8),
+      Text(fmt(next.value),style:const TextStyle(color:pale,fontSize:11,fontWeight:FontWeight.bold)),
+     ]),
+     if(prevEntry!=null)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(next.key,style:const TextStyle(color:Colors.white54,fontSize:10)),Text(prevEntry.key,style:const TextStyle(color:Colors.white54,fontSize:10))]),
+    ])),
+   ])),
+   const SizedBox(height:12),
+   ...List.generate(rows.length,(i){
+    final e=rows[i];final isNext=e.key==next.key&&upcoming.isNotEmpty;final isCurrent=e.key==current&&!isNext;
+    return Container(margin:const EdgeInsets.only(bottom:8),child:Stack(clipBehavior:Clip.none,children:[
+     Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),gradient:isCurrent?const LinearGradient(colors:[Color(0xFF8A6A2F),Color(0xFF0D5C3F),ink2]):const LinearGradient(colors:[Color(0xFF0A4A33),ink2]),border:Border.all(color:gold.withValues(alpha:isCurrent?1.0:isNext?0.8:0.45),width:isCurrent?1.6:1.1),boxShadow:isCurrent?[BoxShadow(color:gold.withValues(alpha:.45),blurRadius:16,offset:const Offset(0,4))]:null),child:Row(children:[
+      PrayerGlyph(kind:i,size:52),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Text(e.key,style:TextStyle(color:isCurrent?pale:Colors.white,fontSize:19,fontWeight:FontWeight.bold,height:1.15)),
+       Text(isNext?'الصلاة القادمة':subs[i],style:TextStyle(color:isNext?gold:Colors.white60,fontSize:11.5)),
+      ])),
+      Text(fmt(e.value),style:TextStyle(color:isCurrent?const Color(0xFFF0D79A):pale,fontSize:21,fontWeight:FontWeight.bold)),
      ])),
-     Text(fmt(e.value),style:TextStyle(color:isNext?Colors.white:pale,fontSize:22,fontWeight:FontWeight.bold)),
+     if(isCurrent)Positioned(top:-8,right:18,child:Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:2),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFF0D79A),gold]),borderRadius:BorderRadius.circular(999),boxShadow:[BoxShadow(color:gold.withValues(alpha:.5),blurRadius:8)]),child:const Text('الآن',style:TextStyle(color:ink,fontSize:11,fontWeight:FontWeight.bold)))),
     ]));
    }),
    const SizedBox(height:12),
@@ -2782,7 +3198,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    if(permissionDenied)Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:_openNotificationSettings,icon:const Icon(Icons.settings_outlined,color:gold),label:const Text('فتح إعدادات إشعارات التطبيق')))),
    if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(10),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    const Padding(padding:EdgeInsets.only(top:14),child:Text('يتم حساب المواقيت محليًا حسب إحداثيات موقعك وطريقة الحساب المناسبة للمنطقة.',style:TextStyle(color:Colors.white38,fontSize:10),textAlign:TextAlign.center))
-  ]));
+   ])]));
  });
 }
 
