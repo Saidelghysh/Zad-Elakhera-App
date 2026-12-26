@@ -1162,6 +1162,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Image.memory(umayyadSunsetBytes,height:345,width:double.infinity,fit:BoxFit.cover,cacheWidth:1080),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.52,.78,1],colors:[Color(0xF2032A1E),Color(0xB3032A1E),Color(0x33032A1E),Colors.transparent])))),
    Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,.82,1],colors:[Color(0x66031A12),Colors.transparent,Color(0x80031A12),Color(0xE6031A12)])))),
+   _heroTimeOverlay(),
    Positioned(top:8,left:12,right:12,child:Row(mainAxisAlignment:MainAxisAlignment.end,children:[
     _heroIcon(Icons.settings,'إعدادات التطبيق',_showSettings),
     _heroIcon(Icons.info_outline_rounded,'حول التطبيق',_showAbout),
@@ -1183,9 +1184,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    // Smaller clock (Said: «نصغر الساعة»), still clear of the date
    // capsule below it; mosque name centred against the clock.
    const Positioned(left:16,bottom:64,child:ZadAnalogClock(size:84)),
-   const Positioned(right:16,bottom:82,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
-    Text('دمشق وقت الغروب',style:TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+   Positioned(right:16,bottom:82,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('المسجد الأموي',style:TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.bold,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
+    Text(_heroPhase==0?'دمشق صباحًا':_heroPhase==1?'دمشق وقت الغروب':'دمشق ليلًا',style:const TextStyle(color:pale,fontSize:11,shadows:[Shadow(color:Colors.black87,blurRadius:6)])),
    ])),
    Positioned(left:14,right:14,bottom:10,child:hijriPill()),
   ])),
@@ -1238,6 +1239,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    Text('سورة الإسراء — الآية 9',style:TextStyle(color:gold,fontSize:11)),
   ])))),
  ]));
+
+ // Said's idea: the sunset hero follows local time — bright morning,
+ // sunset as-is, dark night with a moon. Drawn overlays only, zero new
+ // assets, so the APK does not grow.
+ int get _heroPhase{final m=now.hour*60+now.minute;if(m>=300&&m<1020)return 0;if(m>=1020&&m<1170)return 1;return 2;}
+ Widget _heroTimeOverlay(){
+  if(_heroPhase==1)return const SizedBox.shrink();
+  if(_heroPhase==0)return Positioned.fill(child:Stack(children:[
+   Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.55,1],colors:[Color(0x59FFF3C4),Color(0x1AFFF3C4),Colors.transparent])))),
+   Positioned(top:18,right:34,child:Container(width:54,height:54,decoration:BoxDecoration(shape:BoxShape.circle,gradient:const RadialGradient(colors:[Color(0xFFFFF8DC),Color(0xFFFFD76A),Color(0x00FFD76A)]),boxShadow:const [BoxShadow(color:Color(0x99FFD76A),blurRadius:34,spreadRadius:10)]))),
+  ]));
+  return Positioned.fill(child:Stack(children:[
+   Positioned.fill(child:Container(color:const Color(0x8C020D24))),
+   for(final s in const [[.08,.10],[.18,.22],[.30,.08],[.44,.16],[.58,.06],[.70,.20],[.84,.12],[.93,.26],[.64,.30],[.24,.34]])
+    Positioned(left:s[0]*360,top:s[1]*345,child:Container(width:2.4,height:2.4,decoration:const BoxDecoration(shape:BoxShape.circle,color:Color(0xCCFFFFFF)))),
+   Positioned(top:20,right:36,child:SizedBox(width:46,height:46,child:Stack(children:[
+    Container(width:42,height:42,decoration:const BoxDecoration(shape:BoxShape.circle,color:Color(0xFFF5EBC8),boxShadow:[BoxShadow(color:Color(0x66F5EBC8),blurRadius:24,spreadRadius:6)])),
+    Positioned(left:14,top:-4,child:Container(width:38,height:38,decoration:const BoxDecoration(shape:BoxShape.circle,color:Color(0xFF0A1B33)))),
+   ]))),
+  ]));
+ }
  Widget _heroIcon(IconData icon,String tooltip,VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(left:6),child:Material(color:Colors.black26,shape:CircleBorder(side:BorderSide(color:gold.withValues(alpha:.7))),child:IconButton(tooltip:tooltip,onPressed:onPressed,padding:const EdgeInsets.all(5),constraints:const BoxConstraints(minWidth:34,minHeight:34),icon:Icon(icon,color:paper,size:18))));
 
 }
