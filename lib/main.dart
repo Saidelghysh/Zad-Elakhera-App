@@ -2944,10 +2944,8 @@ class PrayerScreen extends StatefulWidget{
 }
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;bool permissionDenied=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
- final AudioPlayer previewPlayer=AudioPlayer();bool previewing=false;
- @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();previewPlayer.processingStateStream.listen((s){if(s==ProcessingState.completed&&mounted)setState(()=>previewing=false);});}
- @override void didUpdateWidget(PrayerScreen old){super.didUpdateWidget(old);if(!widget.active&&previewing){previewPlayer.stop();setState(()=>previewing=false);}}
- @override void dispose(){timer?.cancel();previewPlayer.dispose();super.dispose();}
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
+ @override void dispose(){timer?.cancel();super.dispose();}
  Future<void> _restoreAlerts()async{
   try{
    await PrayerAlerts.init();
@@ -3000,35 +2998,11 @@ class _PrayerScreenState extends State<PrayerScreen>{
     onChanged:(v){if(v!=null)setState(()=>iqamaDelayMinutes=v);},
    ),
    const SizedBox(height:12),
-   SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:changing?null:_previewAdhan,icon:Icon(previewing?Icons.stop_circle_outlined:Icons.play_circle_outline,color:gold),label:Text(previewing?'إيقاف المعاينة':'معاينة الصوت'))),
-   const SizedBox(height:8),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:_testAdhan,icon:const Icon(Icons.notifications_active_outlined),label:const Text('اختبار إشعار وأذان بعد دقيقة'),style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink,padding:const EdgeInsets.symmetric(vertical:13)))),
    const SizedBox(height:8),
    SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:changing?null:()=>_saveSettings(times),icon:const Icon(Icons.save_outlined),label:const Text('حفظ'))),
   ]),
  );
- Future<void> _previewAdhan()async{
-  if(previewing){await previewPlayer.stop();if(mounted)setState(()=>previewing=false);return;}
-  final option=PrayerAlerts.muezzinOptions[selectedMuezzin];
-  if(option==null)return;
-  try{
-   // Bundled muezzins carry only a raw-resource 'sound' (no url), so the
-   // old preview fell through to scheduling a test instead of playing.
-   // Play the raw resource directly; url muezzins stream as before.
-   await previewPlayer.stop();
-   if(option['url']!=null){
-    await previewPlayer.setAudioSource(AudioSource.uri(Uri.parse(option['url']!)));
-   }else{
-    // just_audio/ExoPlayer cannot open android.resource:// URIs reliably;
-    // extract the bundled raw resource to cache and play the file.
-    final path=await ZadNative.extractRawAudio(option['sound']!);
-    if(path==null)throw StateError('raw extract failed');
-    await previewPlayer.setAudioSource(AudioSource.file(path));
-   }
-   if(mounted)setState(()=>previewing=true);
-   unawaited(previewPlayer.play().catchError((Object e){if(mounted)setState(()=>previewing=false);}));
-  }catch(e){if(mounted)setState((){previewing=false;status='تعذر تشغيل معاينة الصوت.';});}
- }
  Future<void> _testAdhan()async{
   setState(()=>changing=true);
   try{
@@ -4058,7 +4032,6 @@ class ZadNative{
   try{return await _ch.invokeMethod<bool>('callNumber',{'number':number,'sim':sim})??false;}
   catch(_){return false;}
  }
- static Future<String?> extractRawAudio(String name)async{try{return await _ch.invokeMethod<String>('extractRawAudio',{'name':name});}catch(_){return null;}}
  static Future<int> ringerMode()async{try{return await _ch.invokeMethod<int>('ringerMode')??2;}catch(_){return 2;}}
  static Future<void> setAlarmVolume(int level)async{try{await _ch.invokeMethod('setAlarmVolume',{'level':level});}catch(_){}}
  static Future<void> scheduleSilentWindows(List<Map<String,int>> windows)async{

@@ -20,7 +20,6 @@ import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     private var pendingContactResult: MethodChannel.Result? = null
@@ -37,7 +36,6 @@ class MainActivity : AudioServiceActivity() {
                         val sim = call.argument<Int>("sim") ?: 1
                         result.success(callNumber(number, sim))
                     }
-                    "extractRawAudio" -> result.success(extractRawAudio(call.argument<String>("name") ?: ""))
                     "ringerMode" -> {
                         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                         result.success(audio.ringerMode)
@@ -81,23 +79,6 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
-    }
-
-    private fun extractRawAudio(name: String): String? {
-        // Copy a bundled res/raw audio resource to cache so the player can
-        // open it as a plain file (android.resource:// URIs fail in ExoPlayer).
-        return try {
-            val id = resources.getIdentifier(name, "raw", packageName)
-            if (id == 0) return null
-            val dir = File(cacheDir, "adhan_preview").apply { mkdirs() }
-            val out = File(dir, "$name.mp3")
-            if (!out.exists() || out.length() == 0L) {
-                resources.openRawResource(id).use { input ->
-                    out.outputStream().use { input.copyTo(it) }
-                }
-            }
-            if (out.length() > 0) out.absolutePath else null
-        } catch (_: Exception) { null }
     }
 
     private fun requestPinWidget(): Boolean {
