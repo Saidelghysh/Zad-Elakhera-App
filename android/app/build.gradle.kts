@@ -38,11 +38,39 @@ android {
         }
     }
 
+    // Release signing: the SAME persistent key that signs the published
+    // app (CI fingerprint guard verifies SHA-256 C4FC31A0...DF72 before any
+    // publish), supplied through environment variables by CI secrets:
+    // KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD with the keystore decoded
+    // to android/app/upload-keystore.jks. The key itself is never committed.
+    // When the key is absent (local checkout without secrets) the release
+    // build falls back to debug signing for testing only; such a build
+    // cannot install over the published app and CI blocks publishing it.
+    // Play step when registering: upload an AAB signed with this same key
+    // (or enrol in Play App Signing using this key as the upload key) so
+    // existing installs keep updating in place.
+    val releaseKeystore = file("upload-keystore.jks")
+    val hasReleaseSigning = releaseKeystore.exists() &&
+        !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty() &&
+        !System.getenv("KEY_ALIAS").isNullOrEmpty() &&
+        !System.getenv("KEY_PASSWORD").isNullOrEmpty()
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(
+                if (hasReleaseSigning) "release" else "debug"
+            )
         }
     }
 }

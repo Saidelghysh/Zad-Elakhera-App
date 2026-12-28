@@ -7,6 +7,8 @@
     <!-- Adhan is a core alarm function: exact alarms must fire at prayer
          time, and scheduled notifications must survive reboot/update. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <!-- Android 12 (API 32) and below require SCHEDULE_EXACT_ALARM for exact adhan alarms. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
@@ -63,6 +65,16 @@
                 android:resource="@xml/zad_widget_info"/>
         </receiver>
         <receiver android:name=".ZadAlarmReceiver" android:exported="false"/>
+        <!-- Native silent-window/Fajr alarms are cleared by Android on
+             reboot; restore them from persisted state. -->
+        <receiver android:name=".ZadBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
         <!-- flutter_local_notifications scheduled-notification receivers.
              Without ScheduledNotificationReceiver, zonedSchedule alarms fire
              to a nonexistent component and no adhan/notification appears. -->
