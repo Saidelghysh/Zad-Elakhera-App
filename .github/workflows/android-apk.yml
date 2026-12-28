@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40, fix/adhan-notifications-2.3.50, fix/adhan-reschedule-2.3.60]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40, fix/adhan-notifications-2.3.50, fix/adhan-reschedule-2.3.60, fix/antigravity-batch-16]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -141,6 +141,8 @@ jobs:
             tag = f'<uses-permission android:name="{item}"/>'
             if tag not in s:
               s = s.replace("<application", tag + "\n    <application", 1)
+          if "SCHEDULE_EXACT_ALARM" not in s:
+            s = s.replace("<application", '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>' + "\n    <application", 1)
           components = """
               <service android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
@@ -261,10 +263,11 @@ jobs:
           }
           
           """
-          if 'create("release")' not in s:
-              s = s.replace(marker, signing + marker, 1)
-          s = s.replace('signingConfig = signingConfigs.getByName("debug")',
-                        'signingConfig = signingConfigs.getByName("release")')
+          if 'hasReleaseSigning' not in s:
+              if 'create("release")' not in s:
+                  s = s.replace(marker, signing + marker, 1)
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                            'signingConfig = signingConfigs.getByName("release")')
           p.write_text(s)
           PY
           echo "configured=true" >> "$GITHUB_OUTPUT"
@@ -358,8 +361,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 92 ]; then
-            echo "::error::Release version must have versionCode > 92."
+          if [ -z "$code" ] || [ "$code" -le 93 ]; then
+            echo "::error::Release version must have versionCode > 93."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -370,17 +373,18 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
-      - name: Publish test prerelease 2.3.60
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/fix/adhan-reschedule-2.3.60' && steps.signing.outputs.configured == 'true'
+      - name: Publish test prerelease 2.3.61
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/fix/antigravity-batch-16' && steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          if gh release view "test-2.3.60" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
-            gh release upload "test-2.3.60" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          cp "build/app/outputs/flutter-apk/app-release.apk" "zad-2.3.61-test.apk"
+          apk="zad-2.3.61-test.apk"
+          if gh release view "test-2.3.61" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.61" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
           else
-            gh release create "test-2.3.60" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "fix/adhan-reschedule-2.3.60" --prerelease --title "Test 2.3.60" --notes "Test prerelease 2.3.60+93. Not for public release."
+            gh release create "test-2.3.61" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "fix/antigravity-batch-16" --prerelease --title "Test 2.3.61" --notes "Test prerelease 2.3.61+94 (Antigravity batch fixes). Not for public release; fixed update link untouched."
           fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
