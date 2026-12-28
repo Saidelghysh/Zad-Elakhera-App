@@ -5,6 +5,26 @@ import 'package:zad_elakhera/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('hijri conversion inside and outside the Umm al-Qura table', () {
+    // Verified table date: 19 Dec 2026 = 10 Rajab 1448.
+    expect(hijriFromGregorian(DateTime(2026, 12, 19)), (1448, 7, 10));
+    // Outside the table it must fall back, never throw RangeError.
+    expect(hijriFromGregorian(DateTime(2010, 6, 15)).$1, 1431);
+    expect(hijriFromGregorian(DateTime(2050, 1, 1)).$1, 1472);
+  });
+
+  test('version comparison includes build number', () {
+    expect(zadIsNewerVersion('v2.3.61', '2.3.60+93'), isTrue);
+    expect(zadIsNewerVersion('v2.3.61+94', '2.3.61+93'), isTrue);
+    expect(zadIsNewerVersion('v2.3.61', '2.3.61+94'), isFalse);
+    expect(zadIsNewerVersion('v2.3.60', '2.3.61+94'), isFalse);
+  });
+
+  test('safe version file name', () {
+    expect(zadSafeVersionForFile('v2.3.61-rc1'), '2.3.61');
+    expect(zadSafeVersionForFile('v2.3.61+94'), '2.3.61');
+  });
+
   testWidgets('home screen presents the app dedication and main sections', (tester) async {
     // Idle player: never loaded, so no platform audio is touched in tests.
     final player = AudioPlayer();
