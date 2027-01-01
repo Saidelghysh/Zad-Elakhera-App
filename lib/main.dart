@@ -23,7 +23,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:workmanager/workmanager.dart';
+import 'package:workmanager/workmanager.dart' hide TaskStatus;
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
@@ -33,16 +33,31 @@ import 'prayer_mosque_data.dart';
 import 'opening_pages_data.dart';
 import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
+import 'arabic_search.dart';
+import 'share_sadaqa.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
 const api='https://www.mp3quran.net/api/v3';
-final zadLogoBytes=base64Decode(zadLogoPngBase64);
+final zadLogoBytes=base64Decode(zadLogoWebpBase64);
 final umayyadSunsetBytes=base64Decode(umayyadSunsetWebpBase64);
 final prayerMosqueBytes=base64Decode(prayerMosqueWebpBase64);
 Widget zadLogo(double size)=>ClipRRect(borderRadius:BorderRadius.circular(size*0.22),child:Image.memory(zadLogoBytes,width:size,height:size,fit:BoxFit.cover,cacheWidth:(size*3).round(),cacheHeight:(size*3).round()));
 
 const zadUpdateTask='zad_update_check';
+const zadPrayerRenewalTask='zad_prayer_renewal';
+const zadFixedUpdateUrl='https://github.com/Saidelghysh/Zad-Elakhera-Releases/releases/latest/download/app-release.apk';
+// Incremented when the user taps the update notification while the app is
+// already running; HomeScreen listens and opens the update dialog. A prefs
+// flag covers the cold-start case.
+final ValueNotifier<int> zadUpdateTapRevision=ValueNotifier<int>(0);
+Future<void> zadMarkUpdateNotificationTapped()async{
+ try{
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setBool('update_notification_tapped',true);
+ }catch(_){}
+ zadUpdateTapRevision.value++;
+}
 
 // Samsung/Android battery managers can kill background radio even while the
 // foreground-service notification is visible. Opening the system battery
@@ -69,9 +84,100 @@ Future<void> showBackgroundRadioGuide(BuildContext context)async{
 String zadBackgroundInitStatus='غير معروف';
 bool zadIsNewerVersion(String latest,String current){
  List<int> parts(String v)=>v.replaceFirst(RegExp(r'^[vV]'),'').split('+').first.split('.').map((x)=>int.tryParse(x.replaceAll(RegExp(r'[^0-9].*$'),'').trim())??0).toList();
+ int build(String v){final p=v.split('+');return p.length>1?(int.tryParse(p[1].replaceAll(RegExp(r'[^0-9]'),''))??0):0;}
  final a=parts(latest),b=parts(current);
  for(var i=0;i<3;i++){final x=i<a.length?a[i]:0,y=i<b.length?b[i]:0;if(x!=y)return x>y;}
- return false;
+ // Same visible version: a higher +build is still an update.
+ return build(latest)>build(current);
+}
+// Safe file-name version: 'v2.3.61-rc1' -> '2.3.61' (never '2.3.611').
+String zadSafeVersionForFile(String version){
+ var v=version.trim().replaceFirst(RegExp(r'^[vV]'),'');
+ v=v.split('-').first.split('+').first;
+ v=v.replaceAll(RegExp(r'[^0-9.]'),'').replaceAll(RegExp(r'\.+'),'.');
+ v=v.replaceAll(RegExp(r'^\.|\.$'),'');
+ return v.isEmpty?'latest':v;
+}
+// Latest published version without burning the unauthenticated GitHub API
+// quota (60/hr per IP, shared behind mobile NAT): the fixed download link
+// redirects to .../releases/download/vX.Y.Z/app-release.apk, which proves
+// both the version and that the APK asset exists. API is only a fallback,
+// and there the .apk asset is verified before anyone is notified.
+Future<({String version,String downloadUrl})?> zadFetchLatestRelease()async{
+ try{
+  final client=HttpClient()..connectionTimeout=const Duration(seconds:8);
+  final req=await client.getUrl(Uri.parse(zadFixedUpdateUrl));
+  req.followRedirects=false;
+  req.headers.set('User-Agent','ZadAlAkhira');
+  final resp=await req.close().timeout(const Duration(seconds:12));
+  final loc=resp.headers.value('location');
+  client.close(force:true);
+  if(loc!=null){
+   final m=RegExp(r'/releases/download/([^/]+)/app-release\.apk').firstMatch(loc);
+   if(m!=null)return (version:m.group(1)!,downloadUrl:zadFixedUpdateUrl);
+  }
+ }catch(e){debugPrint('Update redirect check failed, trying API: $e');}
+ try{
+  final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:15));
+  if(response.statusCode!=200)return null;
+  final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
+  final latest=(release['tag_name']??'').toString();
+  if(latest.isEmpty)return null;
+  final assets=(release['assets'] as List? ?? const []).whereType<Map>().toList();
+  final apk=assets.where((x)=>(x['name']??'').toString()=='app-release.apk').toList();
+  if(apk.isEmpty)apk.addAll(assets.where((x)=>(x['name']??'').toString().toLowerCase().endsWith('.apk')));
+  // Release exists but APK not uploaded yet: do not notify (and do not burn
+  // the once-per-version flag) until the asset is really there.
+  if(apk.isEmpty)return null;
+  final url=(apk.first['browser_download_url']??'').toString();
+  if(url.isEmpty)return null;
+  return (version:latest,downloadUrl:url);
+ }catch(e){debugPrint('Update API check failed: $e');return null;}
+}
+// A background APK download can finish after Android kills the UI process;
+// the completion callback in the dead process never saved the path, forcing
+// a full re-download. Recover completed update tasks from the downloader
+// database on startup, and keep a global listener for completions while
+// the app is alive but backgrounded.
+Future<void> zadSaveCompletedUpdateDownload(String filename,String path)async{
+ if(!filename.startsWith('zad-elakhera-')||!filename.endsWith('.apk'))return;
+ final version=filename.substring('zad-elakhera-'.length,filename.length-4);
+ try{
+  final file=File(path);
+  if(!await file.exists()||await file.length()<=1024*1024)return;
+  final prefs=await SharedPreferences.getInstance();
+  await prefs.setString('update_downloaded_path',path);
+  await prefs.setString('update_downloaded_version','v$version');
+ }catch(e){debugPrint('Save completed update download failed: $e');}
+}
+void zadRegisterUpdateDownloadListener(){
+ try{
+  FileDownloader().updates.listen((update)async{
+   if(update is TaskStatusUpdate&&update.status==TaskStatus.complete){
+    try{await zadSaveCompletedUpdateDownload(update.task.filename,await update.task.filePath());}catch(_){}
+   }
+  },onError:(Object e){debugPrint('Update download listener error: $e');});
+ }catch(e){debugPrint('Update download listener registration failed: $e');}
+}
+Future<void> zadRecoverCompletedUpdateDownload()async{
+ try{
+  await FileDownloader().start(autoCleanDatabase:true);
+  final records=await FileDownloader().database.allRecords();
+  for(final record in records){
+   if(record.status==TaskStatus.complete){
+    try{await zadSaveCompletedUpdateDownload(record.task.filename,await record.task.filePath());}catch(_){}
+   }
+  }
+ }catch(e){debugPrint('Recover completed update download failed: $e');}
+}
+// Daily background renewal: prayer alerts are scheduled 30 days ahead, so
+// without this a user who never opens the app loses adhan on day 31.
+Future<void> zadRenewPrayerAlerts()async{
+ try{
+  if(!await PrayerAlerts.isEnabled())return;
+  final times=await PrayerTimeService.loadToday();
+  await PrayerAlerts.schedule(times,background:true);
+ }catch(e){debugPrint('Prayer alerts renewal failed: $e');}
 }
 // Background/periodic update check: no server needed, GitHub latest release is
 // the source of truth. Silent on errors, one notification per new version.
@@ -84,16 +190,17 @@ Future<void> zadCheckUpdateAndNotify({bool throttle=false})async{
    if(nowMs-last<6*60*60*1000)return;
   }
   await prefs.setInt('update_last_check_ms',nowMs);
-  final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:15));
-  if(response.statusCode!=200)return;
-  final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
-  final latest=(release['tag_name']??'').toString();
-  if(latest.isEmpty)return;
+  final release=await zadFetchLatestRelease();
+  if(release==null)return;
+  final latest=release.version;
   final installed=await PackageInfo.fromPlatform();
-  if(!zadIsNewerVersion(latest,installed.version))return;
+  if(!zadIsNewerVersion(latest,'${installed.version}+${installed.buildNumber}'))return;
   if(prefs.getString('update_last_notified_version')==latest)return;
   final plugin=FlutterLocalNotificationsPlugin();
-  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
+  await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')),
+   onDidReceiveNotificationResponse:(response){
+    if(response.payload=='zad_update')zadMarkUpdateNotificationTapped();
+   });
   const details=NotificationDetails(android:AndroidNotificationDetails(
    'app_updates','تحديثات التطبيق',
    channelDescription:'إشعار عند توفر إصدار جديد من زاد الآخرة',
@@ -109,7 +216,9 @@ Future<void> zadCheckUpdateAndNotify({bool throttle=false})async{
 @pragma('vm:entry-point')
 void zadUpdateCallbackDispatcher(){
  Workmanager().executeTask((task,inputData)async{
+  try{WidgetsFlutterBinding.ensureInitialized();}catch(_){}
   if(task==zadUpdateTask)await zadCheckUpdateAndNotify();
+  if(task==zadPrayerRenewalTask)await zadRenewPrayerAlerts();
   return true;
  });
 }
@@ -127,13 +236,27 @@ Future<void> main() async {
    androidNotificationChannelId:'com.saidelghysh.zad_elakhera.audio',
    androidNotificationChannelName:'زاد الآخرة — الصوت',
    androidNotificationOngoing:true,
-   androidNotificationIcon:'mipmap/ic_launcher_zad',
+   androidNotificationIcon:'drawable/ic_stat_zad',
    androidStopForegroundOnPause:false,
   ).timeout(const Duration(seconds:5));
   zadBackgroundInitStatus='مفعّلة';
  } catch (e) {
-  zadBackgroundInitStatus='فشلت: $e';
-  debugPrint('Background audio init failed: $e');
+  // One retry: a transient failure here silently kills background radio
+  // (playback dies when minimized) for the whole session.
+  debugPrint('Background audio init failed, retrying once: $e');
+  try {
+   await JustAudioBackground.init(
+    androidNotificationChannelId:'com.saidelghysh.zad_elakhera.audio',
+    androidNotificationChannelName:'زاد الآخرة — الصوت',
+    androidNotificationOngoing:true,
+    androidNotificationIcon:'drawable/ic_stat_zad',
+    androidStopForegroundOnPause:false,
+   ).timeout(const Duration(seconds:5));
+   zadBackgroundInitStatus='مفعّلة';
+  } catch (e2) {
+   zadBackgroundInitStatus='فشلت: $e2';
+   debugPrint('Background audio init retry failed: $e2');
+  }
  }
  try {
   await Workmanager().initialize(zadUpdateCallbackDispatcher);
@@ -146,9 +269,21 @@ Future<void> main() async {
    backoffPolicy:BackoffPolicy.linear,
    backoffPolicyDelay:const Duration(minutes:30),
   );
+  // Daily top-up of the 30-day adhan schedule (local calculation, no
+  // network needed) so alerts never silently stop after 30 days.
+  await Workmanager().registerPeriodicTask(
+   'zad-prayer-renewal-periodic',zadPrayerRenewalTask,
+   frequency:const Duration(hours:24),
+   initialDelay:const Duration(hours:2),
+   existingWorkPolicy:ExistingPeriodicWorkPolicy.keep,
+   backoffPolicy:BackoffPolicy.linear,
+   backoffPolicyDelay:const Duration(minutes:30),
+  );
  } catch (e) {
   debugPrint('Update background check registration failed: $e');
  }
+ zadRegisterUpdateDownloadListener();
+ unawaited(zadRecoverCompletedUpdateDownload());
  runApp(const ZadApp());
 }
 
@@ -217,17 +352,27 @@ class OfflineAudio{
    final fileName=_key(url);
    final part=File(dir.path+'/'+fileName+'.part');
    final client=http.Client();
+   IOSink? sink;
    try{
-    final response=await client.send(http.Request('GET',Uri.parse(url)));
+    // Timeouts: a stalled connection must not freeze adhan scheduling or
+    // leave progress spinning forever. The stream timeout is an idle
+    // timeout between chunks, so slow-but-alive downloads still finish.
+    final response=await client.send(http.Request('GET',Uri.parse(url)))
+        .timeout(const Duration(seconds:30));
     if(response.statusCode!=200)throw Exception('HTTP ${response.statusCode}');
     final total=response.contentLength??0;
     var received=0;
-    final sink=part.openWrite();
-    await for(final chunk in response.stream){
+    sink=part.openWrite();
+    await for(final chunk in response.stream.timeout(const Duration(seconds:60))){
      sink.add(chunk);received+=chunk.length;
      if(total>0){progress[url]=received/total;revision.value++;}
     }
-    await sink.close();
+    await sink.close();sink=null;
+   }catch(e){
+    try{await sink?.close();}catch(_){}
+    // Never leave orphaned .part files behind on failure.
+    try{if(await part.exists())await part.delete();}catch(_){}
+    rethrow;
    }finally{client.close();}
    final target=File(dir.path+'/'+fileName);
    if(await target.exists())await target.delete();
@@ -334,11 +479,14 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  // used here (Said: Cairo radio is the one that must play).
  static const _cairoSources=['https://radio.xecod.com/station/quran-cairo','https://stream.radiojar.com/8s5u5tpdtwzuv'];
  int _radioSourceIndex=0;
+ // True only for the Cairo broadcast. Other stations from the library must
+ // reconnect to their own URL, never hijack to Cairo on a network blip.
+ bool _isCairoRadio=false;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);OfflineAudio.load();audioReady=_initializeAudio();_playStartupVerse();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   // Returning to the app: if live radio should be playing but the stream
   // died while minimized, reconnect immediately instead of staying silent.
-  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!(player.playing&&player.processingState==ProcessingState.ready)){_retryTimer?.cancel();_stallTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;_radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;_curUrl=_cairoSources[_radioSourceIndex];_loadAndPlay();}
+  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!(player.playing&&player.processingState==ProcessingState.ready)){_retryTimer?.cancel();_stallTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;if(_isCairoRadio){_radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;_curUrl=_cairoSources[_radioSourceIndex];}_loadAndPlay();}
  }
  Future<void> _playStartupVerse()async{
   try{
@@ -402,6 +550,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     // its bar stays until closed manually.
     _wantPlay=false;_stallTimer?.cancel();
     if(mounted&&!_hidePlayerBar)setState(()=>_hidePlayerBar=true);
+    // Stop fully so the ongoing media notification leaves the shade when a
+    // track (incl. the startup verse) finishes instead of sticking there.
+    unawaited(player.stop().catchError((Object e){debugPrint('Stop after completion failed: $e');}));
    } else if(state.processingState==ProcessingState.idle&&!state.playing){
     _stallTimer?.cancel();_stableTimer?.cancel();
    }
@@ -412,11 +563,11 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();if(audioReadyState)player.dispose();else audioReady.then((_)=>player.dispose());super.dispose();}
  Future<void> playCairoRadio() async {
   _radioSourceIndex=0;
-  await play(_cairoSources[0],'إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true);
+  await play(_cairoSources[0],'إذاعة القرآن الكريم من القاهرة',album:'إذاعات القرآن',isRadio:true,isCairo:true);
  }
- Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool silentFail=false,bool hideBar=false})async{
+ Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool isCairo=false,bool silentFail=false,bool hideBar=false})async{
   _retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();_retryCount=0;_loading=false;_loadGen++;
-  _curUrl=url;radio=isRadio;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
+  _curUrl=url;radio=isRadio;_isCairoRadio=isRadio&&isCairo;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
   if(mounted)setState((){});
   await _loadAndPlay(first:true,silentFail:silentFail);
   if(isRadio&&mounted){
@@ -435,11 +586,12 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   if(radio){
    // Independent connect watchdog: playerState events are ignored while
    // _loading, so a hung setAudioSource/play used to spin forever with no
-   // error and no recovery (Said: stopped, just loading). After 25s with
+   // error and no recovery (Said: stopped, just loading). 45s exceeds the
+   // worst legitimate load path (stop 10s + redirect 8s + setSource 20s).
    // no audible ready state, surface the Arabic error + retry and reload
    // with a fresh redirect token.
    _connectTimer?.cancel();
-   _connectTimer=Timer(const Duration(seconds:20),(){
+   _connectTimer=Timer(const Duration(seconds:45),(){
     if(radio&&_wantPlay&&gen==_loadGen&&!(player.playing&&player.processingState==ProcessingState.ready)){
      _loading=false;_loadGen++;
      if(mounted)setState(()=>_radioError=true);
@@ -503,7 +655,11 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  }
  Future<void> _togglePlayPause()async{
   if(player.playing){_wantPlay=false;_retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();await player.pause();}
-  else if(radio&&player.processingState!=ProcessingState.ready){await playCairoRadio();}
+  else if(radio&&player.processingState!=ProcessingState.ready){
+   // Resume the station the user actually chose, not always Cairo.
+   if(_isCairoRadio||_curUrl.isEmpty)await playCairoRadio();
+   else await play(_curUrl,title,album:subtitle,isRadio:true);
+  }
   else{_wantPlay=true;await player.play();}
  }
  // Close button: stop playback (and radio reconnect) and hide the bar
@@ -529,10 +685,16 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   // Never interrupt a stream that is actually playing.
   if(player.playing&&player.processingState==ProcessingState.ready)return;
   _retryCount++;
+  // Bounded retries: after ~40 attempts the error UI with its retry button
+  // is the way back, instead of an endless 30s loop on a dead network.
+  if(_retryCount>40){if(mounted)setState(()=>_radioError=true);return;}
   // Switch to the next Cairo source on failure, like the website does.
-  _radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;
-  _curUrl=_cairoSources[_radioSourceIndex];
-  const delays=[1,2,4,8,15,30];
+  // Non-Cairo stations keep their own URL.
+  if(_isCairoRadio){
+   _radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;
+   _curUrl=_cairoSources[_radioSourceIndex];
+  }
+  const delays=[1,2,4,8,15,30,60];
   final delay=Duration(seconds:delays[math.min(_retryCount-1,delays.length-1)]);
   debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
   _retryTimer=Timer(delay,(){
@@ -619,6 +781,12 @@ class PrayerTimeService{
  static String locationLabel='قطر (موقع افتراضي)';
  static bool usingDeviceLocation=false;
  static bool _checkedLocationThisSession=false;
+ static DateTime? _lastLocationCheck;
+ // Bumped when GPS moves the coordinates materially, so Home/Prayer screens
+ // reload times instead of showing (and scheduling from) the stale place.
+ static final ValueNotifier<int> locationRevision=ValueNotifier<int>(0);
+ static bool get locationStale=>_lastLocationCheck==null||
+  DateTime.now().difference(_lastLocationCheck!)>const Duration(minutes:30);
  static String calculationMethod='auto';
  static Map<String,int> minuteOffsets={};
  static bool use24Hour=true;
@@ -655,14 +823,17 @@ class PrayerTimeService{
   locationLabel=prefs.getString('prayer_location_label')??'قطر (موقع افتراضي)';
   usingDeviceLocation=prefs.getBool('prayer_device_location')??false;
  }
- static Future<void> ensureLocation({bool force=false})async{
+ // Returns true when coordinates moved materially (~1 km+) or device
+ // location replaced the fallback, so callers can refresh times/alerts.
+ static Future<bool> ensureLocation({bool force=false})async{
   await _loadSavedLocation();
-  if(!force && _checkedLocationThisSession)return;
+  if(!force && _checkedLocationThisSession)return false;
+  final oldLat=latitude,oldLon=longitude,wasDevice=usingDeviceLocation;
   try{
-   if(!await Geolocator.isLocationServiceEnabled())return;
+   if(!await Geolocator.isLocationServiceEnabled())return false;
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
-   if(permission==LocationPermission.denied || permission==LocationPermission.deniedForever || permission==LocationPermission.unableToDetermine)return;
+   if(permission==LocationPermission.denied || permission==LocationPermission.deniedForever || permission==LocationPermission.unableToDetermine)return false;
    final position=await Geolocator.getCurrentPosition(
     locationSettings:const LocationSettings(accuracy:LocationAccuracy.medium,timeLimit:Duration(seconds:12)),
    );
@@ -683,10 +854,13 @@ class PrayerTimeService{
    await prefs.setDouble('prayer_longitude',longitude);
    await prefs.setString('prayer_location_label',locationLabel);
    await prefs.setBool('prayer_device_location',true);
+   return !wasDevice||(latitude-oldLat).abs()>0.01||(longitude-oldLon).abs()>0.01;
   }catch(e){
    debugPrint('Location lookup failed; using saved coordinates: $e');
+   return false;
   }finally{
    _checkedLocationThisSession=true;
+   _lastLocationCheck=DateTime.now();
   }
  }
  static Map<String,dynamic> calculate(DateTime date){
@@ -718,16 +892,35 @@ class PrayerTimeService{
   String adj(String k,DateTime t)=>_format(t.add(Duration(minutes:minuteOffsets[k]??0)));
   return {'Fajr':adj('Fajr',times.fajr),'Sunrise':adj('Sunrise',times.sunrise),'Dhuhr':adj('Dhuhr',times.dhuhr),'Asr':adj('Asr',times.asr),'Maghrib':adj('Maghrib',times.maghrib),'Isha':adj('Isha',times.isha)};
  }
+ static bool _validTimes(Map<String,dynamic> t){
+  // A truncated/corrupt cached map must never reach the UI, where parsing
+  // 'null' would crash Home/Prayer build.
+  final re=RegExp(r'^\d{1,2}:\d{2}$');
+  for(final k in ['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha']){
+   if(!re.hasMatch((t[k]??'').toString().split(' ').first))return false;
+  }
+  return true;
+ }
  static Future<Map<String,dynamic>> loadToday()async{
   // Perf: never block first content on GPS (up to 12s + permission).
-  // Show times for the saved/default location instantly; refresh the
-  // device location in the background for the next load.
+  // Show times for the saved/default location instantly; when GPS then
+  // moves the coordinates materially, refresh the UI and reschedule the
+  // adhan for the real place instead of the pre-GPS one.
   await _loadSavedLocation();
-  unawaited(ensureLocation());
+  unawaited(ensureLocation().then((changed)async{
+   if(!changed)return;
+   await clearCache();
+   locationRevision.value++;
+   try{
+    if(await PrayerAlerts.isEnabled()){
+     await PrayerAlerts.schedule(calculate(DateTime.now()));
+    }
+   }catch(e){debugPrint('Reschedule after GPS move failed: $e');}
+  }).catchError((Object e){debugPrint('Background location refresh failed: $e');}));
   final today=DateTime.now();
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(today));
-  if(cached!=null){try{return Map<String,dynamic>.from(jsonDecode(cached) as Map);}catch(_){}}
+  if(cached!=null){try{final t=Map<String,dynamic>.from(jsonDecode(cached) as Map);if(_validTimes(t))return t;}catch(_){}}
   final timings=calculate(today);
   await prefs.setString(_dateKey(today),jsonEncode(timings));
   return timings;
@@ -738,10 +931,22 @@ class PrayerTimeService{
   if(date.year==today.year&&date.month==today.month&&date.day==today.day)return todayTimes;
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(date));
-  if(cached!=null){try{return Map<String,dynamic>.from(jsonDecode(cached) as Map);}catch(_){}}
+  if(cached!=null){try{final t=Map<String,dynamic>.from(jsonDecode(cached) as Map);if(_validTimes(t))return t;}catch(_){}}
   final timings=calculate(date);
   await prefs.setString(_dateKey(date),jsonEncode(timings));
   return timings;
+ }
+ static Future<void> refreshLocationIfStale()async{
+  if(!locationStale)return;
+  final changed=await ensureLocation(force:true);
+  if(!changed)return;
+  await clearCache();
+  locationRevision.value++;
+  try{
+   if(await PrayerAlerts.isEnabled()){
+    await PrayerAlerts.schedule(calculate(DateTime.now()));
+   }
+  }catch(e){debugPrint('Reschedule after travel failed: $e');}
  }
  static Future<Map<String,dynamic>> refreshForCurrentLocation()async{
   await ensureLocation(force:true);
@@ -756,12 +961,34 @@ class PrayerTimeService{
 // Verified: 19 Dec 2026 = 10 Rajab 1448. Day rolls over at local midnight.
 const _ummAlQuraMonthDays=<List<int>>[[29,30,29,30,30,30,29,30,29,30,29,29],[30,29,30,29,30,30,29,30,30,29,30,29],[29,30,29,30,29,30,29,30,30,29,30,29],[30,29,30,29,30,29,30,29,30,29,30,30],[29,30,29,30,30,29,29,30,29,30,29,30],[29,30,30,30,29,30,29,29,30,29,29,30],[29,30,30,30,29,30,30,29,29,30,29,29],[30,29,30,30,30,29,30,29,30,29,30,29],[29,30,29,30,30,29,30,30,29,30,29,30],[29,29,30,29,30,29,30,30,29,30,30,29],[30,29,30,29,29,30,29,30,29,30,30,29],[30,30,29,30,29,29,30,29,30,29,30,29],[30,30,30,29,30,29,29,30,29,30,29,30],[29,30,30,30,29,29,30,29,30,29,30,29],[29,30,30,30,29,30,29,30,29,30,29,30],[29,29,30,30,29,30,29,30,30,29,30,29],[30,29,29,30,29,30,29,30,30,30,29,30],[29,30,29,29,30,29,29,30,30,29,30,30],[30,29,30,29,29,30,29,29,30,30,29,30],[30,30,29,30,29,29,30,29,29,30,30,29],[30,30,29,30,29,30,29,30,29,29,30,30],[29,30,29,30,30,29,30,29,30,29,30,29],[30,29,30,29,30,29,30,29,30,30,29,30],[29,30,29,29,30,29,30,30,29,30,30,29],[30,29,30,29,29,30,29,30,29,30,30,30],[29,30,29,30,29,29,30,29,29,30,30,30]];
 (int,int,int) hijriFromGregorian(DateTime date){
- var days=DateTime(date.year,date.month,date.day).difference(DateTime(2018,9,11)).inDays;
+ // UTC day math: local DateTime.difference truncates 23-hour DST days and
+ // would shift the Hijri date by one across DST transitions.
+ var days=DateTime.utc(date.year,date.month,date.day)
+     .difference(DateTime.utc(2018,9,11)).inDays;
+ final totalDays=_ummAlQuraMonthDays.fold<int>(0,(a,y)=>a+y.fold<int>(0,(x,d)=>x+d));
+ // Outside the 1440-1465 table (wrong phone clock, far future) fall back
+ // to the arithmetic Islamic calendar instead of throwing RangeError
+ // inside Home/Prayer build. It can differ from Umm al-Qura by a day,
+ // which is why the table stays authoritative inside its range.
+ if(days<0||days>=totalDays)return _hijriArithmetic(date);
  var year=1440;
  while(days>=_ummAlQuraMonthDays[year-1440].fold(0,(a,b)=>a+b)){days-=_ummAlQuraMonthDays[year-1440].fold(0,(a,b)=>a+b);year++;}
  var month=1;
  while(days>=_ummAlQuraMonthDays[year-1440][month-1]){days-=_ummAlQuraMonthDays[year-1440][month-1];month++;}
  return (year,month,days+1);
+}
+(int,int,int) _hijriArithmetic(DateTime date){
+ final jd=DateTime.utc(date.year,date.month,date.day)
+     .difference(DateTime.utc(1970,1,1)).inDays+2440588;
+ var l=jd-1948440+10632;
+ final n=(l-1)~/10631;
+ l=l-10631*n+354;
+ final j=((10985-l)~/5316)*((50*l)~/17719)+(l~/5670)*((43*l)~/15238);
+ l=l-((30-j)~/15)*((17719*j)~/50)-(j~/16)*((15238*j)~/43)+29;
+ final month=(24*l)~/709;
+ final day=l-(709*month)~/24;
+ final year=30*n+j-30;
+ return (year,month,day);
 }
 String _arabicIndic(int n)=>n.toString().replaceAllMapped(RegExp(r'[0-9]'),(m)=>'٠١٢٣٤٥٦٧٨٩'[int.parse(m.group(0)!)]);
 Widget hijriPill(){
@@ -804,7 +1031,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
  Future<Map<String,dynamic>>? prayerTimes;
  Timer? clock;
  DateTime now=DateTime.now();
+ String _lastSeenDay=DateTime.now().toIso8601String().substring(0,10);
+ void _onLocationRevision(){if(mounted)setState(()=>prayerTimes=_loadPrayerTimes());}
+ void _onUpdateTap(){if(mounted)_checkForUpdate();}
  @override void initState(){super.initState();prayerTimes=_loadPrayerTimes();clock=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});WidgetsBinding.instance.addObserver(this);
+  PrayerTimeService.locationRevision.addListener(_onLocationRevision);
+  zadUpdateTapRevision.addListener(_onUpdateTap);
   if(!kDebugMode)Future.delayed(const Duration(seconds:3),()async{
    if(!mounted)return;
    // Ask once for notification permission so update alerts can reach the user.
@@ -827,14 +1059,65 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
      return;
     }
    }catch(e){debugPrint('Notification permission request failed: $e');}
+   await _consumePendingIntents();
    if(mounted)_checkForUpdate(silent:true);
   });}
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   if(state==AppLifecycleState.resumed&&!kDebugMode){
    zadCheckUpdateAndNotify(throttle:true);
+   _consumePendingIntents();
+   // Travel / DST / midnight while the app stayed in memory: refresh the
+   // timezone, reload today's times and top up alerts for the new day.
+   final todayKey=DateTime.now().toIso8601String().substring(0,10);
+   if(todayKey!=_lastSeenDay){
+    _lastSeenDay=todayKey;
+    if(mounted)setState(()=>prayerTimes=_loadPrayerTimes());
+    unawaited(()async{
+     await PrayerAlerts.refreshTimeZone();
+     try{
+      if(await PrayerAlerts.isEnabled()){
+       final times=await PrayerTimeService.loadToday();
+       await PrayerAlerts.schedule(times);
+      }
+     }catch(e){debugPrint('Day-change reschedule failed: $e');}
+    }());
+   }
+   unawaited(PrayerTimeService.refreshLocationIfStale());
   }
  }
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);clock?.cancel();super.dispose();}
+ // Intents recorded while the app was dead/backgrounded: update-notification
+ // tap, Fajr-notification tap, and an update APK that finished downloading
+ // in the background after the UI process was killed.
+ Future<void> _consumePendingIntents()async{
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   if(prefs.getBool('update_notification_tapped')==true){
+    await prefs.remove('update_notification_tapped');
+    if(mounted)_checkForUpdate();
+    return;
+   }
+   if(prefs.getBool('zad_fajr_calls_pending')==true){
+    await prefs.remove('zad_fajr_calls_pending');
+    if(mounted)await zadRunFajrCalls(context);
+    return;
+   }
+   final version=prefs.getString('update_downloaded_version');
+   final path=prefs.getString('update_downloaded_path');
+   if(version!=null&&path!=null&&prefs.getString('update_recovered_shown')!=version){
+    final installed=await PackageInfo.fromPlatform();
+    if(zadIsNewerVersion(version,'${installed.version}+${installed.buildNumber}')){
+     final file=File(path);
+     if(await file.exists()&&await file.length()>1024*1024){
+      await prefs.setString('update_recovered_shown',version);
+      if(mounted)await _showInstallFallback(path,version,
+       permissionMissing:!(await ZadNative.canInstallPackages()),
+       detail:'اكتمل تنزيل التحديث في الخلفية، وهو محفوظ داخل التطبيق وجاهز للتثبيت دون إعادة تنزيل.');
+     }
+    }
+   }
+  }catch(e){debugPrint('Consume pending intents failed: $e');}
+ }
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);clock?.cancel();PrayerTimeService.locationRevision.removeListener(_onLocationRevision);zadUpdateTapRevision.removeListener(_onUpdateTap);super.dispose();}
  Future<void> _shareApp() async {
   await SharePlus.instance.share(ShareParams(
    title:'زاد الآخرة',
@@ -846,22 +1129,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
  bool _isNewerVersion(String latest,String current)=>zadIsNewerVersion(latest,current);
  Future<void> _checkForUpdate({bool silent=false}) async {
   try{
-   final response=await http.get(Uri.parse('https://api.github.com/repos/Saidelghysh/Zad-Elakhera-Releases/releases/latest'),headers:const {'Accept':'application/vnd.github+json'}).timeout(const Duration(seconds:12));
-   if(response.statusCode!=200)throw Exception('تعذر الوصول إلى صفحة الإصدارات');
-   final release=Map<String,dynamic>.from(jsonDecode(response.body) as Map);
-   final latest=(release['tag_name']??'').toString();
-   if(latest.isEmpty)throw Exception('لا يوجد إصدار منشور بعد');
+   final release=await zadFetchLatestRelease();
+   if(release==null)throw Exception('تعذر الوصول إلى صفحة الإصدارات');
+   final latest=release.version;
    final installed=await PackageInfo.fromPlatform();
-   if(!_isNewerVersion(latest,installed.version)){
+   if(!_isNewerVersion(latest,'${installed.version}+${installed.buildNumber}')){
     if(mounted&&!silent)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أنت تستخدم أحدث إصدار من زاد الآخرة.')));
     return;
    }
-   final assets=(release['assets'] as List? ?? const []).whereType<Map>().toList();
-   final apk=assets.where((x)=>(x['name']??'').toString()=='app-release.apk').toList();
-   if(apk.isEmpty)apk.addAll(assets.where((x)=>(x['name']??'').toString().toLowerCase().endsWith('.apk')));
-   if(apk.isEmpty)throw Exception('ملف التحديث غير موجود في الإصدار المنشور');
-   final download=(apk.first['browser_download_url']??'').toString();
-   if(download.isEmpty)throw Exception('رابط ملف التحديث غير صالح');
+   final download=release.downloadUrl;
    if(!mounted)return;
    showDialog(context:context,builder:(ctx)=>AlertDialog(
     backgroundColor:ink2,
@@ -946,7 +1222,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
     error:const TaskNotification('زاد الآخرة','تعذر تنزيل التحديث'),
     progressBar:true,
    );
-   final safeVersion=version.replaceAll(RegExp(r'[^0-9.]'),'');
+   final safeVersion=zadSafeVersionForFile(version);
    final task=DownloadTask(
     url:url,
     filename:'zad-elakhera-$safeVersion.apk',
@@ -1355,8 +1631,10 @@ class HomeTile extends StatelessWidget{
  ]))));
 }
 
-List<int> _extractPackPart((List<int>,String) args){
- final zip=ZipDecoder().decodeBytes(args.$1);
+List<int> _extractPackPartFile((String,String) args){
+ // Runs in an isolate: read + unzip one part at a time so six ~18 MB zips
+ // are never all resident in RAM on low-memory phones.
+ final zip=ZipDecoder().decodeBytes(File(args.$1).readAsBytesSync());
  final written=<int>[];
  for(final f in zip.files){
   if(!f.isFile)continue;
@@ -1390,18 +1668,18 @@ class _MushafScreenState extends State<MushafScreen>{
  String? reminderTime;
  PageController? _pageCtl;
  int _ctlRevision=-1;
- Future<List<dynamic>>? surahs;
  static const surahNames=['سورة الفاتحة','سورة البقرة','سورة آل عمران','سورة النساء','سورة المائدة','سورة الأنعام','سورة الأعراف','سورة الأنفال','سورة التوبة','سورة يونس','سورة هود','سورة يوسف','سورة الرعد','سورة إبراهيم','سورة الحجر','سورة النحل','سورة الإسراء','سورة الكهف','سورة مريم','سورة طه','سورة الأنبياء','سورة الحج','سورة المؤمنون','سورة النور','سورة الفرقان','سورة الشعراء','سورة النمل','سورة القصص','سورة العنكبوت','سورة الروم','سورة لقمان','سورة السجدة','سورة الأحزاب','سورة سبأ','سورة فاطر','سورة يس','سورة الصافات','سورة ص','سورة الزمر','سورة غافر','سورة فصلت','سورة الشورى','سورة الزخرف','سورة الدخان','سورة الجاثية','سورة الأحقاف','سورة محمد','سورة الفتح','سورة الحجرات','سورة ق','سورة الذاريات','سورة الطور','سورة النجم','سورة القمر','سورة الرحمن','سورة الواقعة','سورة الحديد','سورة المجادلة','سورة الحشر','سورة الممتحنة','سورة الصف','سورة الجمعة','سورة المنافقون','سورة التغابن','سورة الطلاق','سورة التحريم','سورة الملك','سورة القلم','سورة الحاقة','سورة المعارج','سورة نوح','سورة الجن','سورة المزمل','سورة المدثر','سورة القيامة','سورة الإنسان','سورة المرسلات','سورة النبأ','سورة النازعات','سورة عبس','سورة التكوير','سورة الانفطار','سورة المطففين','سورة الانشقاق','سورة البروج','سورة الطارق','سورة الأعلى','سورة الغاشية','سورة الفجر','سورة البلد','سورة الشمس','سورة الليل','سورة الضحى','سورة الشرح','سورة التين','سورة العلق','سورة القدر','سورة البينة','سورة الزلزلة','سورة العاديات','سورة القارعة','سورة التكاثر','سورة العصر','سورة الهمزة','سورة الفيل','سورة قريش','سورة الماعون','سورة الكوثر','سورة الكافرون','سورة النصر','سورة المسد','سورة الإخلاص','سورة الفلق','سورة الناس'];
 
  @override void initState(){
   super.initState();
-  surahs=loadSurahs();
+  // Index is bundled (surahNames); no network loadSurahs() here — its
+  // unawaited failure used to surface as an unhandled async error.
   SharedPreferences.getInstance().then((p){
    if(!mounted)return;
    setState((){
     page=(p.getInt('last_mushaf_page')??1).clamp(1,604).toInt();
     bookmark=p.getInt('mushaf_bookmark_page');
-    reminderTime=p.getString('mushaf_reminder_time');_textMode=p.getBool('mushaf_text_mode')??false;
+    reminderTime=p.getString('mushaf_reminder_time');_textMode=p.getBool('mushaf_text_mode')??false;_paperMode=(p.getInt('mushaf_paper_mode')??0).clamp(0,2).toInt();
     syncSurahFromPage(page);
     revision++;
    });
@@ -1410,15 +1688,9 @@ class _MushafScreenState extends State<MushafScreen>{
    if(p.getBool('mushaf_pack_done')!=true)downloadAllPages();
   });
  }
- @override void dispose(){_pageCtl?.dispose();super.dispose();}
+ @override void dispose(){_pageCtl?.dispose();_dlProgress.dispose();super.dispose();}
 
  bool handleBack()=>false; // Said 2026-12-19: phone back returns straight to the main list/home
- Future<List<dynamic>> loadSurahs() async {
-  final r=await http.get(Uri.parse('https://api.alquran.cloud/v1/surah')).timeout(const Duration(seconds:20));
-  if(r.statusCode!=200)throw Exception('تعذر تحميل فهرس السور');
-  return (jsonDecode(r.body)['data'] as List);
- }
-
  void setSurahRange(int number){
   surahNumber=number.clamp(1,114).toInt();
   surahStart=getPageNumber(surahNumber,1);
@@ -1508,7 +1780,7 @@ class _MushafScreenState extends State<MushafScreen>{
  // Widths 360-430 / heights 640-800 give verseHeight 1.9-2.2.
  Widget qcfPage(int p,BuildContext c){
   return Container(
-   color:paper,
+   color:_paperColor,
    child:LayoutBuilder(builder:(ctx,constraints){
     final availW=constraints.maxWidth;
     final availH=constraints.maxHeight;
@@ -1541,7 +1813,7 @@ class _MushafScreenState extends State<MushafScreen>{
        padding:EdgeInsets.only(top:topPad),
        child:IgnorePointer(child:MediaQuery(
         data:MediaQuery.of(c).copyWith(size:Size(designW,canvasH),textScaler:TextScaler.linear(1)),
-        child:QcfPage(pageNumber:p,h:h,theme:QcfThemeData(pageBackgroundColor:paper,verseTextColor:const Color(0xFF28251F),verseNumberColor:const Color(0xFF9A7B2D),basmalaColor:ink,headerTextColor:ink,verseHeight:verseHeight)),
+        child:QcfPage(pageNumber:p,h:h,theme:QcfThemeData(pageBackgroundColor:_paperColor,verseTextColor:_nightPaper?const Color(0xFFF3E7C4):const Color(0xFF28251F),verseNumberColor:_nightPaper?gold:const Color(0xFF9A7B2D),basmalaColor:_nightPaper?gold:ink,headerTextColor:_nightPaper?gold:ink,verseHeight:verseHeight)),
        )),
       ),
      ),
@@ -1581,7 +1853,39 @@ class _MushafScreenState extends State<MushafScreen>{
   -0.319,0.199,1.001,0,-3.8,
   0,0,0,1,0];
  bool _textMode=false;
+ // Paper tone inside the approved frame: 0 ivory (default), 1 white,
+ // 2 night emerald. Text mode recolours paper+ink fully. Image mode
+ // only tints the surround: the printed page itself is never filtered,
+ // so diacritics/tajweed colours cannot be obscured (stated in picker).
+ int _paperMode=0;
+ Color get _paperColor=>switch(_paperMode){1=>Colors.white,2=>const Color(0xFF09241C),_=>paper};
+ bool get _nightPaper=>_paperMode==2;
+ Future<void> _setPaperMode(int v)async{
+  setState(()=>_paperMode=v);
+  final pr=await SharedPreferences.getInstance();
+  await pr.setInt('mushaf_paper_mode',v);
+ }
+ void _showPaperPicker(){
+  const options=[(0,'ورق عاجي','اللون الحالي الدافئ',Color(0xFFF6EED8)),(1,'ورق أبيض','أفتح وأوضح في النهار',Colors.white),(2,'ليلي زمردي','مريح للعين في الظلام',Color(0xFF09241C))];
+  showModalBottomSheet(context:context,backgroundColor:ink2,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(18,16,18,18),child:Column(mainAxisSize:MainAxisSize.min,children:[
+   const Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.lightbulb_outline,color:gold,size:20),SizedBox(width:8),Text('لون ورق المصحف',style:TextStyle(color:pale,fontSize:18,fontWeight:FontWeight.bold))]),
+   const SizedBox(height:6),
+   const Text('داخل الإطار المعتمد نفسه. في وضع الصورة يبقى لون الصفحة المطبوعة كما هو حفاظًا على التشكيل، ويتغيّر ما حولها فقط؛ وفي وضع النص يتغيّر الورق والحبر معًا.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:11.5,height:1.7)),
+   const SizedBox(height:14),
+   for(final o in options)Padding(padding:const EdgeInsets.only(bottom:10),child:Material(color:ink,borderRadius:BorderRadius.circular(18),child:InkWell(
+    borderRadius:BorderRadius.circular(18),
+    onTap:(){Navigator.pop(ctx);_setPaperMode(o.$1);},
+    child:Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:_paperMode==o.$1?gold:gold.withValues(alpha:.25),width:_paperMode==o.$1?1.6:1)),child:Row(children:[
+     Container(width:44,height:44,decoration:BoxDecoration(color:o.$4,borderRadius:BorderRadius.circular(12),border:Border.all(color:gold.withValues(alpha:.6))),alignment:Alignment.center,child:Text('بِسْمِ',style:TextStyle(color:o.$1==2?const Color(0xFFF3E7C4):ink,fontSize:13,fontWeight:FontWeight.bold))),
+     const SizedBox(width:14),
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(o.$2,style:const TextStyle(color:pale,fontSize:16,fontWeight:FontWeight.bold)),Text(o.$3,style:const TextStyle(color:Colors.white54,fontSize:11.5))])),
+     if(_paperMode==o.$1)const Icon(Icons.check_circle,color:gold,size:26),
+    ])),
+   ))),
+  ]))));
+ }
  bool _dlAll=false;int _dlDone=0;bool _dlCancel=false;
+ final ValueNotifier<int> _dlProgress=ValueNotifier<int>(0);
  // Opening pages 1-2 only (Said 2026-12-19: version excellent except
  // Al-Fatiha and the next page): their large bright-green ornament
  // looked brighter than the app emerald and the facing-page spread
@@ -1632,7 +1936,18 @@ class _MushafScreenState extends State<MushafScreen>{
   return dst;
  }
  Future<File> printedPageFile(int p){
-  return _pageFiles.putIfAbsent(p,()async{
+  final existing=_pageFiles[p];
+  if(existing!=null)return existing;
+  final future=_printedPageFileLoad(p);
+  _pageFiles[p]=future;
+  // Evict failed futures: caching a rejected future left the page stuck on
+  // the error screen until manual retry even after connectivity returned.
+  unawaited(future.then<void>((_){},onError:(Object _){
+   if(identical(_pageFiles[p],future))_pageFiles.remove(p);
+  }));
+  return future;
+ }
+ Future<File> _printedPageFileLoad(int p)async{
    final dir=await getApplicationDocumentsDirectory();
    final folder=Directory('${dir.path}/mushaf_pages');
    await folder.create(recursive:true);
@@ -1666,20 +1981,20 @@ class _MushafScreenState extends State<MushafScreen>{
    await tmp.writeAsBytes(b,flush:true);
    await tmp.rename(file.path);
    return file;
-  });
  }
  void prefetchAround(int p){
   // Forward-biased: next pages are what reading needs; the fast pack
-  // download fills everything else in the background.
-  for(var d=1;d<=6;d++){final q=p+d;if(q<=604)printedPageFile(q).catchError((_)=>File(''));}
-  for(var d=1;d<=2;d++){final q=p-d;if(q>=1)printedPageFile(q).catchError((_)=>File(''));}
+  // download fills everything else in the background. Pages 1-2 render
+  // from bundled images, so never download/recolour them here.
+  for(var d=1;d<=6;d++){final q=p+d;if(q<=604&&q>2)printedPageFile(q).catchError((_)=>File(''));}
+  for(var d=1;d<=2;d++){final q=p-d;if(q>2)printedPageFile(q).catchError((_)=>File(''));}
  }
  Future<int> cachedPageCount()async{
   // Perf: one directory listing per folder instead of up to 604x4
   // sequential exists()+length() calls, which ran repeatedly during
   // pack download and stalled the UI.
   final dir=await getApplicationDocumentsDirectory();
-  final found=<int>{};
+  final found=<int>{1,2}; // opening pages are bundled in the app
   for(final folder in ['mushaf_pages_webp','mushaf_pages','mushaf_pages_emerald_v1','mushaf_pages_emerald_v3']){
    final d=Directory('${dir.path}/$folder');
    if(!await d.exists())continue;
@@ -1703,52 +2018,73 @@ class _MushafScreenState extends State<MushafScreen>{
  Future<void> downloadAllPages([StateSetter? update])async{
   if(_dlAll)return;
   _dlAll=true;_dlCancel=false;
-  final prefs=await SharedPreferences.getInstance();
-  await prefs.setBool('mushaf_download_all',true);
-  _dlDone=await cachedPageCount();update?.call((){});
-  final dir=await getApplicationDocumentsDirectory();
-  final outDir=Directory('${dir.path}/mushaf_pages_webp');
-  await outDir.create(recursive:true);
-  Future<void> part(int i)async{
-   if(_dlCancel)return;
-   final doneKey='mushaf_pack_part_$i';
-   if(prefs.getBool(doneKey)==true)return;
+  void notify(){
+   try{_dlProgress.value=_dlDone;}catch(_){}
+   // The dialog may already be closed; its StateSetter then throws.
+   try{update?.call((){});}catch(_){}
+  }
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setBool('mushaf_download_all',true);
+   _dlDone=await cachedPageCount();notify();
+   final dir=await getApplicationDocumentsDirectory();
+   final outDir=Directory('${dir.path}/mushaf_pages_webp');
+   await outDir.create(recursive:true);
+   final client=http.Client();
    try{
-    final req=http.Request('GET',Uri.parse('$_packBase/mushaf-part$i.zip'));
-    final resp=await http.Client().send(req).timeout(const Duration(minutes:10));
-    if(resp.statusCode!=200)throw Exception('pack $i ${resp.statusCode}');
-    final bytes=await resp.stream.toBytes();
-    // Perf: unzip+write ~18MB off the UI isolate; it used to freeze the
-    // whole app (library included) while each part extracted.
-    final written=await compute(_extractPackPart,(bytes,outDir.path));
-    for(final num in written)_pageFiles.remove(num);
-    await prefs.setBool(doneKey,true);
-   }catch(_){/* part retries next run; per-page fallback still works */}
-   _dlDone=await cachedPageCount();update?.call((){});
-  }
-  await Future.wait([for(var i=1;i<=6;i++)part(i)]);
-  // Any pages still missing (pack unreachable) fall back to the
-  // original per-page source so offline can still complete.
-  _dlDone=await cachedPageCount();update?.call((){});
-  if(_dlDone<604&&!_dlCancel){
-   var next=1;
-   Future<void> worker()async{
-    while(!_dlCancel){
-     final p=next++;
-     if(p>604)return;
-     try{await printedPageFile(p);}catch(_){_pageFiles.remove(p);}
-     _dlDone=await cachedPageCount();update?.call((){});
+    // Sequential parts, streamed to a temp file: six parallel in-memory
+    // zip isolates could spike past 150-250 MB and get the app killed on
+    // 2-3 GB phones. One part at a time keeps the peak near one zip.
+    for(var i=1;i<=6;i++){
+     if(_dlCancel)break;
+     final doneKey='mushaf_pack_part_$i';
+     if(prefs.getBool(doneKey)==true)continue;
+     final zipFile=File('${dir.path}/mushaf-part$i.zip.tmp');
+     try{
+      final req=http.Request('GET',Uri.parse('$_packBase/mushaf-part$i.zip'));
+      final resp=await client.send(req).timeout(const Duration(seconds:30));
+      if(resp.statusCode!=200)throw Exception('pack $i ${resp.statusCode}');
+      final sink=zipFile.openWrite();
+      try{
+       await for(final chunk in resp.stream.timeout(const Duration(seconds:60))){
+        if(_dlCancel)break;
+        sink.add(chunk);
+       }
+      }finally{await sink.close();}
+      if(_dlCancel)break;
+      final written=await compute(_extractPackPartFile,(zipFile.path,outDir.path));
+      for(final num in written)_pageFiles.remove(num);
+      await prefs.setBool(doneKey,true);
+     }catch(_){/* part retries next run; per-page fallback still works */}
+     try{if(await zipFile.exists())await zipFile.delete();}catch(_){}
+     _dlDone=await cachedPageCount();notify();
     }
+   }finally{client.close();}
+   // Any pages still missing (pack unreachable) fall back to the
+   // original per-page source so offline can still complete. Two workers
+   // only, for the same memory reason.
+   _dlDone=await cachedPageCount();notify();
+   if(_dlDone<604&&!_dlCancel){
+    var next=3;
+    Future<void> worker()async{
+     while(!_dlCancel){
+      final p=next++;
+      if(p>604)return;
+      try{await printedPageFile(p);}catch(_){_pageFiles.remove(p);}
+      _dlDone=await cachedPageCount();notify();
+     }
+    }
+    await Future.wait([worker(),worker()]);
    }
-   await Future.wait([for(var i=0;i<6;i++)worker()]);
+   _dlDone=await cachedPageCount();
+   if(_dlDone>=604){await prefs.setBool('mushaf_download_all',false);await prefs.setBool('mushaf_pack_done',true);}
+  }finally{
+   _dlAll=false;
+   notify();
   }
-  _dlAll=false;
-  _dlDone=await cachedPageCount();
-  if(_dlDone>=604){await prefs.setBool('mushaf_download_all',false);await prefs.setBool('mushaf_pack_done',true);}
-  update?.call((){});
  }
  Future<void> showDownloadAll()async{
-  _dlDone=await cachedPageCount();
+  _dlDone=await cachedPageCount();_dlProgress.value=_dlDone;
   if(!mounted)return;
   await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
    backgroundColor:ink2,
@@ -1756,9 +2092,11 @@ class _MushafScreenState extends State<MushafScreen>{
    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(_dlDone>=604?'المصحف كاملًا محفوظ على جهازك ويعمل بدون إنترنت.':'حمّل صفحات المصحف الـ604 مرة واحدة (حوالي 115 ميجا من مصدر سريع) وبعدها القراءة كلها بدون إنترنت ومن غير انتظار. لو وقفت التحميل يكمل من حيث وقف.',style:const TextStyle(color:Colors.white70,height:1.6)),
     const SizedBox(height:16),
-    LinearProgressIndicator(value:_dlDone/604,color:gold,backgroundColor:Colors.white12,minHeight:8,borderRadius:BorderRadius.circular(8)),
-    const SizedBox(height:10),
-    Text('تم تحميل $_dlDone من 604 صفحة',style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),
+    ValueListenableBuilder<int>(valueListenable:_dlProgress,builder:(c,done,_)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     LinearProgressIndicator(value:done/604,color:gold,backgroundColor:Colors.white12,minHeight:8,borderRadius:BorderRadius.circular(8)),
+     const SizedBox(height:10),
+     Text('تم تحميل $done من 604 صفحة',style:const TextStyle(color:pale,fontWeight:FontWeight.bold)),
+    ])),
    ]),
    actions:[
     if(_dlAll)TextButton(onPressed:(){_dlCancel=true;update((){});},child:const Text('إيقاف مؤقت',style:TextStyle(color:gold))),
@@ -1779,7 +2117,7 @@ class _MushafScreenState extends State<MushafScreen>{
  Widget printedPageImage(File file,int p){
   if(p<=2){
    // Standalone pre-cropped opening page: contain + centre, hard clip.
-   return Container(color:paper,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.file(file,fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
+   return Container(color:_paperColor,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.file(file,fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
   }
   // source rect containing the full printed frame + headers + number
   final double rx=p==1?30:p==2?141:p.isOdd?62:230;
@@ -1810,7 +2148,7 @@ class _MushafScreenState extends State<MushafScreen>{
    // Definitive opening-page path (2.3.33): bundled pre-cropped
    // standalone image decoded from embedded data. No download, no
    // cache file, no runtime crop/recolour can bypass or stale this.
-   return Container(color:paper,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.memory(base64Decode(p==1?openingPage1Base64:openingPage2Base64),fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
+   return Container(color:_paperColor,padding:const EdgeInsets.symmetric(horizontal:14),child:ClipRect(child:Image.memory(base64Decode(p==1?openingPage1Base64:openingPage2Base64),fit:BoxFit.contain,gaplessPlayback:true,width:double.infinity,height:double.infinity)));
   }
   return Container(
    color:p<=2?paper:Colors.white,
@@ -1925,7 +2263,7 @@ class _MushafScreenState extends State<MushafScreen>{
        child:Builder(builder:(c){
         // Offline index: built from the bundled surah names, no network.
         final q=search.text.trim();
-        final items=<int>[for(var i=1;i<=114;i++)if(q.isEmpty||surahNames[i-1].contains(q)||i.toString()==q)i];
+        final items=<int>[for(var i=1;i<=114;i++)if(q.isEmpty||arabicSearchMatches(surahNames[i-1],q)||i.toString()==q)i];
         if(items.isEmpty)return const Center(child:Text('لا توجد سورة بهذا الاسم',style:TextStyle(color:pale)));
         return ListView.separated(
          padding:const EdgeInsets.fromLTRB(14,0,14,18),
@@ -2007,6 +2345,7 @@ class _MushafScreenState extends State<MushafScreen>{
      hdrBtn(Icons.list_alt_rounded,'فهرس السور',showIndex),
      hdrBtn(Icons.find_in_page_outlined,'الانتقال إلى صفحة',jump),
      hdrBtn(_textMode?Icons.image_outlined:Icons.menu_book_outlined,_textMode?'قراءة الصورة':'قراءة النص بدلًا من الصورة',()async{setState(()=>_textMode=!_textMode);final pr=await SharedPreferences.getInstance();await pr.setBool('mushaf_text_mode',_textMode);}),
+     hdrBtn(Icons.lightbulb_outline,'لون ورق المصحف',_showPaperPicker),
      hdrBtn(Icons.download_for_offline_outlined,'تحميل المصحف كاملًا بدون إنترنت',showDownloadAll),
     ]),
    ),
@@ -2133,14 +2472,30 @@ class _AudioScreenState extends State<AudioScreen>{
   if(_sharawyRefreshing)return;_sharawyRefreshing=true;
   ()async{
    try{
-    for(var n=1;n<=114;n++){
-     try{
-      final eps=await loadSharawyEpisodes(n);
-      _sharawyLive[n]=eps.map((e)=>[e['title']!,e['url']!]).toList();
-     }catch(_){}
+    // One pass over the (disk-cached) collection instead of 114 sequential
+    // full-list scans, and always reset the flag so a later retry can run.
+    const collection='Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm';
+    final files=await archiveCached(collection);
+    final bySurah=<int,List<List<String>>>{};
+    for(final raw in files){
+     final f=raw as Map;
+     final name=f['name'].toString();
+     final m=RegExp(r'^(\d{3})_').firstMatch(name);
+     if(m==null)continue;
+     final n=int.parse(m.group(1)!);
+     bySurah.putIfAbsent(n,()=>[]).add([archiveTitle(f),'https://archive.org/download/'+collection+'/'+Uri.encodeComponent(name)]);
     }
+    // Source naming buckets: 051_ holds surahs 51-60, 061_ holds 61-114
+    // (same mapping loadSharawyEpisodes uses per surah).
+    bySurah.forEach((n,tracks){
+     if(tracks.isEmpty)return;
+     if(n==51){for(var k=51;k<=60;k++)_sharawyLive[k]=tracks;}
+     else if(n==61){for(var k=61;k<=114;k++)_sharawyLive[k]=tracks;}
+     else if(n>=1&&n<=114)_sharawyLive[n]=tracks;
+    });
     if(mounted)setState((){});
    }catch(_){/* bundled catalogue stays */}
+   finally{_sharawyRefreshing=false;}
   }();
  }
  final Set<String> _expanded={};
@@ -2179,12 +2534,27 @@ class _AudioScreenState extends State<AudioScreen>{
   // good response instantly from local cache, refresh in the background.
   // No blocking spinner on repeat opens; first ever open still loads once.
   Future<List<dynamic>> cachedLoad(String url,String key)async{
-   final prefs=await SharedPreferences.getInstance();
-   final cached=prefs.getString('lib_cache_$key');
+   // Cache on disk, not in SharedPreferences: the full reciters JSON in
+   // prefs slowed every SharedPreferences.getInstance() app-wide. Migrate
+   // any old prefs copy once, then remove it.
+   final dir=await getApplicationSupportDirectory();
+   final file=File(dir.path+'/lib_cache_'+key+'.json');
+   String? cached;
+   try{if(await file.exists())cached=await file.readAsString();}catch(_){}
+   if(cached==null){
+    final prefs=await SharedPreferences.getInstance();
+    cached=prefs.getString('lib_cache_$key');
+    if(cached!=null){
+     try{await file.writeAsString(cached);}catch(_){}
+     await prefs.remove('lib_cache_$key');
+    }
+   }
    Future<void> refresh()async{
     try{
      final fresh=await load(url,key);
-     await prefs.setString('lib_cache_$key',jsonEncode(fresh));
+     try{await file.writeAsString(jsonEncode(fresh));}catch(_){}
+     final prefs=await SharedPreferences.getInstance();
+     await prefs.remove('lib_cache_$key');
      if(cached==null&&mounted)setState((){if(key=='reciters')reciters=Future.value(fresh);else radios=Future.value(fresh);});
     }catch(_){/* keep showing cache; retry button covers first-load failure */}
    }
@@ -2193,7 +2563,7 @@ class _AudioScreenState extends State<AudioScreen>{
     try{return (jsonDecode(cached) as List);}catch(_){}
    }
    final fresh=await load(url,key);
-   await prefs.setString('lib_cache_$key',jsonEncode(fresh));
+   try{await file.writeAsString(jsonEncode(fresh));}catch(_){}
    return fresh;
   }
  Future<void> playRadio(Map r)async{final u=(r['url']??'').toString();if(u.isNotEmpty)await widget.onPlay(u,(r['name']??'إذاعة القرآن').toString(),album:'إذاعات القرآن',isRadio:true);}
@@ -2339,7 +2709,7 @@ class _AudioScreenState extends State<AudioScreen>{
    )),
    Expanded(child:Builder(builder:(c){
      final all=_ibtihalLive[singer]??bundledIbtihalat[singer]??const <List<String>>[];
-     final tracks=all.where((t)=>ibtihalQuery.isEmpty||t[0].contains(ibtihalQuery)).toList();
+     final tracks=all.where((t)=>arabicSearchMatches(t[0],ibtihalQuery)).toList();
      if(tracks.isEmpty)return const Center(child:Text('لا توجد نتائج مطابقة',style:TextStyle(color:pale)));
      return ListView.builder(padding:const EdgeInsets.all(14),itemCount:tracks.length+1,itemBuilder:(c,i){
       if(i==0)return section(singer,'${tracks.length} ابتهال');
@@ -2484,10 +2854,10 @@ class _AudioScreenState extends State<AudioScreen>{
      if(s.hasError)return const Padding(padding:EdgeInsets.all(12),child:Text('الملفات غير متاحة حاليًا'));
      final all=s.data??[];
      final q=(_rareQuery[e.$2]??'').trim();
-     final filtered=q.isEmpty?all:all.where((f)=>archiveTitle(f as Map).contains(q)||(f['name']??'').toString().contains(q)).toList();
+     final filtered=q.isEmpty?all:all.where((f)=>arabicSearchMatches(archiveTitle(f as Map),q)||arabicSearchMatches((f['name']??'').toString(),q)).toList();
      // Huge collections (الشحات/الليثي آلاف الملفات): render at most 300
      // tiles so the app stays light; search covers the whole collection.
-     final shownCount=_rareShown[e.$2]??40;
+     final shownCount=_rareShown[e.$2]??60;
      final shown=filtered.take(shownCount).toList();
      return Column(children:[
       if(e.$1=='الشحات محمد أنور')ListTile(
@@ -2499,7 +2869,7 @@ class _AudioScreenState extends State<AudioScreen>{
        onTap:_playShahatAalaGhashiya,
       ),
       if(all.length>40)Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(
-       onChanged:(v)=>setState((){_rareQuery[e.$2]=v;_rareShown[e.$2]=40;}),
+       onChanged:(v)=>setState((){_rareQuery[e.$2]=v;_rareShown[e.$2]=60;}),
        style:const TextStyle(color:pale,fontSize:13),
        decoration:InputDecoration(
         hintText:'ابحث في ${all.length} تلاوة — ${e.$1}',
@@ -2518,7 +2888,7 @@ class _AudioScreenState extends State<AudioScreen>{
        return audioTile(title:e.$1+' — '+title,url:url,album:'حفلات وتسجيلات خارجية نادرة',dense:true);
       }),
       if(filtered.length>shown.length)Padding(padding:const EdgeInsets.fromLTRB(14,4,14,12),child:OutlinedButton.icon(
-       onPressed:()=>setState(()=>_rareShown[e.$2]=shownCount+60),
+       onPressed:()=>setState(()=>_rareShown[e.$2]=shownCount+100),
        icon:const Icon(Icons.expand_more,color:gold),
        label:const Text('عرض المزيد',style:TextStyle(color:pale)),
        style:OutlinedButton.styleFrom(side:BorderSide(color:gold.withValues(alpha:.45))),
@@ -2532,7 +2902,13 @@ class _AudioScreenState extends State<AudioScreen>{
   // elsharawy.com now blocks automated access, so use the complete
   // archive.org collection of the Shaykh's Khawatir recordings.
   const collection='Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm';
-  final files=await (_sharawyCollection??=archive(collection));
+  List<dynamic> files;
+  try{
+   files=await (_sharawyCollection??=archiveCached(collection));
+  }catch(e){
+   _sharawyCollection=null; // never cache a failed future forever
+   rethrow;
+  }
   final prefix=surahNumber<=50?surahNumber.toString().padLeft(3,'0')+'_':(surahNumber<=60?'051_':'061_');
   final found=<Map<String,String>>[];
   for(final raw in files){
@@ -2977,8 +3353,16 @@ class PrayerScreen extends StatefulWidget{
 }
 class _PrayerScreenState extends State<PrayerScreen>{
  Future<Map<String,dynamic>>? future;Timer? timer;DateTime now=DateTime.now();String status='';bool alertsEnabled=false;bool changing=false;bool permissionDenied=false;String selectedMuezzin='abdulbasit';int preAlertMinutes=10;int iqamaDelayMinutes=15;
- @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();}
- @override void dispose(){timer?.cancel();super.dispose();}
+ @override void initState(){super.initState();future=loadTimes();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted&&widget.active)setState(()=>now=DateTime.now());});_restoreAlerts();
+  PrayerTimeService.locationRevision.addListener(_onLocationRevision);}
+ void _onLocationRevision(){if(mounted)setState(()=>future=loadTimes());}
+ @override void didUpdateWidget(PrayerScreen old){
+  super.didUpdateWidget(old);
+  // Settings changed elsewhere (sounds screen) must not be overwritten by
+  // stale state held here: reload selections when this tab becomes active.
+  if(widget.active&&!old.active){_restoreAlerts();setState(()=>future=loadTimes());}
+ }
+ @override void dispose(){timer?.cancel();PrayerTimeService.locationRevision.removeListener(_onLocationRevision);super.dispose();}
  Future<void> _restoreAlerts()async{
   try{
    await PrayerAlerts.init();
@@ -3382,10 +3766,31 @@ class PrayerAlerts{
  }
  static Future<void> _initialize()async{
   tzdata.initializeTimeZones();
-  final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
-  tz.setLocalLocation(tz.getLocation(deviceTimeZone));
-  final ok=await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')));
+  await refreshTimeZone();
+  final ok=await plugin.initialize(const InitializationSettings(android:AndroidInitializationSettings('ic_stat_zad')),
+   onDidReceiveNotificationResponse:(response){
+    if(response.payload=='zad_update')zadMarkUpdateNotificationTapped();
+   });
   if(ok!=true)throw StateError('تعذر تهيئة الإشعارات');
+ }
+ // Re-read the device timezone (travel/DST while the process stayed alive).
+ // Some OEMs return non-standard names; fall back instead of throwing and
+ // leaving every alarm unscheduled.
+ static Future<void> refreshTimeZone()async{
+  try{
+   tzdata.initializeTimeZones();
+   final deviceTimeZone=await FlutterTimezone.getLocalTimezone();
+   try{
+    tz.setLocalLocation(tz.getLocation(deviceTimeZone));
+   }catch(_){
+    const aliases={'Asia/Calcutta':'Asia/Kolkata','US/Eastern':'America/New_York',
+     'US/Central':'America/Chicago','US/Mountain':'America/Denver',
+     'US/Pacific':'America/Los_Angeles','GMT':'UTC','Etc/GMT':'UTC'};
+    final alias=aliases[deviceTimeZone];
+    if(alias!=null)tz.setLocalLocation(tz.getLocation(alias));
+    else debugPrint('Unknown device timezone kept as-is: $deviceTimeZone');
+   }
+  }catch(e){debugPrint('Timezone refresh failed: $e');}
  }
  // Live diagnostic for the adhan settings screen: permission, exact-alarm
  // capability and how many notifications Android currently holds for us.
@@ -3417,6 +3822,9 @@ class PrayerAlerts{
  static Future<void> disable()async{
   await init();
   await cancelPrayerAlerts();
+  // Native silent windows / Fajr calls must stop too, not just notifications.
+  try{await ZadNative.scheduleSilentWindows(const []);}catch(_){}
+  try{await ZadNative.scheduleFajrCalls(const []);}catch(_){}
   final p=await SharedPreferences.getInstance();
   await p.setBool(_preferenceKey,false);
   await p.remove('prayer_alerts_fingerprint');
@@ -3428,7 +3836,11 @@ class PrayerAlerts{
   final url=chosen['url'];
   if(url!=null){
    try{
-    final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان');
+    // Bounded wait: a stalled muezzin download must not freeze scheduling;
+    // the fallback channel is keyed by sound, so once the file lands the
+    // next schedule creates the correct channel automatically.
+    final path=await OfflineAudio.download(url,'أذان — ${chosen['name']}','الأذان')
+        .timeout(const Duration(minutes:2),onTimeout:()=>null);
     if(path!=null&&await File(path).exists()&&await File(path).length()>10000){
      final external=await _externalSound(path);
      if(external!=null)return external;
@@ -3440,19 +3852,34 @@ class PrayerAlerts{
   // adhan that Android can always play from the APK.
   return const RawResourceAndroidNotificationSound('adhan_abdulbasit');
  }
- static String _adhanChannelId(String selected,bool respectSilent)=>'adhan_${selected}_v10_alarm';
- static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound,{bool respectSilent=true})async{
+ // Said's decision (2026-12-28): the adhan rings even when the phone is
+ // silent, so it always uses the alarm stream. Respect-silent applies to
+ // the pre-prayer reminder and iqama only. The channel id carries the
+ // resolved sound key: Android channel sound is immutable, so a channel
+ // first created with the fallback sound must not lock a URL muezzin to
+ // Abdul Basit forever — when the real file resolves, the key changes and
+ // a fresh channel is created.
+ static String _soundKey(AndroidNotificationSound sound){
+  final raw=sound is RawResourceAndroidNotificationSound?sound.sound
+      :sound is UriAndroidNotificationSound?sound.sound:'default';
+  var h=0x811c9dc5;
+  for(final c in raw.codeUnits){h^=c;h=(h*0x01000193)&0xffffffff;}
+  return h.toRadixString(16).padLeft(8,'0');
+ }
+ static String _adhanChannelId(String selected,AndroidNotificationSound sound)=>
+  'adhan_${selected}_v11_${_soundKey(sound)}_alarm';
+ static Future<void> _createAdhanChannel(String selected,Map<String,String> chosen,AndroidNotificationSound sound)async{
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   if(android==null)return;
   // Android notification channel sound/importance are immutable after first
   // creation. Earlier adhan channels could be created silent (sound not yet
   // resolved / user-lowered importance), so delete them and create a fresh
   // alarm-usage channel with the resolved sound before scheduling.
-  for(final oldId in ['adhan_${selected}_v9_notif','adhan_${selected}_v9_alarm','adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
+  for(final oldId in ['adhan_${selected}_v10_alarm','adhan_${selected}_v9_notif','adhan_${selected}_v9_alarm','adhan_${selected}_v8_alarm','adhan_${selected}_v7_alarm','adhan_${selected}_v6_alarm','adhan_${selected}_v5','adhan_${selected}_v4','adhan_${selected}_v3','adhan_${selected}_v2','adhan_$selected']){
    try{await android.deleteNotificationChannel(oldId);}catch(_){}
   }
   await android.createNotificationChannel(AndroidNotificationChannel(
-   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,sound),'الأذان — ${chosen['name']}',
    description:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,playSound:true,sound:sound,
    enableVibration:true,
@@ -3476,7 +3903,12 @@ class PrayerAlerts{
    final prefs=await SharedPreferences.getInstance();
    final cacheKey='notif_sound_uri_${name}_${await source.length()}';
    final cached=prefs.getString(cacheKey);
-   if(cached!=null&&cached.startsWith('content://'))return UriAndroidNotificationSound(cached);
+   if(cached!=null&&cached.startsWith('content://')){
+    // The user may have cleaned Music/ZadAlAkhira; a stale content:// URI
+    // makes the adhan arrive completely silent. Verify, then re-publish.
+    if(await ZadNative.contentUriExists(cached))return UriAndroidNotificationSound(cached);
+    await prefs.remove(cacheKey);
+   }
    final ext=await getExternalStorageDirectory();
    final base=ext??await getApplicationSupportDirectory();
    final dir=Directory(base.path+'/notification_sounds');
@@ -3511,17 +3943,15 @@ class PrayerAlerts{
  // waiting for a prayer. Returns a human-readable status for the screen.
  static Future<String> scheduleTestAdhan(String selected)async{
   await init();
-  final prefs=await SharedPreferences.getInstance();
-  final respectSilent=prefs.getBool('alert_respect_silent')??true;
   final chosen=muezzinOptions[selected]??muezzinOptions['abdulbasit']!;
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final granted=await android?.requestNotificationsPermission();
   if(granted==false)throw StateError('إذن الإشعارات غير مسموح به من إعدادات الهاتف');
   final exact=await android?.canScheduleExactNotifications()==true;
   final sound=await _resolveSound(chosen);
-  await _createAdhanChannel(selected,chosen,sound,respectSilent:respectSilent);
+  await _createAdhanChannel(selected,chosen,sound);
   final details=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,sound),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بصوت المؤذن المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:sound,category:AndroidNotificationCategory.alarm,
@@ -3531,7 +3961,7 @@ class PrayerAlerts{
   final when=DateTime.now().add(const Duration(seconds:60));
   await plugin.zonedSchedule(9902,'اختبار الأذان — زاد الآخرة','هذا إشعار مجدول حقيقي بصوت المؤذن: ${chosen['name']}',tz.TZDateTime.from(when,tz.local),details,androidScheduleMode:exact?AndroidScheduleMode.exactAllowWhileIdle:AndroidScheduleMode.inexactAllowWhileIdle,uiLocalNotificationDateInterpretation:UILocalNotificationDateInterpretation.absoluteTime);
   final hh=when.hour.toString().padLeft(2,'0'),mm=when.minute.toString().padLeft(2,'0'),ss=when.second.toString().padLeft(2,'0');
-  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\nالقناة: ${_adhanChannelId(selected,respectSilent)} · الصوت: ${chosen['sound']??'adhan_abdulbasit'} · مسار الصوت: منبّه (alarm)\n${await diagnostic()}';
+  return 'تمت جدولة اختبار حقيقي الساعة $hh:$mm:$ss (بعد دقيقة). اقفل الشاشة واستنى الإشعار وصوت الأذان.\nالقناة: ${_adhanChannelId(selected,sound)} · الصوت: ${chosen['sound']??'adhan_abdulbasit'} · مسار الصوت: منبّه (alarm)\n${await diagnostic()}';
  }
  static Future<void> _zoned(int id,String title,String body,DateTime when,NotificationDetails details,AndroidScheduleMode mode)async{
   // A time that passed during the long scheduling pass must be skipped,
@@ -3548,10 +3978,10 @@ class PrayerAlerts{
  // two full cancel+reschedule passes at once, or killing the app during
  // the long sequential cancel phase, could leave today's adhan cancelled
  // and never rescheduled — while the one-shot test button still worked.
- static Future<int> schedule(Map<String,dynamic> todayTimes){
-  return _scheduling??=_schedule(todayTimes).whenComplete(()=>_scheduling=null);
+ static Future<int> schedule(Map<String,dynamic> todayTimes,{bool background=false}){
+  return _scheduling??=_schedule(todayTimes,background:background).whenComplete(()=>_scheduling=null);
  }
- static Future<int> _schedule(Map<String,dynamic> todayTimes)async{
+ static Future<int> _schedule(Map<String,dynamic> todayTimes,{bool background=false})async{
   await init();
   final prefs=await SharedPreferences.getInstance();
   final selected=prefs.getString(selectedMuezzinKey)??'abdulbasit';
@@ -3571,20 +4001,29 @@ class PrayerAlerts{
   final adhanStopMinutes=prefs.getInt('alert_adhan_stop_minutes')??0;
   final fajrCallsEnabled=prefs.getBool('fajr_calls_enabled')??false;
   final fajrCallOffset=prefs.getInt('fajr_calls_offset_minutes')??0;
-  final fajrCallCount=(prefs.getStringList('fajr_calls_list')??[]).length;
+  final fajrList=prefs.getStringList('fajr_calls_list')??[];
+  final fajrCallCount=fajrList.length;
   // Skip the full 30-day reschedule when it already ran today with the
   // same settings and Android still holds the alarms. Re-running it on
   // every app open was the churn that could cancel today's adhan.
   // The version tag forces one reschedule after this update.
-  final fingerprint='2.3.60|$selected|$preMinutes|$iqamaMinutes|$adhanEnabled|$iqamaEnabled|$endMinutes|$duhaEnabled|$lastThirdEnabled|$silentEnabled|$silentMinutes|$respectSilent|$fajrCallsEnabled|$fajrCallOffset|$fajrCallCount|${todayTimes.values.join(',')}';
+  final fingerprint='2.3.62|$selected|$preMinutes|$iqamaMinutes|$adhanEnabled|$iqamaEnabled|$endMinutes|$duhaEnabled|$lastThirdEnabled|$silentEnabled|$silentMinutes|$respectSilent|$fajrCallsEnabled|$fajrCallOffset|${fajrList.join(';')}|${todayTimes.values.join(',')}';
   final todayKey=DateTime.now().toIso8601String().substring(0,10);
   if(prefs.getString('prayer_alerts_fingerprint')==fingerprint&&prefs.getString('prayer_alerts_schedule_day')==todayKey){
    final pending=await plugin.pendingNotificationRequests();
-   if(pending.length>=100)return pending.length;
+   if(pending.length>=100){
+    // Notifications survived, but native silent/Fajr alarms may have been
+    // cleared by a reboot; re-arm them from persisted state (cheap).
+    try{await ZadNative.restoreNativeAlarms();}catch(_){}
+    return pending.length;
+   }
   }
   if(generalVolumeEnabled){try{await ZadNative.setAlarmVolume(generalVolume);}catch(_){}}
   final android=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  final notificationsGranted=await android?.requestNotificationsPermission();
+  // Background renewal cannot show a permission dialog; only check status.
+  final notificationsGranted=background
+      ?await android?.areNotificationsEnabled()
+      :await android?.requestNotificationsPermission();
   if(notificationsGranted==false)throw StateError('إذن الإشعارات مرفوض');
   // Android may return null while the exact-alarm settings screen is opening
   // or on devices where the permission is unavailable. Never interpret null
@@ -3603,12 +4042,12 @@ class PrayerAlerts{
   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
   var adhanSound=await _resolveSound(chosen);
-  try{await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
+  try{await _createAdhanChannel(selected,chosen,adhanSound);}
   catch(e){debugPrint('Adhan channel create failed, fallback raw: $e');
    adhanSound=const RawResourceAndroidNotificationSound('adhan_abdulbasit');
-   await _createAdhanChannel(selected,chosen,adhanSound,respectSilent:respectSilent);}
+   await _createAdhanChannel(selected,chosen,adhanSound);}
   final adhanDetails=NotificationDetails(android:AndroidNotificationDetails(
-   _adhanChannelId(selected,respectSilent),'الأذان — ${chosen['name']}',
+   _adhanChannelId(selected,adhanSound),'الأذان — ${chosen['name']}',
    channelDescription:'تنبيه الأذان بالصوت المختار',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:adhanSound,category:AndroidNotificationCategory.alarm,
@@ -3621,28 +4060,33 @@ class PrayerAlerts{
   final preSound=preMinutes>0?await _prePrayerSound():null;
   if(preMinutes>0){
    final androidPlugin=plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-   for(final oldId in ['prayer_prealert_voice_v7_alarm','prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
+   for(final oldId in ['prayer_prealert_voice_v8_alarm','prayer_prealert_voice_v7_alarm','prayer_prealert_voice_v6_alarm','prayer_prealert_voice_v4','prayer_prealert_voice_v3','prayer_prealert_voice']){
     try{await androidPlugin?.deleteNotificationChannel(oldId);}catch(_){}
    }
+   // Channel audio usage is immutable, so respect-silent needs its own
+   // channel id; toggling the setting then actually changes behaviour.
    try{await androidPlugin?.createNotificationChannel(AndroidNotificationChannel(
-    'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
+    respectSilent?'prayer_prealert_voice_v9_notif':'prayer_prealert_voice_v9_alarm','تذكير صوتي قبل الصلاة',
     description:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
     importance:Importance.max,playSound:true,sound:preSound,
     enableVibration:true,audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    ));}catch(e){debugPrint('Prealert channel create failed: $e');}
   }
   final preDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_prealert_voice_v8_alarm','تذكير صوتي قبل الصلاة',
+   respectSilent?'prayer_prealert_voice_v9_notif':'prayer_prealert_voice_v9_alarm','تذكير صوتي قبل الصلاة',
    channelDescription:'صوت يقول اقترب موعد الصلاة قبل دخول وقتها',
    importance:Importance.max,priority:Priority.max,playSound:true,
    sound:preSound,category:AndroidNotificationCategory.alarm,
    audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
-  const iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(
-   'prayer_iqama_v2','تذكير الإقامة',
+  // Iqama respects silent mode (unlike the adhan itself): notification
+  // usage when respect-silent is on, alarm usage when it is off.
+  final iqamaDetails=NotificationDetails(android:AndroidNotificationDetails(
+   respectSilent?'prayer_iqama_v3_notif':'prayer_iqama_v3_alarm','تذكير الإقامة',
    channelDescription:'تذكير بموعد الإقامة بعد الأذان',
    importance:Importance.high,priority:Priority.high,playSound:false,
+   audioAttributesUsage:respectSilent?AudioAttributesUsage.notification:AudioAttributesUsage.alarm,
    enableVibration:true,
   ));
   const reminderDetails=NotificationDetails(android:AndroidNotificationDetails(
@@ -3725,7 +4169,11 @@ class PrayerAlerts{
   // may still require user confirmation to place calls from background).
   try{await ZadNative.scheduleSilentWindows(silentWindows);}catch(e){debugPrint('Silent windows schedule failed: $e');}
   try{await ZadNative.scheduleFajrCalls(fajrCallTimes);}catch(e){debugPrint('Fajr calls schedule failed: $e');}
-  if(count==0)throw StateError('No upcoming prayer alerts were scheduled');
+  // Silent-windows-only / Fajr-calls-only setups schedule no notifications
+  // but are still a valid activation.
+  if(count==0&&silentWindows.isEmpty&&fajrCallTimes.isEmpty){
+   throw StateError('لا توجد تنبيهات قادمة للجدولة — فعّل الأذان أو التذكير أو الصامت وقت الصلاة أو قائمة الفجر');
+  }
   await prefs.setBool(_preferenceKey,true);
   await prefs.setString('prayer_alerts_fingerprint',fingerprint);
   await prefs.setString('prayer_alerts_schedule_day',todayKey);
@@ -4003,8 +4451,12 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
   if(target>dur)target=dur;
   await widget.player.seek(target);
  }
+ // Elderly-friendly 48dp touch targets in the LIBRARY player only;
+ // the Cairo radio bar (isRadio) keeps its exact current size.
  Widget _seekButton(int seconds,IconData icon,bool enabled)=>IconButton(
   onPressed:enabled?()=>_seekBy(seconds):null,
+  constraints:const BoxConstraints(minWidth:48,minHeight:48),
+  padding:EdgeInsets.zero,
   tooltip:seconds<0?'رجوع 15 ثانية':'تقديم 15 ثانية',
   icon:Stack(alignment:Alignment.center,children:[
    Icon(icon,color:enabled?gold:gold.withValues(alpha:.3),size:30),
@@ -4049,15 +4501,15 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
       ])),
       if(!widget.isRadio)_seekButton(-15,Icons.replay,true),
       Container(
-       width:44,height:44,
+       width:widget.isRadio?44:48,height:widget.isRadio?44:48,
        decoration:BoxDecoration(shape:BoxShape.circle,gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFFF6E7BE),gold]),border:Border.all(color:pale,width:1.2),boxShadow:[BoxShadow(color:gold.withValues(alpha:.4),blurRadius:10)]),
        child:buffering
         ?const Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator(color:ink,strokeWidth:2.6))
-        :IconButton(onPressed:widget.onToggle,tooltip:playing?'إيقاف مؤقت':'تشغيل',padding:EdgeInsets.zero,icon:Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:ink,size:26)),
+        :IconButton(onPressed:widget.onToggle,tooltip:playing?'إيقاف مؤقت':'تشغيل',padding:EdgeInsets.zero,constraints:BoxConstraints(minWidth:widget.isRadio?44:48,minHeight:widget.isRadio?44:48),icon:Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:ink,size:widget.isRadio?26:28)),
       ),
       if(!widget.isRadio)_seekButton(15,Icons.forward,true),
       const SizedBox(width:4),
-      IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.close,color:pale,size:18)),
+      IconButton(onPressed:widget.onClose,tooltip:'إغلاق المشغّل',padding:EdgeInsets.zero,constraints:BoxConstraints(minWidth:widget.isRadio?32:48,minHeight:widget.isRadio?32:48),icon:Icon(Icons.close,color:pale,size:widget.isRadio?18:20)),
      ]),
      if(!widget.isRadio)
      StreamBuilder<Duration>(stream:widget.player.positionStream,builder:(c,posSnap){
@@ -4104,6 +4556,13 @@ class ZadNative{
  static Future<void> scheduleFajrCalls(List<int> times)async{
   try{await _ch.invokeMethod('scheduleFajrCalls',{'times':times});}catch(_){}
  }
+ static Future<void> restoreNativeAlarms()async{
+  try{await _ch.invokeMethod('restoreNativeAlarms');}catch(_){}
+ }
+ static Future<bool> contentUriExists(String uri)async{
+  try{return await _ch.invokeMethod<bool>('contentUriExists',{'uri':uri})??false;}
+  catch(_){return false;}
+ }
  static Future<void> openSettings(String which)async{
   try{await _ch.invokeMethod('openSettings',{'which':which});}catch(_){}
  }
@@ -4128,9 +4587,9 @@ Future<void> zadRunFajrCalls(BuildContext context)async{
  final sim=prefs.getInt('fajr_calls_sim')??1;
  if(list.isEmpty)return;
  for(final entry in list){
-  final parts=entry.split('|');
-  final name=parts.isNotEmpty?parts[0]:'';
-  final number=parts.length>1?parts[1]:'';
+  final cut=entry.lastIndexOf('|');
+  final name=cut>=0?entry.substring(0,cut):entry;
+  final number=cut>=0?entry.substring(cut+1):'';
   if(number.isEmpty)continue;
   if(!context.mounted)return;
   final go=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -4306,13 +4765,14 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
   await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
    backgroundColor:ink2,title:const Text('الأذونات والموثوقية',style:TextStyle(color:pale)),
    content:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-    Text('الإشعارات: ${yn(st['notifications'])}\nالمنبّه الدقيق: ${yn(st['exactAlarm'])}\nالموقع: ${yn(st['location'])}\nجهات الاتصال: ${yn(st['contacts'])}\nالمكالمات: ${yn(st['calls'])}\nاستثناء البطارية: ${yn(st['battery'])}',style:const TextStyle(color:Colors.white70,height:1.8)),
+    Text('الإشعارات: ${yn(st['notifications'])}\nالمنبّه الدقيق: ${yn(st['exactAlarm'])}\nالموقع: ${yn(st['location'])}\nجهات الاتصال: ${yn(st['contacts'])}\nالمكالمات: ${yn(st['calls'])}\nاستثناء البطارية: ${yn(st['battery'])}\nالتحكم في الصامت وقت الصلاة: ${yn(st['dnd'])}',style:const TextStyle(color:Colors.white70,height:1.8)),
     const SizedBox(height:10),
     const Text('للموثوقية: اسمح بالإشعارات والمنبّه الدقيق، واجعل التطبيق «غير مقيد» في البطارية حتى لا يوقفه سامسونج في الخلفية.',style:TextStyle(color:Colors.white54,fontSize:11,height:1.6)),
    ])),
    actions:[
     TextButton(onPressed:(){Navigator.pop(ctx);ZadNative.openSettings('app');},child:const Text('إعدادات التطبيق')),
     TextButton(onPressed:(){Navigator.pop(ctx);openBatteryOptimizationSettings();},child:const Text('البطارية')),
+    TextButton(onPressed:(){Navigator.pop(ctx);ZadNative.openSettings('dnd');},child:const Text('الصامت')),
     FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('تم')),
    ],
   ));
@@ -4388,6 +4848,7 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
      ))),
     _tile(Icons.battery_saver_rounded,'تشغيل البث في الخلفية','منع فصل البث عند تصغير التطبيق',()=>showBackgroundRadioGuide(context)),
     _tile(Icons.restart_alt_outlined,'استعادة الإعدادات الافتراضية','تصفير إعدادات الصلاة والتنبيهات',_reset),
+    _tile(Icons.volunteer_activism_outlined,'شارك الصدقة','بطاقة صدقة جارية تُرسم على هاتفك وتشاركها إن أحببت',()=>showShareSadaqaSheet(context,logoBytes:zadLogoBytes,fixedLink:zadFixedUpdateUrl)),
     _tile(Icons.info_outline_rounded,'حول التطبيق','الإصدار والصدقة الجارية',widget.onAbout),
     _tile(Icons.mail_outline_rounded,'تواصل معنا','أرسل ملاحظة أو اقتراحًا',_contact),
     if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
@@ -4512,7 +4973,7 @@ class _ZadSoundsScreenState extends State<ZadSoundsScreen>{
       IconButton(onPressed:volumeEnabled?()=>setState(()=>volume=(volume+1).clamp(0,10)):null,icon:const Icon(Icons.add_circle,color:ink3)),
       SizedBox(width:30,child:Text('${volume.round()}',style:const TextStyle(color:ink,fontWeight:FontWeight.bold))),
      ]),
-     _switch('احترام وضع الصامت للكل','إذا كان الهاتف صامتًا لا يصدر الأذان صوتًا',respectSilent,(v)=>setState(()=>respectSilent=v)),
+     _switch('احترام وضع الصامت','الأذان يرن حتى لو الهاتف صامتًا، والتذكير قبل الصلاة والإقامة يحترمان وضع الصامت',respectSilent,(v)=>setState(()=>respectSilent=v)),
     ]),
     FilledButton.icon(onPressed:_save,icon:const Icon(Icons.save_outlined),label:const Text('حفظ'),
      style:FilledButton.styleFrom(backgroundColor:ink3,foregroundColor:pale,padding:const EdgeInsets.symmetric(vertical:15))),
@@ -4537,8 +4998,8 @@ class _ZadFajrListScreenState extends State<ZadFajrListScreen>{
    offset=p.getInt('fajr_calls_offset_minutes')??0;
    sim=p.getInt('fajr_calls_sim')??1;
    people=(p.getStringList('fajr_calls_list')??[]).map((e){
-    final parts=e.split('|');
-    return {'name':parts.isNotEmpty?parts[0]:'','number':parts.length>1?parts[1]:''};
+    final cut=e.lastIndexOf('|');
+    return {'name':cut>=0?e.substring(0,cut):e,'number':cut>=0?e.substring(cut+1):''};
    }).toList();
    loading=false;
   });
@@ -4548,7 +5009,7 @@ class _ZadFajrListScreenState extends State<ZadFajrListScreen>{
   await p.setBool('fajr_calls_enabled',enabled);
   await p.setInt('fajr_calls_offset_minutes',offset);
   await p.setInt('fajr_calls_sim',sim);
-  await p.setStringList('fajr_calls_list',people.map((e)=>'${e['name']}|${e['number']}').toList());
+  await p.setStringList('fajr_calls_list',people.map((e)=>"${(e['name']??'').replaceAll('|',' ')}|${e['number']}").toList());
   try{
    if(await PrayerAlerts.isEnabled()){
     final times=await PrayerTimeService.loadToday();
@@ -4568,8 +5029,10 @@ class _ZadFajrListScreenState extends State<ZadFajrListScreen>{
    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
     FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إضافة'))],
   ));
-  if(ok==true&&numC.text.trim().isNotEmpty){
-   setState(()=>people.add({'name':nameC.text.trim().isEmpty?'بدون اسم':nameC.text.trim(),'number':numC.text.trim()}));
+  final name=nameC.text.trim(),number=numC.text.trim();
+  nameC.dispose();numC.dispose();
+  if(ok==true&&number.isNotEmpty){
+   setState(()=>people.add({'name':name.isEmpty?'بدون اسم':name,'number':number}));
    await _save();
   }
  }

@@ -2,6 +2,7 @@ package com.saidelghysh.zad_elakhera
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -23,6 +25,27 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
     private var pendingContactResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        recordFajrCallsExtra(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recordFajrCallsExtra(intent)
+    }
+
+    // Fajr notification tap: Dart consumes this flag on launch/resume and
+    // runs the sequential call list with user confirmation.
+    private fun recordFajrCallsExtra(intent: Intent?) {
+        if (intent?.getBooleanExtra("zad_fajr_calls", false) == true) {
+            getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                .edit().putBoolean("flutter.zad_fajr_calls_pending", true).apply()
+            intent.removeExtra("zad_fajr_calls")
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -64,6 +87,14 @@ class MainActivity : AudioServiceActivity() {
                     "openSettings" -> {
                         openSettings(call.argument<String>("which") ?: "app")
                         result.success(null)
+                    }
+                    "restoreNativeAlarms" -> {
+                        try { ZadNativeAlarms.restore(this) } catch (_: Exception) {}
+                        result.success(null)
+                    }
+                    "contentUriExists" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        result.success(contentUriExists(uri))
                     }
                     "permissionStatus" -> result.success(permissionStatus())
                     "canInstallPackages" -> result.success(canInstallPackages())
@@ -175,63 +206,27 @@ class MainActivity : AudioServiceActivity() {
         } catch (_: Exception) { false }
     }
 
-    private fun alarmPending(action: String, code: Int): PendingIntent {
-        val intent = Intent(this, ZadAlarmReceiver::class.java).setAction(action)
-        return PendingIntent.getBroadcast(
-            this, code, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    private fun scheduleAlarm(action: String, code: Int, atMillis: Long) {
-        val manager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = alarmPending(action, code)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            } else {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            }
-        } catch (_: Exception) {
-            try {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            } catch (_: Exception) {}
-        }
-    }
-
     private fun scheduleSilentWindows(windows: List<Map<String, Any>>) {
-        val manager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        // Cancel the previous batch (codes 8000..8299).
-        for (code in 8000 until 8300) {
-            try { manager.cancel(alarmPending("com.saidelghysh.zad_elakhera.SILENT_ON", code)) } catch (_: Exception) {}
-            try { manager.cancel(alarmPending("com.saidelghysh.zad_elakhera.SILENT_OFF", code)) } catch (_: Exception) {}
+        val pairs = windows.mapNotNull { window ->
+            val start = (window["start"] as? Number)?.toLong()
+            val end = (window["end"] as? Number)?.toLong()
+            if (start == null || end == null) null else start to end
         }
-        var code = 8000
-        for (window in windows.take(100)) {
-            val start = (window["start"] as? Number)?.toLong() ?: continue
-            val end = (window["end"] as? Number)?.toLong() ?: continue
-            if (start > System.currentTimeMillis()) {
-                scheduleAlarm("com.saidelghysh.zad_elakhera.SILENT_ON", code, start)
-            }
-            if (end > System.currentTimeMillis()) {
-                scheduleAlarm("com.saidelghysh.zad_elakhera.SILENT_OFF", code + 150, end)
-            }
-            code++
-        }
+        ZadNativeAlarms.scheduleSilentWindows(this, pairs)
     }
 
     private fun scheduleFajrCalls(times: List<Long>) {
-        val manager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        for (code in 8400 until 8440) {
-            try { manager.cancel(alarmPending("com.saidelghysh.zad_elakhera.FAJR_CALLS", code)) } catch (_: Exception) {}
-        }
-        var code = 8400
-        for (at in times.take(30)) {
-            if (at > System.currentTimeMillis()) {
-                scheduleAlarm("com.saidelghysh.zad_elakhera.FAJR_CALLS", code, at)
-            }
-            code++
-        }
+        ZadNativeAlarms.scheduleFajrCalls(this, times)
+    }
+
+    // A cached MediaStore content:// notification sound can be deleted by
+    // the user (e.g. cleaning Music/ZadAlAkhira); Dart verifies it before
+    // reusing it so the adhan never arrives silent on a stale URI.
+    private fun contentUriExists(uri: String): Boolean {
+        if (uri.isBlank()) return false
+        return try {
+            contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+        } catch (_: Exception) { false }
     }
 
     private fun openSettings(which: String) {
@@ -244,6 +239,7 @@ class MainActivity : AudioServiceActivity() {
             } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 .setData(Uri.parse("package:$packageName"))
             "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            "dnd" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
             "install" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
                     .setData(Uri.parse("package:$packageName"))
@@ -271,7 +267,10 @@ class MainActivity : AudioServiceActivity() {
                 granted(Manifest.permission.ACCESS_COARSE_LOCATION)),
             "contacts" to granted(Manifest.permission.READ_CONTACTS),
             "calls" to granted(Manifest.permission.CALL_PHONE),
-            "battery" to power.isIgnoringBatteryOptimizations(packageName)
+            "battery" to power.isIgnoringBatteryOptimizations(packageName),
+            "dnd" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .isNotificationPolicyAccessGranted)
         )
     }
 }

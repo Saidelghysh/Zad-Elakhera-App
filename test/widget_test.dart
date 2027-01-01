@@ -2,9 +2,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:zad_elakhera/main.dart';
+import 'dart:convert';
+import 'package:zad_elakhera/hero_data.dart';
+import 'package:zad_elakhera/logo_data.dart';
+import 'package:zad_elakhera/opening_pages_data.dart';
+import 'package:zad_elakhera/prayer_mosque_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('hijri conversion inside and outside the Umm al-Qura table', () {
+    // Verified table date: 19 Dec 2026 = 10 Rajab 1448.
+    expect(hijriFromGregorian(DateTime(2026, 12, 19)), (1448, 7, 10));
+    // Outside the table it must fall back, never throw RangeError.
+    expect(hijriFromGregorian(DateTime(2010, 6, 15)).$1, 1431);
+    expect(hijriFromGregorian(DateTime(2050, 1, 1)).$1, 1472);
+  });
+
+  test('version comparison includes build number', () {
+    expect(zadIsNewerVersion('v2.3.61', '2.3.60+93'), isTrue);
+    expect(zadIsNewerVersion('v2.3.61+94', '2.3.61+93'), isTrue);
+    expect(zadIsNewerVersion('v2.3.61', '2.3.61+94'), isFalse);
+    expect(zadIsNewerVersion('v2.3.60', '2.3.61+94'), isFalse);
+  });
+
+  test('safe version file name', () {
+    expect(zadSafeVersionForFile('v2.3.61-rc1'), '2.3.61');
+    expect(zadSafeVersionForFile('v2.3.61+94'), '2.3.61');
+  });
+
+
+  test('embedded images keep expected formats and stay light', () {
+    bool isWebp(List<int> b) =>
+        String.fromCharCodes(b.sublist(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(b.sublist(8, 12)) == 'WEBP';
+    // Logo: lossless WebP (pixel-identical to the former PNG), hero/prayer
+    // already WebP; opening Madani pages stay untouched JPEG.
+    expect(isWebp(base64Decode(zadLogoWebpBase64)), isTrue);
+    expect(base64Decode(zadLogoWebpBase64).length, lessThan(50000));
+    expect(isWebp(base64Decode(umayyadSunsetWebpBase64)), isTrue);
+    expect(isWebp(base64Decode(prayerMosqueWebpBase64)), isTrue);
+    for (final page in [openingPage1Base64, openingPage2Base64]) {
+      final bytes = base64Decode(page);
+      expect(bytes.sublist(0, 2), [0xFF, 0xD8]); // JPEG SOI, never recompressed
+    }
+  });
+
   testWidgets('home screen presents the app dedication and main sections', (tester) async {
     // Idle player: never loaded, so no platform audio is touched in tests.
     final player = AudioPlayer();

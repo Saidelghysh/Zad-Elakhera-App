@@ -1,2 +1,2 @@
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_zad,@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />
+    tools:keep="@drawable/ic_stat_zad,@drawable/zad_widget_bg,@layout/zad_widget,@xml/zad_widget_info,@mipmap/ic_launcher_zad,@mipmap/ic_launcher_zad_round,@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />
