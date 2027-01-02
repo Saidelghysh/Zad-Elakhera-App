@@ -156,7 +156,8 @@ void main() {
     expect(find.text('تقدم الختمة'), findsOneWidget);
     expect(find.text('القراءة الحالية'), findsOneWidget);
     expect(find.text('متابعة القراءة'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('خَيْرُكُمْ'), 300);
+    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('تقدم الأجزاء'), findsOneWidget);
     expect(find.textContaining('خَيْرُكُمْ'), findsOneWidget);
     expect(find.textContaining('أحمد'), findsNothing);
