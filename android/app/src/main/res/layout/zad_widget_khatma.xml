@@ -15,7 +15,7 @@
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="✦" android:textColor="#E7C87E" android:textSize="13sp"/>
     </LinearLayout>
-    <View android:layout_width="match_parent" android:layout_height="1dp"
+    <TextView android:layout_width="match_parent" android:layout_height="1dp"
         android:layout_marginTop="5dp" android:layout_marginBottom="7dp"
         android:background="@drawable/zad_widget_divider"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
@@ -24,7 +24,7 @@
             android:orientation="vertical" android:gravity="center"
             android:padding="6dp" android:background="@drawable/zad_widget_arch">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="📖" android:textSize="18sp"/>
+                android:text="✦" android:textSize="18sp"/>
             <TextView android:id="@+id/zad_widget_khatma_percent" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="0٪" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
