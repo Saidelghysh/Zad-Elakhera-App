@@ -1,21 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/zad_widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="12dp"
-    android:background="@drawable/zad_widget_bg">
-    <TextView android:id="@+id/zad_widget_title"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="زاد الآخرة" android:textColor="#D6B46A"
-        android:textSize="13sp" android:textStyle="bold"/>
-    <TextView android:id="@+id/zad_widget_next"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="الصلاة القادمة" android:textColor="#F0DDAA"
-        android:textSize="17sp" android:textStyle="bold"/>
-    <TextView android:id="@+id/zad_widget_time"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center"
+    android:padding="12dp" android:background="@drawable/zad_widget_bg">
+    <TextView android:id="@+id/zad_widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="زاد الآخرة" android:textColor="#D6B46A" android:textSize="13sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/zad_widget_next" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="الصلاة القادمة" android:textColor="#F0DDAA" android:textSize="17sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/zad_widget_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="--:--" android:textColor="#FFFFFF" android:textSize="20sp"/>
+    <TextView android:id="@+id/zad_widget_times" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="" android:textColor="#F0DDAA" android:textSize="11sp"/>
+    <TextView android:id="@+id/zad_widget_radio" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:paddingLeft="14dp" android:paddingRight="14dp"
+        android:paddingTop="5dp" android:paddingBottom="5dp"
+        android:text="▶ إذاعة القرآن الكريم من القاهرة" android:textColor="#04231A"
+        android:textSize="12sp" android:textStyle="bold" android:background="#D6B46A"/>
 </LinearLayout>
