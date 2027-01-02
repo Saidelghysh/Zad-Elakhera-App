@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:zad_elakhera/main.dart';
@@ -91,6 +92,29 @@ void main() {
     expect(find.text('الأصوات والتنبيهات'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('قائمة الفجر'), 200);
     expect(find.text('قائمة الفجر'), findsOneWidget);
+  });
+
+  testWidgets('Quran screen search finds a reciter by name', (tester) async {
+    // Said 2027-01-02: «البحث مش شغال» — the search only filtered the
+    // seven section titles, so a reciter name matched nothing.
+    SharedPreferences.setMockInitialValues({});
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => '/tmp',
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Directionality(textDirection: TextDirection.rtl,
+        child: Scaffold(body: AudioScreen(onPlay: (u, t, {album = '', isRadio = false}) async {})))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('القرآن الكريم'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'المنشاوي');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('محمد صديق المنشاوي'), findsWidgets);
+    expect(find.text('لا توجد نتائج مطابقة'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'شبيب');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('محمد شبيب'), findsWidgets);
   });
 }
 
