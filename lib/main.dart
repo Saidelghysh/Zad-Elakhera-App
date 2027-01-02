@@ -35,6 +35,7 @@ import 'catalogue_data.dart';
 import 'pre_prayer_sound.dart';
 import 'arabic_search.dart';
 import 'share_sadaqa.dart';
+import 'khatma.dart';
 
 const ink=Color(0xFF04231A), ink2=Color(0xFF073B2A), ink3=Color(0xFF0B4F36);
 const gold=Color(0xFFD6B46A), pale=Color(0xFFF0DDAA), paper=Color(0xFFF7F0E2);
@@ -465,7 +466,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  // Startup verse plays with no on-screen player bar (Said: it shrinks the
  // Mushaf). Any user-started audio/radio clears this and shows the bar.
  bool _hidePlayerBar=false;
- String _curUrl='';bool _wantPlay=false;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;Timer? _stableTimer;
+ String _curUrl='';bool _wantPlay=false;Duration _resumePos=Duration.zero;int _retryCount=0;Timer? _retryTimer;Timer? _stallTimer;Timer? _stableTimer;
  // Guards against the reconnect loop found in 2.3.21+45: player.stop()
  // inside _loadAndPlay emitted idle, which scheduled a reconnect that
  // restarted loading before the stream ever became ready (faster cut).
@@ -486,7 +487,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  @override void didChangeAppLifecycleState(AppLifecycleState state){
   // Returning to the app: if live radio should be playing but the stream
   // died while minimized, reconnect immediately instead of staying silent.
-  if(state==AppLifecycleState.resumed&&radio&&_wantPlay&&audioReadyState&&!(player.playing&&player.processingState==ProcessingState.ready)){_retryTimer?.cancel();_stallTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;if(_isCairoRadio){_radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;_curUrl=_cairoSources[_radioSourceIndex];}_loadAndPlay();}
+  if(state==AppLifecycleState.resumed&&_wantPlay&&_curUrl.startsWith('http')&&audioReadyState&&!(player.playing&&player.processingState==ProcessingState.ready)){_retryTimer?.cancel();_stallTimer?.cancel();_connectTimer?.cancel();_loading=false;_loadGen++;if(!radio)_resumePos=player.position;if(_isCairoRadio){_radioSourceIndex=(_radioSourceIndex+1)%_cairoSources.length;_curUrl=_cairoSources[_radioSourceIndex];}_loadAndPlay();}
  }
  Future<void> _playStartupVerse()async{
   try{
@@ -503,17 +504,17 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   // background-media service starting successfully.
   player=AudioPlayer(audioLoadConfiguration:const AudioLoadConfiguration(
    androidLoadControl:AndroidLoadControl(
-    minBufferDuration:Duration(seconds:30),
-    maxBufferDuration:Duration(seconds:60),
+    minBufferDuration:Duration(seconds:60),
+    maxBufferDuration:Duration(seconds:180),
     bufferForPlaybackDuration:Duration(seconds:3),
-    bufferForPlaybackAfterRebufferDuration:Duration(seconds:10),
+    bufferForPlaybackAfterRebufferDuration:Duration(seconds:5),
     prioritizeTimeOverSizeThresholds:true,
    ),
    darwinLoadControl:DarwinLoadControl(preferredForwardBufferDuration:Duration(seconds:60)),
   ));
   player.playbackEventStream.listen((event) {}, onError:(Object e, StackTrace st) {
    debugPrint('Audio stream error: $e');
-   if(radio&&_wantPlay){_loading=false;_loadGen++;if(mounted)setState(()=>_radioError=true);_scheduleReconnect();}
+   if(_wantPlay&&_curUrl.startsWith('http')){_loading=false;_loadGen++;if(radio&&mounted)setState(()=>_radioError=true);_scheduleReconnect();}
   });
   player.playerStateStream.listen((state){
    if(_loading)return; // stop()/setAudioSource transients must not reconnect
@@ -524,9 +525,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     // momentary ready blip between reconnect attempts.
     _stableTimer?.cancel();
     _stableTimer=Timer(const Duration(seconds:30),(){
-     if(radio&&_wantPlay&&player.playing&&player.processingState==ProcessingState.ready)_retryCount=0;
+     if(_wantPlay&&player.playing&&player.processingState==ProcessingState.ready)_retryCount=0;
     });
-   } else if(state.processingState==ProcessingState.buffering&&radio&&_wantPlay){
+   } else if(state.processingState==ProcessingState.buffering&&_wantPlay&&_curUrl.startsWith('http')){
     // Patient stall watchdog: give the stream real time to recover on its
     // own before forcing a fresh connection (new redirect token). A
     // transient pause (minimizing, switching apps, audio focus) must NEVER
@@ -535,9 +536,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
     _stallTimer?.cancel();
     final wait=_retryCount==0?20:math.min(40,20+_retryCount*5);
     _stallTimer=Timer(Duration(seconds:wait),(){
-     if(radio&&_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering){
+     if(_wantPlay&&!_loading&&player.processingState==ProcessingState.buffering){
       // Never leave an endless spinner: surface error + retry in the UI.
-      if(mounted)setState(()=>_radioError=true);
+      if(radio&&mounted)setState(()=>_radioError=true);
       _scheduleReconnect();
      }
     });
@@ -567,7 +568,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
  }
  Future<void> play(String url,String name,{String album='زاد الآخرة',bool isRadio=false,bool isCairo=false,bool silentFail=false,bool hideBar=false})async{
   _retryTimer?.cancel();_stallTimer?.cancel();_stableTimer?.cancel();_connectTimer?.cancel();_retryCount=0;_loading=false;_loadGen++;
-  _curUrl=url;radio=isRadio;_isCairoRadio=isRadio&&isCairo;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
+  _resumePos=Duration.zero;_curUrl=url;radio=isRadio;_isCairoRadio=isRadio&&isCairo;title=name;subtitle=album;_wantPlay=true;_hidePlayerBar=hideBar;if(isRadio)_radioError=false;
   if(mounted)setState((){});
   await _loadAndPlay(first:true,silentFail:silentFail);
   if(isRadio&&mounted){
@@ -640,14 +641,15 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
    // or finishes, which kept _loading=true for the whole stream and
    // disabled the stall watchdog/reconnect (connecting forever / instant
    // cut on minimize with no recovery).
+   if(!radio&&_resumePos>Duration.zero){try{await player.seek(_resumePos);}catch(_){}}
    _loading=false;
    unawaited(player.play().catchError((Object e){
     debugPrint('play() failed: $e');
-    if(radio&&_wantPlay){if(mounted)setState(()=>_radioError=true);_scheduleReconnect();}
+    if(_wantPlay&&_curUrl.startsWith('http')){if(radio&&mounted)setState(()=>_radioError=true);_scheduleReconnect();}
    }));
   }catch(e,st){
    debugPrint('Audio playback failed for $_curUrl: $e\n$st');
-   if(radio&&_wantPlay){_loading=false;if(first&&mounted)setState(()=>_radioError=true);_scheduleReconnect();}
+   if(_wantPlay&&_curUrl.startsWith('http')){_loading=false;if(first&&radio&&mounted)setState(()=>_radioError=true);_scheduleReconnect();}
    else if(first&&!silentFail)_messengerKey.currentState?.showSnackBar(SnackBar(content:Text(radio?'البث المباشر يحتاج إلى اتصال بالإنترنت':'تعذر تشغيل الصوت، تحقق من الاتصال أو حمّل المقطع أوفلاين')));
   }finally{
    if(gen==_loadGen)_loading=false;
@@ -680,14 +682,15 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   }
  }
  void _scheduleReconnect(){
-  if(!radio||!_wantPlay||_curUrl.isEmpty||_loading)return;
+  if(!_wantPlay||!_curUrl.startsWith('http')||_loading)return;
+  if(!radio&&player.position>Duration.zero)_resumePos=player.position;
   if(_retryTimer?.isActive??false)return;
   // Never interrupt a stream that is actually playing.
   if(player.playing&&player.processingState==ProcessingState.ready)return;
   _retryCount++;
   // Bounded retries: after ~40 attempts the error UI with its retry button
   // is the way back, instead of an endless 30s loop on a dead network.
-  if(_retryCount>40){if(mounted)setState(()=>_radioError=true);return;}
+  if(_retryCount>60){if(radio&&mounted)setState(()=>_radioError=true);return;}
   // Switch to the next Cairo source on failure, like the website does.
   // Non-Cairo stations keep their own URL.
   if(_isCairoRadio){
@@ -696,9 +699,9 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
   }
   const delays=[1,2,4,8,15,30,60];
   final delay=Duration(seconds:delays[math.min(_retryCount-1,delays.length-1)]);
-  debugPrint('Radio reconnect #$_retryCount in ${delay.inSeconds}s');
+  debugPrint('Audio reconnect #$_retryCount in ${delay.inSeconds}s resume=$_resumePos');
   _retryTimer=Timer(delay,(){
-   if(_wantPlay&&radio&&!_loading&&!(player.playing&&player.processingState==ProcessingState.ready))_loadAndPlay();
+   if(_wantPlay&&!_loading&&!(player.playing&&player.processingState==ProcessingState.ready))_loadAndPlay();
   });
  }
  @override Widget build(BuildContext context){
@@ -1505,6 +1508,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    HomeTile(icon:Icons.mosque_rounded,title:'مواقيت الصلاة',sub:'حسب موقعك',tap:()=>widget.go(3)),
    HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
    HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const QiblaScreen()))),
+   HomeTile(icon:Icons.auto_stories_rounded,title:'الختمة',sub:'تتبع وردك اليومي',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KhatmaScreen(onContinue:(){Navigator.pop(context);widget.go(1);},surahLabel:(pg){try{final r=getPageData(pg).first;return '${_MushafScreenState.surahNames[int.parse(r['surah'].toString())-1]} • الآية ${r['start']}';}catch(_){return 'الصفحة $pg';}})))),
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,20),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
    Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
@@ -1711,7 +1715,7 @@ class _MushafScreenState extends State<MushafScreen>{
  }
  Future<void> savePage(int v) async {
   final prefs=await SharedPreferences.getInstance();
-  await prefs.setInt('last_mushaf_page',v);
+  await prefs.setInt('last_mushaf_page',v);khatmaRecordPage(v);
  }
  void goToPage(int value){
   final next=value.clamp(1,604).toInt();
@@ -3507,6 +3511,7 @@ class _PrayerScreenState extends State<PrayerScreen>{
    SizedBox(height:252,width:double.infinity,child:Stack(children:[
     Positioned.fill(child:ClipPath(clipper:_MihrabClipper(),child:Stack(children:[
      Positioned.fill(child:Image.memory(prayerMosqueBytes,fit:BoxFit.cover,cacheWidth:1080)),
+     Positioned.fill(child:Container(color:switch(current){'الفجر'=>const Color(0x33FFD76A),'الظهر'||'العصر'=>const Color(0x1AFFF3C4),'المغرب'=>const Color(0x40FF9A3C),_=>const Color(0x59020D24)})),
      Positioned.fill(child:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.42,.72,1],colors:[Colors.transparent,Colors.transparent,Color(0xB3032A1E),Color(0xF2032A1E)])))),
     ]))),
     Positioned.fill(child:CustomPaint(painter:_MihrabFramePainter())),
@@ -4753,56 +4758,12 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
     final dt=DateTime(now.year,now.month,now.day,int.parse(p[0]),int.parse(p[1]));
     if(dt.isAfter(now)){nextName=names[i];nextTime=times[keys[i]].toString();break;}
    }
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setString('widget_times',[for(final k in keys)PrayerTimeService.displayTime(times[k].toString())].join(' • '));
    await ZadNative.updateWidget(nextName,PrayerTimeService.displayTime(nextTime));
   }catch(_){}
   final ok=await ZadNative.requestPinWidget();
   _msg(ok?'اختر مكان الويدجت على الشاشة الرئيسية.':'إذا لم تظهر نافذة الإضافة، اضغط مطولًا على الشاشة الرئيسية ← الويدجت ← زاد الآخرة.');
- }
- Future<void> _permissions()async{
-  final st=await ZadNative.permissionStatus();
-  if(!mounted)return;
-  String yn(bool? v)=>v==true?'مسموح ✓':'غير مسموح';
-  await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-   backgroundColor:ink2,title:const Text('الأذونات والموثوقية',style:TextStyle(color:pale)),
-   content:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-    Text('الإشعارات: ${yn(st['notifications'])}\nالمنبّه الدقيق: ${yn(st['exactAlarm'])}\nالموقع: ${yn(st['location'])}\nجهات الاتصال: ${yn(st['contacts'])}\nالمكالمات: ${yn(st['calls'])}\nاستثناء البطارية: ${yn(st['battery'])}\nالتحكم في الصامت وقت الصلاة: ${yn(st['dnd'])}',style:const TextStyle(color:Colors.white70,height:1.8)),
-    const SizedBox(height:10),
-    const Text('للموثوقية: اسمح بالإشعارات والمنبّه الدقيق، واجعل التطبيق «غير مقيد» في البطارية حتى لا يوقفه سامسونج في الخلفية.',style:TextStyle(color:Colors.white54,fontSize:11,height:1.6)),
-   ])),
-   actions:[
-    TextButton(onPressed:(){Navigator.pop(ctx);ZadNative.openSettings('app');},child:const Text('إعدادات التطبيق')),
-    TextButton(onPressed:(){Navigator.pop(ctx);openBatteryOptimizationSettings();},child:const Text('البطارية')),
-    TextButton(onPressed:(){Navigator.pop(ctx);ZadNative.openSettings('dnd');},child:const Text('الصامت')),
-    FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('تم')),
-   ],
-  ));
- }
- Future<void> _reset()async{
-  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-   backgroundColor:ink2,title:const Text('استعادة الإعدادات الافتراضية',style:TextStyle(color:pale)),
-   content:const Text('سيتم تصفير طريقة الحساب وفروق الدقائق وصيغة الوقت واللغة وإعدادات الأصوات والتنبيهات وقائمة الفجر. لن تُحذف التحميلات أو علامات المصحف.',style:TextStyle(color:Colors.white70,height:1.6)),
-   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
-    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('استعادة'))],
-  ));
-  if(ok!=true)return;
-  final prefs=await SharedPreferences.getInstance();
-  const keys=['calc_method','time_24h','app_language','startup_verse_enabled',
-   'alert_adhan_enabled','alert_iqama_enabled','alert_end_minutes','alert_duha_enabled',
-   'alert_last_third_enabled','alert_silent_prayer_enabled','alert_silent_minutes',
-   'alert_respect_silent','alert_general_volume_enabled','alert_general_volume',
-   'alert_adhan_stop_minutes','fajr_calls_enabled','fajr_calls_offset_minutes',
-   'fajr_calls_sim','fajr_calls_list'];
-  for(final k in keys)await prefs.remove(k);
-  for(final k in ['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'])await prefs.remove('offset_$k');
-  await prefs.setInt(PrayerAlerts.preAlertKey,10);
-  await prefs.setInt(PrayerAlerts.iqamaDelayKey,15);
-  await _load();await _reschedule();
-  _msg('تمت استعادة الإعدادات الافتراضية.');
- }
- Future<void> _contact()async{
-  final uri=Uri.parse('mailto:m.saidelghysh@gmail.com?subject=${Uri.encodeComponent('زاد الآخرة — تواصل معنا')}');
-  if(await canLaunchUrl(uri)){await launchUrl(uri);}
-  else{widget.onShare();}
  }
  @override Widget build(BuildContext context){
   if(loading)return const Scaffold(backgroundColor:ink,body:Center(child:CircularProgressIndicator(color:gold)));
@@ -4813,18 +4774,11 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
     Center(child:zadLogo(64)),const SizedBox(height:8),
     const Center(child:Text('زاد الآخرة',style:TextStyle(color:pale,fontSize:20,fontWeight:FontWeight.bold))),
     const SizedBox(height:18),
+    const Padding(padding:EdgeInsets.only(bottom:10),child:Text('الصلاة والتنبيهات',style:TextStyle(color:gold,fontWeight:FontWeight.bold,fontSize:14))),
     _tile(Icons.calculate_outlined,'طريقة الحساب',calcMethod=='auto'?'تلقائي حسب الموقع':calcMethod,_calcMethod),
     _tile(Icons.more_time_outlined,'تعديل أوقات الصلاة (دقائق)','تقديم أو تأخير كل صلاة',_offsets),
     _tile(Icons.location_on_outlined,'الموقع',PrayerTimeService.locationLabel,_location),
     _tile(Icons.volume_up_outlined,'الأصوات والتنبيهات','الأذان والتذكيرات والصامت والضحى والثلث الأخير',_sounds),
-    _tile(Icons.language_outlined,'اللغة',language=='ar'?'العربية':'English',()async{
-     final v=await _pick('اللغة',const{'ar':'العربية','en':'English'},language);
-     if(v==null)return;
-     final prefs=await SharedPreferences.getInstance();
-     await prefs.setString('app_language',v);
-     PrayerTimeService.language=v;setState(()=>language=v);
-     _msg(v=='ar'?'تم اختيار العربية.':'English selected. Restart the app to apply direction.');
-    }),
     _tile(Icons.schedule_outlined,'صيغة الوقت',use24?'24 ساعة':'12 ساعة',()async{
      final v=await _pick('صيغة الوقت',const{'24':'24 ساعة','12':'12 ساعة (ص/م)'},use24?'24':'12');
      if(v==null)return;
@@ -4834,8 +4788,8 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
      _msg('تم حفظ صيغة الوقت.');
     }),
     _tile(Icons.wb_twilight_outlined,'قائمة الفجر','الاتصال بمن تحب إيقاظهم لصلاة الفجر',_fajr),
+    const Padding(padding:EdgeInsets.only(top:8,bottom:10),child:Text('التطبيق',style:TextStyle(color:gold,fontWeight:FontWeight.bold,fontSize:14))),
     _tile(Icons.widgets_outlined,'إضافة ويدجت','الصلاة القادمة على الشاشة الرئيسية',_widget),
-    _tile(Icons.verified_user_outlined,'الأذونات والموثوقية','الإشعارات والمنبّه الدقيق والبطارية',_permissions),
     _tile(Icons.system_update_alt_rounded,'التحقق من التحديث','تنزيل أحدث إصدار داخل التطبيق',widget.onUpdate),
     _tile(Icons.share_rounded,'نشر التطبيق ومشاركته','شارك رابط التحميل صدقة جارية',widget.onShare),
     Padding(padding:const EdgeInsets.only(bottom:10),child:Material(color:paper,borderRadius:BorderRadius.circular(28),
@@ -4847,10 +4801,8 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
       onChanged:(v)async{setState(()=>startupVerse=v);final prefs=await SharedPreferences.getInstance();await prefs.setBool('startup_verse_enabled',v);},
      ))),
     _tile(Icons.battery_saver_rounded,'تشغيل البث في الخلفية','منع فصل البث عند تصغير التطبيق',()=>showBackgroundRadioGuide(context)),
-    _tile(Icons.restart_alt_outlined,'استعادة الإعدادات الافتراضية','تصفير إعدادات الصلاة والتنبيهات',_reset),
     _tile(Icons.volunteer_activism_outlined,'شارك الصدقة','بطاقة صدقة جارية تُرسم على هاتفك وتشاركها إن أحببت',()=>showShareSadaqaSheet(context,logoBytes:zadLogoBytes,fixedLink:zadFixedUpdateUrl)),
     _tile(Icons.info_outline_rounded,'حول التطبيق','الإصدار والصدقة الجارية',widget.onAbout),
-    _tile(Icons.mail_outline_rounded,'تواصل معنا','أرسل ملاحظة أو اقتراحًا',_contact),
     if(status.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(status,textAlign:TextAlign.center,style:const TextStyle(color:pale,fontSize:12))),
    ]),
   );
