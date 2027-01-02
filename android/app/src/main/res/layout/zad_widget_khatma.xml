@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Khatma + radio widget: real progress from the saved Mushaf page. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/zad_widget_khatma_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:layoutDirection="rtl"
+    android:padding="12dp" android:background="@drawable/zad_widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="✦" android:textColor="#E7C87E" android:textSize="13sp"/>
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:gravity="center" android:text="خَتْمَة — زاد الآخرة"
+            android:textColor="#F2D98C" android:textSize="15sp" android:textStyle="bold"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="✦" android:textColor="#E7C87E" android:textSize="13sp"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="1dp"
+        android:layout_marginTop="5dp" android:layout_marginBottom="7dp"
+        android:background="@drawable/zad_widget_divider"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal">
+        <LinearLayout android:layout_width="104dp" android:layout_height="match_parent"
+            android:orientation="vertical" android:gravity="center"
+            android:padding="6dp" android:background="@drawable/zad_widget_arch">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="✦" android:textSize="18sp"/>
+            <TextView android:id="@+id/zad_widget_khatma_percent" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="0٪" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="تقدم الختمة" android:textColor="#F2D98C" android:textSize="11sp" android:textStyle="bold"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginStart="8dp" android:orientation="vertical" android:gravity="center_vertical">
+            <TextView android:id="@+id/zad_widget_khatma_page" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="الصفحة 1 من 604" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/zad_widget_khatma_juz" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="الجزء 1 من 30" android:textColor="#CFE3D6" android:textSize="13sp"/>
+            <TextView android:id="@+id/zad_widget_khatma_next" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="" android:textColor="#F2D98C" android:textSize="13sp" android:textStyle="bold"/>
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/zad_widget_khatma_radio" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:paddingTop="7dp" android:paddingBottom="7dp"
+        android:gravity="center"
+        android:text="▶  إذاعة القرآن الكريم من القاهرة" android:textColor="#04231A"
+        android:textSize="13sp" android:textStyle="bold" android:background="@drawable/zad_widget_radio"/>
+</LinearLayout>
