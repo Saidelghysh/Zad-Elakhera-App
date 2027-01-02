@@ -138,7 +138,7 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('تقدم الختمة', style: TextStyle(color: Colors.white70, fontSize: 12)),
                   RichText(text: TextSpan(children: [
-                    TextSpan(text: '${(pct * 100).round()}', style: const TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.bold, height: 1.1)),
+                    TextSpan(text: '${(pct * 100).round()}', style: const TextStyle(color: Colors.white, fontSize: 42, fontWeight: FontWeight.bold, height: 1.1)),
                     const TextSpan(text: '%', style: TextStyle(color: _gold, fontSize: 26, fontWeight: FontWeight.bold)),
                   ])),
                   Text('$doneJuz من 30 جزءًا', style: const TextStyle(color: _pale, fontSize: 13)),
@@ -148,9 +148,9 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
                     child: Text('متبقي ${30 - doneJuz} أجزاء', style: const TextStyle(color: _pale, fontSize: 11))),
                 ])),
                 // Thick gold ring, book on a rehal
-                SizedBox(width: 126, height: 126, child: Stack(alignment: Alignment.center, children: [
-                  CustomPaint(size: const Size(126, 126), painter: _RingPainter(pct)),
-                  CustomPaint(size: const Size(62, 52), painter: _RehalPainter(_pale)),
+                SizedBox(width: 116, height: 116, child: Stack(alignment: Alignment.center, children: [
+                  CustomPaint(size: const Size(116, 116), painter: _RingPainter(pct)),
+                  CustomPaint(size: const Size(58, 48), painter: _RehalPainter(_pale)),
                 ])),
                 const SizedBox(width: 12),
                 // Stats column with divider (end side, as in the design)
@@ -224,7 +224,7 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
         )),
         // ===== Daily goal + week activity, side by side =====
         Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-          child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          child: SizedBox(height: 164, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [const Icon(Icons.track_changes, color: _goldDeep, size: 18), const SizedBox(width: 6),
               const Text('هدف اليوم', style: TextStyle(color: _ink, fontWeight: FontWeight.bold, fontSize: 15)),
