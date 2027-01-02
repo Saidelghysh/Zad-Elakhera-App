@@ -37,13 +37,95 @@ object ZadWidgets {
             val ids = manager.getAppWidgetIds(ComponentName(context, cls))
             for (id in ids) update(context, manager, id, kind)
         }
+        // Re-arm the refresh alarm every time we render, whatever woke us
+        // (launcher period, prayer alarm, boot, app update, app open).
+        try { scheduleNextRefresh(context) } catch (_: Exception) {}
+    }
+
+    // One prayer from the 31-day schedule Dart writes to
+    // 'flutter.widget_schedule': epoch|name|displayTime|six display times.
+    private data class Entry(val at: Long, val name: String, val time: String, val six: List<String>)
+
+    private fun scheduleEntries(context: Context): List<Entry> {
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val raw = prefs.getString("flutter.widget_schedule", "") ?: ""
+        return raw.split("\n").mapNotNull { line ->
+            val p = line.split("|")
+            if (p.size != 4) null
+            else {
+                val at = p[0].toLongOrNull() ?: return@mapNotNull null
+                Entry(at, p[1], p[2], p[3].split(","))
+            }
+        }
+    }
+
+    // The prayer the widget should show now: the first scheduled prayer
+    // that has not passed (kept for 45s after its time so the widget can
+    // say "حان وقت الصلاة", then the refresh alarm flips it). Falls back
+    // to recomputing from the stored six display times for installs that
+    // have not opened the app since this update.
+    private fun nextEntry(context: Context): Entry? {
+        val now = System.currentTimeMillis()
+        scheduleEntries(context).firstOrNull { it.at > now - 45_000 }?.let { return it }
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val six = (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
+        if (six.size != 6) return null
+        val names = listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء")
+        val idx = listOf(0, 2, 3, 4, 5)
+        for (dayOffset in 0..1) {
+            for (i in names.indices) {
+                val at = epochForDisplay(six[idx[i]], dayOffset) ?: continue
+                if (at > now - 45_000) return Entry(at, names[i], six[idx[i]], six)
+            }
+        }
+        return null
+    }
+
+    private fun epochForDisplay(time: String, dayOffset: Int): Long? {
+        return try {
+            val parts = time.trim().split(" ")
+            val hm = parts[0].split(":")
+            var hour = hm[0].toInt()
+            val minute = hm[1].toInt()
+            if (parts.size > 1) {
+                if (parts[1].startsWith("م") && hour < 12) hour += 12
+                if (parts[1].startsWith("ص") && hour == 12) hour = 0
+            }
+            val cal = java.util.Calendar.getInstance()
+            cal.add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+            cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+            cal.set(java.util.Calendar.MINUTE, minute)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            cal.timeInMillis
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Wake up just after the shown prayer passes (to roll to the next
+    // one) and at least every 15 minutes (to keep "متبقي" honest). The
+    // receiver re-renders all three widgets and re-arms this alarm, so
+    // the chain survives without the app ever opening.
+    fun scheduleNextRefresh(context: Context) {
+        val now = System.currentTimeMillis()
+        val flip = nextEntry(context)?.at?.plus(50_000) ?: (now + 15 * 60_000)
+        val quarter = (now / (15 * 60_000) + 1) * 15 * 60_000 + 5_000
+        var at = minOf(flip, quarter)
+        if (at <= now + 20_000) at = now + 60_000
+        ZadNativeAlarms.scheduleAlarm(
+            context, ZadNativeAlarms.ACTION_WIDGET_REFRESH, 8500, at
+        )
     }
 
     fun update(context: Context, manager: AppWidgetManager, id: Int, kind: Int) {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val name = prefs.getString("flutter.widget_next_name", "الصلاة القادمة") ?: "الصلاة القادمة"
-        val time = prefs.getString("flutter.widget_next_time", "--:--") ?: "--:--"
-        val remaining = remainingText(time)
+        val entry = nextEntry(context)
+        val name = entry?.name
+            ?: prefs.getString("flutter.widget_next_name", "الصلاة القادمة") ?: "الصلاة القادمة"
+        val time = entry?.time
+            ?: prefs.getString("flutter.widget_next_time", "--:--") ?: "--:--"
+        val remaining = if (entry != null) remainingText(entry.at) else remainingText(time)
         val layout = when (kind) {
             COMPACT -> R.layout.zad_widget_compact
             KHATMA -> R.layout.zad_widget_khatma
@@ -55,7 +137,8 @@ object ZadWidgets {
                 views.setTextViewText(R.id.zad_widget_next, name)
                 views.setTextViewText(R.id.zad_widget_time, time)
                 views.setTextViewText(R.id.zad_widget_remaining, remaining)
-                val times = (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
+                val times = entry?.six
+                    ?: (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
                 val names = listOf("الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء")
                 val chips = listOf(
                     R.id.zad_widget_chip0, R.id.zad_widget_chip1, R.id.zad_widget_chip2,
@@ -122,6 +205,19 @@ object ZadWidgets {
         manager.updateAppWidget(id, views)
     }
 
+    // "متبقي ساعة و12 دقيقة" from the prayer's real epoch.
+    private fun remainingText(atMillis: Long): String {
+        val diff = (atMillis - System.currentTimeMillis()) / 60000
+        if (diff <= 0) return "حان وقت الصلاة"
+        val h = diff / 60
+        val m = diff % 60
+        return when {
+            h == 0L -> "متبقي $m دقيقة"
+            m == 0L -> "متبقي $h ساعة"
+            else -> "متبقي $h ساعة و$m دقيقة"
+        }
+    }
+
     // "متبقي ساعة و12 دقيقة" from the stored display time (24h or ص/م).
     private fun remainingText(time: String): String {
         return try {
@@ -156,7 +252,10 @@ object ZadWidgets {
 
 class ZadWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.LARGE)
+        ZadWidgets.updateAll(context)
+    }
+    override fun onEnabled(context: Context) {
+        ZadWidgets.updateAll(context)
     }
     companion object {
         fun updateAll(context: Context) = ZadWidgets.updateAll(context)
@@ -165,13 +264,19 @@ class ZadWidgetProvider : AppWidgetProvider() {
 
 class ZadWidgetCompactProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.COMPACT)
+        ZadWidgets.updateAll(context)
+    }
+    override fun onEnabled(context: Context) {
+        ZadWidgets.updateAll(context)
     }
 }
 
 class ZadWidgetKhatmaProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.KHATMA)
+        ZadWidgets.updateAll(context)
+    }
+    override fun onEnabled(context: Context) {
+        ZadWidgets.updateAll(context)
     }
 }
 
@@ -185,6 +290,7 @@ object ZadNativeAlarms {
     const val ACTION_SILENT_ON = "com.saidelghysh.zad_elakhera.SILENT_ON"
     const val ACTION_SILENT_OFF = "com.saidelghysh.zad_elakhera.SILENT_OFF"
     const val ACTION_FAJR_CALLS = "com.saidelghysh.zad_elakhera.FAJR_CALLS"
+    const val ACTION_WIDGET_REFRESH = "com.saidelghysh.zad_elakhera.WIDGET_REFRESH"
 
     fun alarmPending(context: Context, action: String, code: Int): PendingIntent {
         val intent = Intent(context, ZadAlarmReceiver::class.java).setAction(action)
@@ -282,12 +388,20 @@ object ZadNativeAlarms {
 class ZadBootReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try { ZadNativeAlarms.restore(context) } catch (_: Exception) {}
+        // Widgets + their refresh alarm also die on reboot/app update.
+        try { ZadWidgets.updateAll(context) } catch (_: Exception) {}
     }
 }
 
 // Handles silent-prayer windows and Fajr-call alarms scheduled from Dart.
 class ZadAlarmReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ZadNativeAlarms.ACTION_WIDGET_REFRESH) {
+            // Prayer passed (or 15-minute tick): roll every widget to the
+            // next prayer and re-arm the following refresh.
+            try { ZadWidgets.updateAll(context) } catch (_: Exception) {}
+            return
+        }
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         when (intent.action) {
             ZadNativeAlarms.ACTION_SILENT_ON -> {

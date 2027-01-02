@@ -175,8 +175,10 @@ Future<void> zadRecoverCompletedUpdateDownload()async{
 // without this a user who never opens the app loses adhan on day 31.
 Future<void> zadRenewPrayerAlerts()async{
  try{
-  if(!await PrayerAlerts.isEnabled())return;
+  // loadToday also rewrites the 31-day widget schedule, so widgets keep
+  // rolling to the next prayer even when adhan alerts are disabled.
   final times=await PrayerTimeService.loadToday();
+  if(!await PrayerAlerts.isEnabled())return;
   await PrayerAlerts.schedule(times,background:true);
  }catch(e){debugPrint('Prayer alerts renewal failed: $e');}
 }
@@ -936,10 +938,48 @@ class PrayerTimeService{
   final today=DateTime.now();
   final prefs=await SharedPreferences.getInstance();
   final cached=prefs.getString(_dateKey(today));
-  if(cached!=null){try{final t=Map<String,dynamic>.from(jsonDecode(cached) as Map);if(_validTimes(t))return t;}catch(_){}}
-  final timings=calculate(today);
-  await prefs.setString(_dateKey(today),jsonEncode(timings));
+  Map<String,dynamic>? timings;
+  if(cached!=null){try{final t=Map<String,dynamic>.from(jsonDecode(cached) as Map);if(_validTimes(t))timings=t;}catch(_){}}
+  if(timings==null){
+   timings=calculate(today);
+   await prefs.setString(_dateKey(today),jsonEncode(timings));
+  }
+  // Keep the home-screen widgets alive without the app: hand native a
+  // 31-day prayer schedule so it can roll to the next prayer by itself.
+  unawaited(writeWidgetSchedule());
   return timings;
+ }
+ // Writes 'widget_schedule' for the native widgets: one line per prayer
+ // for the next 31 days, "epochMillis|name|displayTime|six display times
+ // comma-joined". Native picks the first future entry, shows its day's
+ // six times, and arms an alarm at that prayer to refresh. Without this
+ // the widget only ever showed the next prayer from the last app open.
+ static Future<void> writeWidgetSchedule()async{
+  try{
+   await _loadSavedLocation();
+   const keys=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+   const names=['الفجر','الظهر','العصر','المغرب','العشاء'];
+   const six=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'];
+   final now=DateTime.now();
+   final lines=<String>[];
+   String? nextName;String? nextTime;String? todaySix;
+   for(var d=0;d<31;d++){
+    final day=DateTime(now.year,now.month,now.day).add(Duration(days:d));
+    final t=calculate(day);
+    final sixDisplay=[for(final k in six)displayTime(t[k].toString())].join(',');
+    if(d==0)todaySix=sixDisplay.replaceAll(',',' • ');
+    for(var i=0;i<keys.length;i++){
+     final parts=t[keys[i]].toString().split(' ').first.split(':');
+     final at=DateTime(day.year,day.month,day.day,int.parse(parts[0]),int.parse(parts[1]));
+     lines.add('${at.millisecondsSinceEpoch}|${names[i]}|${displayTime(t[keys[i]].toString())}|$sixDisplay');
+     if(nextName==null&&at.isAfter(now)){nextName=names[i];nextTime=displayTime(t[keys[i]].toString());}
+    }
+   }
+   final prefs=await SharedPreferences.getInstance();
+   await prefs.setString('widget_schedule',lines.join('\n'));
+   if(todaySix!=null)await prefs.setString('widget_times',todaySix);
+   if(nextName!=null&&nextTime!=null)await ZadNative.updateWidget(nextName,nextTime);
+  }catch(e){debugPrint('Widget schedule write failed: $e');}
  }
  static Future<Map<String,dynamic>> forDate(DateTime date,{required Map<String,dynamic> todayTimes})async{
   await ensureLocation();
