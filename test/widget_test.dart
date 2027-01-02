@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:zad_elakhera/main.dart';
+import 'package:zad_elakhera/khatma.dart';
 import 'dart:convert';
 import 'package:zad_elakhera/hero_data.dart';
 import 'package:zad_elakhera/logo_data.dart';
@@ -143,6 +144,22 @@ void main() {
     // Picked surah detail stays in the same page.
     expect(find.text('القرآن الكريم'), findsOneWidget);
     expect(find.textContaining('خواطر الشيخ الشعراوي — سورة الرحمن'), findsOneWidget);
+  });
+
+  testWidgets('Khatma screen matches approved design elements', (tester) async {
+    SharedPreferences.setMockInitialValues({'last_mushaf_page': 42, 'khatma_daily_goal': 5});
+    await tester.pumpWidget(MaterialApp(home: Directionality(
+      textDirection: TextDirection.rtl,
+      child: KhatmaScreen(onContinue: () {}, surahLabel: (pg) => 'سورة البقرة • الآية 255'))));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('خَتْمَة'), findsOneWidget);
+    expect(find.text('تقدم الختمة'), findsOneWidget);
+    expect(find.text('القراءة الحالية'), findsOneWidget);
+    expect(find.text('متابعة القراءة'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('خَيْرُكُمْ'), 300);
+    expect(find.text('تقدم الأجزاء'), findsOneWidget);
+    expect(find.textContaining('خَيْرُكُمْ'), findsOneWidget);
+    expect(find.textContaining('أحمد'), findsNothing);
   });
 
 }
