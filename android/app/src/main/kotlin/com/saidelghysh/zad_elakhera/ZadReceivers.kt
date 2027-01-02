@@ -33,6 +33,7 @@ class ZadWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.zad_widget)
             views.setTextViewText(R.id.zad_widget_next, name)
             views.setTextViewText(R.id.zad_widget_time, time)
+            views.setTextViewText(R.id.zad_widget_times, prefs.getString("flutter.widget_times", "") ?: "")
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             if (launch != null) {
                 val pi = PendingIntent.getActivity(
@@ -40,6 +41,7 @@ class ZadWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.zad_widget_root, pi)
+                views.setOnClickPendingIntent(R.id.zad_widget_radio, pi)
             }
             manager.updateAppWidget(id, views)
         }
