@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater]
+    branches: [main, app-foundation, final-experience, offline-share-update-foundation, background-apk-updater, feature/rare-recitations-2.3.40, fix/adhan-notifications-2.3.50, fix/adhan-reschedule-2.3.60, fix/antigravity-batch-16, feature/new-year-batch-2.3.62]
   pull_request:
     branches: [main, offline-share-update-foundation]
   workflow_dispatch:
@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -25,6 +27,39 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create . --platforms=android --org com.saidelghysh
+      - name: Restore Zad Al-Akhira launcher icon
+        run: git checkout -- android/app/src/main/res || true
+      - name: Install Zad Al-Akhira launcher icon PNGs
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          res='android/app/src/main/res'
+          for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']:
+              data=base64.b64decode(open(f'tools/icon/{d}.b64').read())
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              os.makedirs(f'{res}/mipmap-{d}',exist_ok=True)
+              open(f'{res}/mipmap-{d}/ic_launcher.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_round.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad.png','wb').write(data)
+              open(f'{res}/mipmap-{d}/ic_launcher_zad_round.png','wb').write(data)
+          data=base64.b64decode(open('tools/icon/foreground.b64').read())
+          os.makedirs(f'{res}/drawable-xxxhdpi',exist_ok=True)
+          open(f'{res}/drawable-xxxhdpi/ic_launcher_foreground.png','wb').write(data)
+          for f in [f'{res}/drawable/ic_launcher_foreground.xml',f'{res}/drawable-v21/ic_launcher_foreground.xml']:
+              if os.path.exists(f): os.remove(f)
+          import pathlib, glob
+          mf=pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s=mf.read_text()
+          s=s.replace('android:icon="@mipmap/ic_launcher"','android:icon="@mipmap/ic_launcher_zad" android:roundIcon="@mipmap/ic_launcher_zad_round"')
+          assert 'ic_launcher_zad' in s
+          mf.write_text(s)
+          for f in glob.glob('android/app/src/main/kotlin/**/MainActivity.kt',recursive=True):
+              t=pathlib.Path(f).read_text()
+              t=t.replace('import io.flutter.embedding.android.FlutterActivity','import com.ryanheise.audioservice.AudioServiceActivity')
+              t=t.replace(': FlutterActivity()',': AudioServiceActivity()')
+              pathlib.Path(f).write_text(t)
+          PY
+        
       - name: Work around Android Lint crash in WebView dependency
         run: |
           cat >> android/build.gradle.kts <<'GRADLE'
@@ -96,7 +131,7 @@ jobs:
             "android.permission.ACCESS_COARSE_LOCATION",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.POST_NOTIFICATIONS",
-            "android.permission.SCHEDULE_EXACT_ALARM",
+
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.WAKE_LOCK",
             "android.permission.FOREGROUND_SERVICE",
@@ -106,6 +141,8 @@ jobs:
             tag = f'<uses-permission android:name="{item}"/>'
             if tag not in s:
               s = s.replace("<application", tag + "\n    <application", 1)
+          if "SCHEDULE_EXACT_ALARM" not in s:
+            s = s.replace("<application", '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>' + "\n    <application", 1)
           components = """
               <service android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
@@ -156,6 +193,7 @@ jobs:
           release_at += len(release_marker)
           release_rules = """
                   isMinifyEnabled = true
+                  isShrinkResources = true
                   proguardFiles(
                       getDefaultProguardFile("proguard-android-optimize.txt"),
                       "proguard-rules.pro"
@@ -163,17 +201,19 @@ jobs:
           """
           if "proguard-rules.pro" not in gradle:
               gradle = gradle[:release_at] + release_rules + gradle[release_at:]
+          assert "isMinifyEnabled = true" in gradle, "R8 minify missing from release build"
+          assert "isShrinkResources = true" in gradle, "resource shrinking missing from release build"
           rules = Path("android/app/proguard-rules.pro")
-          rules.write_text("""
-          -keepattributes Signature,InnerClasses,EnclosingMethod
-          -keep class com.google.gson.reflect.TypeToken { *; }
-          -keep class * extends com.google.gson.reflect.TypeToken { *; }
-          """)
+          if not rules.exists():
+              rules.write_text("""
+              -keepattributes Signature,InnerClasses,EnclosingMethod
+              -keep class com.google.gson.reflect.TypeToken { *; }
+              -keep class * extends com.google.gson.reflect.TypeToken { *; }
+              """)
           g.write_text(gradle)
           PY
       - name: Configure stable Android signing key
         id: signing
-        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -227,10 +267,11 @@ jobs:
           }
           
           """
-          if 'create("release")' not in s:
-              s = s.replace(marker, signing + marker, 1)
-          s = s.replace('signingConfig = signingConfigs.getByName("debug")',
-                        'signingConfig = signingConfigs.getByName("release")')
+          if 'hasReleaseSigning' not in s:
+              if 'create("release")' not in s:
+                  s = s.replace(marker, signing + marker, 1)
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                            'signingConfig = signingConfigs.getByName("release")')
           p.write_text(s)
           PY
           echo "configured=true" >> "$GITHUB_OUTPUT"
@@ -243,7 +284,7 @@ jobs:
           from urllib.request import urlopen
           recordings = {
               "adhan_abdulbasit.mp3": "Abdulbasit_Abdusamad_1_-_Egypt_(عبد_الباسط_عبد_الصمد_-_مصر).mp3",
-              "adhan_mishary.mp3": "Mishary_Al_Afasy_-_HQ_(مشاري_العفاسي).mp3",
+              
               "adhan_yasser.mp3": "Yasser_Al-Dosari_-_Saudi_Arabia_(ياسر_الدوسري_-_المملكة_العربية_السعودية).mp3",
               "adhan_haram_madani.mp3": "Adhan_Al_Haram_Al_Madani_-_Al_Madinah_1_(أذان_الحرم_المدني_-_المدينة_المنورة).mp3",
               "adhan_haram_maki.mp3": "Adhan_Fajr_Al_Haram_Al_Maki_(أذان_الفجر_الحرم_المكي).mp3",
@@ -263,7 +304,7 @@ jobs:
           # so explicitly preserve them in release builds.
           keep = Path("android/app/src/main/res/raw/keep.xml")
           keep.write_text("""<resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/adhan_abdulbasit,@raw/adhan_mishary,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
+              tools:keep="@drawable/ic_stat_zad,@drawable/zad_widget_bg,@layout/zad_widget,@xml/zad_widget_info,@mipmap/ic_launcher_zad,@mipmap/ic_launcher_zad_round,@raw/adhan_abdulbasit,@raw/adhan_yasser,@raw/adhan_haram_madani,@raw/adhan_haram_maki,@raw/adhan_ali_mala,@raw/adhan_ahmad_amade" />""")
           for target_name in recordings:
               target = Path("android/app/src/main/res/raw") / target_name
               if not target.is_file() or target.stat().st_size < 10000:
@@ -286,13 +327,18 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -n "$aapt"
           "$aapt" dump resources "$apk" > /tmp/apk-resources.txt
-          for name in adhan_abdulbasit adhan_mishary adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade; do
+          for name in adhan_abdulbasit adhan_yasser adhan_haram_madani adhan_haram_maki adhan_ali_mala adhan_ahmad_amade; do
             if ! grep -Fq ":raw/$name" /tmp/apk-resources.txt; then
               echo "APK is missing Android raw resource: $name"
               exit 1
             fi
             echo "Verified Android raw resource: $name"
           done
+          if ! grep -Fq ":drawable/ic_stat_zad" /tmp/apk-resources.txt; then
+            echo "APK is missing Android drawable resource: ic_stat_zad"
+            exit 1
+          fi
+          echo "Verified Android drawable resource: ic_stat_zad"
       - name: Verify signed release APK and update version
         if: github.event_name != 'pull_request' && steps.signing.outputs.configured == 'true'
         run: |
@@ -319,8 +365,8 @@ jobs:
           echo "$badging"
           code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p")"
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p")"
-          if [ -z "$code" ] || [ "$code" -le 28 ] || [ "$name" != "2.3.6" ]; then
-            echo "::error::Release version must be newer than 2.3.5 (versionCode > 28, versionName 2.3.6)."
+          if [ -z "$code" ] || [ "$code" -le 93 ]; then
+            echo "::error::Release version must have versionCode > 93."
             exit 1
           fi
           echo "Verified: matching signing certificate, versionName=$name, versionCode=$code."
@@ -331,6 +377,19 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
+      - name: Publish test prerelease 2.3.62
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/new-year-batch-2.3.62' && steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp "build/app/outputs/flutter-apk/app-release.apk" "zad-2.3.62-test.apk"
+          apk="zad-2.3.62-test.apk"
+          if gh release view "test-2.3.62" --repo "Saidelghysh/Zad-Elakhera-App" >/dev/null 2>&1; then
+            gh release upload "test-2.3.62" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --clobber
+          else
+            gh release create "test-2.3.62" "$apk" --repo "Saidelghysh/Zad-Elakhera-App" --target "feature/new-year-batch-2.3.62" --prerelease --title "Test 2.3.62" --notes "Test prerelease 2.3.62+95 (New Year batch). Not for public release; fixed update link untouched."
+          fi
       - name: Publish versioned GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/offline-share-update-foundation') && steps.signing.outputs.configured == 'true'
         env:

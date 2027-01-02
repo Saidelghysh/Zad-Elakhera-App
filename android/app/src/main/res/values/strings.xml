@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zad_widget_label">زاد الآخرة — المواقيت والإذاعة</string>
+    <string name="zad_widget_desc">الصلاة القادمة ومواقيت اليوم وإذاعة القرآن الكريم من القاهرة</string>
+    <string name="zad_widget_compact_label">زاد الآخرة — الصلاة القادمة</string>
+    <string name="zad_widget_compact_desc">الصلاة القادمة والوقت المتبقي وإذاعة القرآن الكريم من القاهرة</string>
+    <string name="zad_widget_khatma_label">زاد الآخرة — الختمة والإذاعة</string>
+    <string name="zad_widget_khatma_desc">تقدم الختمة من صفحة المصحف المحفوظة وإذاعة القرآن الكريم من القاهرة</string>
+</resources>
