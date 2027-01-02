@@ -16,40 +16,162 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 
+// Three home-screen widgets, all emerald-gold like the approved design
+// board panel 1: large (next prayer + six times + Cairo radio), compact
+// (next prayer + radio) and Khatma (real progress from the saved Mushaf
+// page + radio). Data comes from FlutterSharedPreferences written by the
+// app; tapping a widget opens the app.
+object ZadWidgets {
+    const val LARGE = 0
+    const val COMPACT = 1
+    const val KHATMA = 2
+
+    fun updateAll(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val kinds = listOf(
+            ZadWidgetProvider::class.java to LARGE,
+            ZadWidgetCompactProvider::class.java to COMPACT,
+            ZadWidgetKhatmaProvider::class.java to KHATMA
+        )
+        for ((cls, kind) in kinds) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, cls))
+            for (id in ids) update(context, manager, id, kind)
+        }
+    }
+
+    fun update(context: Context, manager: AppWidgetManager, id: Int, kind: Int) {
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val name = prefs.getString("flutter.widget_next_name", "الصلاة القادمة") ?: "الصلاة القادمة"
+        val time = prefs.getString("flutter.widget_next_time", "--:--") ?: "--:--"
+        val remaining = remainingText(time)
+        val layout = when (kind) {
+            COMPACT -> R.layout.zad_widget_compact
+            KHATMA -> R.layout.zad_widget_khatma
+            else -> R.layout.zad_widget
+        }
+        val views = RemoteViews(context.packageName, layout)
+        when (kind) {
+            LARGE -> {
+                views.setTextViewText(R.id.zad_widget_next, name)
+                views.setTextViewText(R.id.zad_widget_time, time)
+                views.setTextViewText(R.id.zad_widget_remaining, remaining)
+                val times = (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
+                val names = listOf("الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء")
+                val chips = listOf(
+                    R.id.zad_widget_chip0, R.id.zad_widget_chip1, R.id.zad_widget_chip2,
+                    R.id.zad_widget_chip3, R.id.zad_widget_chip4, R.id.zad_widget_chip5
+                )
+                val nameIds = listOf(
+                    R.id.zad_widget_n0, R.id.zad_widget_n1, R.id.zad_widget_n2,
+                    R.id.zad_widget_n3, R.id.zad_widget_n4, R.id.zad_widget_n5
+                )
+                val timeIds = listOf(
+                    R.id.zad_widget_t0, R.id.zad_widget_t1, R.id.zad_widget_t2,
+                    R.id.zad_widget_t3, R.id.zad_widget_t4, R.id.zad_widget_t5
+                )
+                for (i in names.indices) {
+                    views.setTextViewText(timeIds[i], times.getOrNull(i) ?: "--:--")
+                    if (names[i] == name) {
+                        views.setInt(chips[i], "setBackgroundResource", R.drawable.zad_widget_chip_active)
+                        views.setTextColor(nameIds[i], 0xFF04231A.toInt())
+                        views.setTextColor(timeIds[i], 0xFF04231A.toInt())
+                    }
+                }
+            }
+            COMPACT -> {
+                views.setTextViewText(R.id.zad_widget_compact_next, name)
+                views.setTextViewText(R.id.zad_widget_compact_time, time)
+                views.setTextViewText(R.id.zad_widget_compact_remaining, remaining)
+            }
+            KHATMA -> {
+                val page = try {
+                    prefs.getLong("flutter.last_mushaf_page", 1L).toInt()
+                } catch (_: Exception) {
+                    try { prefs.getInt("flutter.last_mushaf_page", 1) } catch (_: Exception) { 1 }
+                }.coerceIn(1, 604)
+                val percent = (page * 100) / 604
+                val juz = (((page - 1) * 30) / 604 + 1).coerceIn(1, 30)
+                views.setTextViewText(R.id.zad_widget_khatma_percent, "$percent٪")
+                views.setTextViewText(R.id.zad_widget_khatma_page, "الصفحة $page من 604")
+                views.setTextViewText(R.id.zad_widget_khatma_juz, "الجزء $juz من 30")
+                views.setTextViewText(
+                    R.id.zad_widget_khatma_next,
+                    if (time == "--:--") "" else "الصلاة القادمة: $name $time"
+                )
+            }
+        }
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        if (launch != null) {
+            val pi = PendingIntent.getActivity(
+                context, kind, launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val rootId = when (kind) {
+                COMPACT -> R.id.zad_widget_compact_root
+                KHATMA -> R.id.zad_widget_khatma_root
+                else -> R.id.zad_widget_root
+            }
+            val radioId = when (kind) {
+                COMPACT -> R.id.zad_widget_compact_radio
+                KHATMA -> R.id.zad_widget_khatma_radio
+                else -> R.id.zad_widget_radio
+            }
+            views.setOnClickPendingIntent(rootId, pi)
+            views.setOnClickPendingIntent(radioId, pi)
+        }
+        manager.updateAppWidget(id, views)
+    }
+
+    // "متبقي ساعة و12 دقيقة" from the stored display time (24h or ص/م).
+    private fun remainingText(time: String): String {
+        return try {
+            val parts = time.trim().split(" ")
+            val hm = parts[0].split(":")
+            var hour = hm[0].toInt()
+            val minute = hm[1].toInt()
+            if (parts.size > 1) {
+                if (parts[1].startsWith("م") && hour < 12) hour += 12
+                if (parts[1].startsWith("ص") && hour == 12) hour = 0
+            }
+            val now = java.util.Calendar.getInstance()
+            val target = java.util.Calendar.getInstance()
+            target.set(java.util.Calendar.HOUR_OF_DAY, hour)
+            target.set(java.util.Calendar.MINUTE, minute)
+            target.set(java.util.Calendar.SECOND, 0)
+            var diff = (target.timeInMillis - now.timeInMillis) / 60000
+            if (diff < 0) diff += 24 * 60
+            val h = diff / 60
+            val m = diff % 60
+            when {
+                diff == 0L -> "حان وقت الصلاة"
+                h == 0L -> "متبقي $m دقيقة"
+                m == 0L -> "متبقي $h ساعة"
+                else -> "متبقي $h ساعة و$m دقيقة"
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+}
+
 class ZadWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) updateWidget(context, manager, id)
+        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.LARGE)
     }
     companion object {
-        fun updateAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, ZadWidgetProvider::class.java))
-            for (id in ids) updateWidget(context, manager, id)
-        }
-        private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
-            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val name = prefs.getString("flutter.widget_next_name", "الصلاة القادمة") ?: "الصلاة القادمة"
-            val time = prefs.getString("flutter.widget_next_time", "--:--") ?: "--:--"
-            val views = RemoteViews(context.packageName, R.layout.zad_widget)
-            views.setTextViewText(R.id.zad_widget_next, name)
-            views.setTextViewText(R.id.zad_widget_time, time)
-            val times = (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
-            val names = listOf("الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء")
-            val ids = listOf(R.id.zad_widget_t0, R.id.zad_widget_t1, R.id.zad_widget_t2, R.id.zad_widget_t3, R.id.zad_widget_t4, R.id.zad_widget_t5)
-            for (i in ids.indices) {
-                views.setTextViewText(ids[i], names[i] + "\n" + (times.getOrNull(i) ?: "--:--"))
-            }
-            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            if (launch != null) {
-                val pi = PendingIntent.getActivity(
-                    context, 0, launch,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                views.setOnClickPendingIntent(R.id.zad_widget_root, pi)
-                views.setOnClickPendingIntent(R.id.zad_widget_radio, pi)
-            }
-            manager.updateAppWidget(id, views)
-        }
+        fun updateAll(context: Context) = ZadWidgets.updateAll(context)
+    }
+}
+
+class ZadWidgetCompactProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.COMPACT)
+    }
+}
+
+class ZadWidgetKhatmaProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) ZadWidgets.update(context, manager, id, ZadWidgets.KHATMA)
     }
 }
 
