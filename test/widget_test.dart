@@ -116,6 +116,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('محمد شبيب'), findsWidgets);
   });
+  testWidgets('surah chip searches surahs inside the Quran page', (tester) async {
+    // Said 2027-01-02: tapping «السور» left the page instead of searching
+    // by surah in place.
+    SharedPreferences.setMockInitialValues({});
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => '/tmp',
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Directionality(textDirection: TextDirection.rtl,
+        child: Scaffold(body: AudioScreen(onPlay: (u, t, {album = '', isRadio = false}) async {})))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('السور'));
+    await tester.pump(const Duration(milliseconds: 300));
+    // Still on the Quran page, now listing surahs.
+    expect(find.text('القرآن الكريم'), findsOneWidget);
+    expect(find.text('سورة الفاتحة'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'الرحمن');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('سورة الرحمن'), findsOneWidget);
+    expect(find.text('سورة الفاتحة'), findsNothing);
+    await tester.tap(find.text('سورة الرحمن'));
+    await tester.pump(const Duration(milliseconds: 300));
+    // Picked surah detail stays in the same page.
+    expect(find.text('القرآن الكريم'), findsOneWidget);
+    expect(find.textContaining('خواطر الشيخ الشعراوي — سورة الرحمن'), findsOneWidget);
+  });
+
 }
 
 // CI re-trigger after repository made public.
