@@ -33,7 +33,12 @@ class ZadWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.zad_widget)
             views.setTextViewText(R.id.zad_widget_next, name)
             views.setTextViewText(R.id.zad_widget_time, time)
-            views.setTextViewText(R.id.zad_widget_times, prefs.getString("flutter.widget_times", "") ?: "")
+            val times = (prefs.getString("flutter.widget_times", "") ?: "").split(" • ")
+            val names = listOf("الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء")
+            val ids = listOf(R.id.zad_widget_t0, R.id.zad_widget_t1, R.id.zad_widget_t2, R.id.zad_widget_t3, R.id.zad_widget_t4, R.id.zad_widget_t5)
+            for (i in ids.indices) {
+                views.setTextViewText(ids[i], names[i] + "\n" + (times.getOrNull(i) ?: "--:--"))
+            }
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             if (launch != null) {
                 val pi = PendingIntent.getActivity(

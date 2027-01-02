@@ -750,7 +750,7 @@ class _ZadAppState extends State<ZadApp> with WidgetsBindingObserver{
      // card itself is the player, so the bottom bar stays hidden there
      // while radio is current; it appears only on screens without the
      // card, and returning Home hides it again without touching playback.
-     if(audioReadyState&&!_hidePlayerBar&&title.isNotEmpty&&!(radio&&_curUrl.isNotEmpty&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause),
+     if(audioReadyState&&!_hidePlayerBar&&title.isNotEmpty&&!(radio&&_curUrl.isNotEmpty&&tab==0))MiniPlayer(player:player,title:title,subtitle:subtitle,isRadio:radio,onClose:_closePlayer,onToggle:_togglePlayPause,onExpand:radio?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>ZadFullPlayer(player:player,title:title,subtitle:subtitle,onToggle:_togglePlayPause)))),
     ])),
     bottomNavigationBar:(_liveOpen||tab==1)?null:NavigationBarTheme(data:NavigationBarThemeData(iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?gold:paper.withValues(alpha:.82),size:24))),child:NavigationBar(
      height:66,
@@ -1502,13 +1502,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver{
    TextButton(onPressed:()=>widget.go(2),child:const Text('عرض الكل ‹',style:TextStyle(color:Color(0xFF5A6B60),fontSize:12))),
   ]))),
   SliverPadding(padding:const EdgeInsets.symmetric(horizontal:16),sliver:SliverGrid.count(crossAxisCount:3,mainAxisSpacing:10,crossAxisSpacing:10,childAspectRatio:.80,children:[
+   HomeTile(icon:Icons.auto_stories_rounded,title:'الختمة',sub:'تتبع وردك اليومي',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KhatmaScreen(onContinue:(){Navigator.pop(context);widget.go(1);},surahLabel:(pg){try{final r=getPageData(pg).first;return '${_MushafScreenState.surahNames[int.parse(r['surah'].toString())-1]} • الآية ${r['start']}';}catch(_){return 'الصفحة $pg';}})))),
    HomeTile(icon:Icons.menu_book_rounded,title:'تلاوات نادرة',sub:'استمع وتدبر',tap:()=>widget.openLibrarySection(1)),
    HomeTile(icon:Icons.import_contacts_rounded,title:'المصحف',sub:'جميع السور',tap:()=>widget.go(1)),
    HomeTile(icon:Icons.volunteer_activism,title:'الأذكار',sub:'صباح ومساء',tap:()=>widget.openLibrarySection(4)),
    HomeTile(icon:Icons.mosque_rounded,title:'مواقيت الصلاة',sub:'حسب موقعك',tap:()=>widget.go(3)),
    HomeTile(icon:Icons.library_music,title:'ابتهالات',sub:'أدعية وأناشيد',tap:()=>widget.openLibrarySection(7)),
    HomeTile(icon:Icons.explore_rounded,title:'القبلة',sub:'اتجاه الكعبة المشرفة',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const QiblaScreen()))),
-   HomeTile(icon:Icons.auto_stories_rounded,title:'الختمة',sub:'تتبع وردك اليومي',tap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>KhatmaScreen(onContinue:(){Navigator.pop(context);widget.go(1);},surahLabel:(pg){try{final r=getPageData(pg).first;return '${_MushafScreenState.surahNames[int.parse(r['surah'].toString())-1]} • الآية ${r['start']}';}catch(_){return 'الصفحة $pg';}})))),
   ])),
   SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,14,16,20),child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:16),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xFF0A5233),Color(0xFF032A1E)]),border:Border.all(color:gold)),child:const Column(children:[
    Text('﴿ إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ ﴾',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:16,height:1.9,fontWeight:FontWeight.bold)),
@@ -2404,7 +2404,7 @@ class AudioScreen extends StatefulWidget{
 }
 class _AudioScreenState extends State<AudioScreen>{
  int? librarySection;Future<List<dynamic>>? reciters,radios,surahs;
- String? ibtihalSinger;String ibtihalQuery='';
+ String? ibtihalSinger;String ibtihalQuery='';String libraryQuery='';
  final Map<String,Future<List<dynamic>>> archiveCache={};
  void openSection(int i)=>setState((){librarySection=i;ibtihalSinger=null;});
  bool handleBack(){
@@ -2612,35 +2612,80 @@ class _AudioScreenState extends State<AudioScreen>{
     Expanded(child:body),
    ]);
   }
-  return Container(color:const Color(0xFF075233),child:ListView(padding:const EdgeInsets.fromLTRB(16,14,16,18),children:[
-   const Row(children:[
-    Icon(Icons.search,color:gold,size:28),
-    Expanded(child:Text('المكتبة الصوتية',textAlign:TextAlign.center,style:TextStyle(color:gold,fontSize:26,fontWeight:FontWeight.bold))),
-    SizedBox(width:28),
+  // Quran screen exactly as the approved final board (2027-01-01, panel 3):
+  // emerald mihrab header «القرآن الكريم», cream search pill, three gold
+  // chips (السور/القراء/التلاوات المميزة), cream rows with heart + play.
+  // Every existing section stays reachable from the rows below.
+  final sections=<({IconData icon,String title,String sub,int index})>[
+   (icon:Icons.mosque,title:'المسجد الأموي',sub:'$umayyadCount مقطع من تلاوات كبار القراء',index:0),
+   (icon:Icons.mic,title:'تلاوات نادرة',sub:'${haflas.length} مجموعات أرشيفية وحفلات خارجية',index:1),
+   (icon:Icons.menu_book,title:'المصحف المرتل',sub:'114 سورة بأصوات كبار القراء',index:5),
+   (icon:Icons.lightbulb_outline,title:'خواطر الشيخ الشعراوي',sub:'خواطر لكل سورة من القرآن الكريم',index:3),
+   (icon:Icons.volunteer_activism,title:'أذكار الصباح والمساء',sub:'${adhkarAudio.length} ذكر من الأذكار المأثورة',index:4),
+   (icon:Icons.library_music,title:'الابتهالات',sub:'${ibtihalSingers.length} مبتهلين من كبار المبتهلين',index:7),
+   (icon:Icons.shield,title:'الرقية الشرعية',sub:'${ruqyahAudio.length} مقاطع من الرقية الشرعية',index:6),
+  ];
+  final shown=sections.where((e)=>libraryQuery.isEmpty||arabicSearchMatches(e.title,libraryQuery)||arabicSearchMatches(e.sub,libraryQuery)).toList();
+  Widget chip(IconData icon,String label,int index,bool active)=>Expanded(child:Material(
+   color:active?gold:ink2,borderRadius:BorderRadius.circular(14),
+   child:InkWell(onTap:()=>setState(()=>librarySection=index),borderRadius:BorderRadius.circular(14),
+    child:Container(padding:const EdgeInsets.symmetric(vertical:9),
+     decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),border:Border.all(color:gold,width:1.2),
+      gradient:active?const LinearGradient(colors:[Color(0xFFF0D79A),Color(0xFFC79A4B)]):null),
+     child:Column(children:[Icon(icon,color:active?ink:gold,size:22),const SizedBox(height:3),
+      Text(label,style:TextStyle(color:active?ink:pale,fontSize:12.5,fontWeight:FontWeight.bold))])))));
+  Widget creamRow(({IconData icon,String title,String sub,int index}) e)=>Padding(
+   padding:const EdgeInsets.only(bottom:10),
+   child:Material(color:const Color(0xFFFFF6E0),borderRadius:BorderRadius.circular(18),
+    child:InkWell(onTap:()=>setState(()=>librarySection=e.index),borderRadius:BorderRadius.circular(18),
+     child:Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold,width:1.2)),
+      child:Row(children:[
+       Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:ink2,border:Border.all(color:gold,width:1.4)),
+        child:const Icon(Icons.play_arrow_rounded,color:gold,size:28)),
+       const SizedBox(width:12),
+       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(e.title,style:const TextStyle(color:Color(0xFF063F27),fontSize:16.5,fontWeight:FontWeight.bold)),
+        const SizedBox(height:2),
+        Text(e.sub,style:const TextStyle(color:Color(0xFF7A6A45),fontSize:11.5)),
+       ])),
+       Icon(e.icon,color:const Color(0xFF8A6A2F),size:24),
+       const SizedBox(width:10),
+       const Icon(Icons.favorite_border,color:Color(0xFF8A6A2F),size:22),
+      ])))));
+  return Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF0A4A33),ink,ink])),
+   child:ListView(padding:const EdgeInsets.fromLTRB(16,14,16,18),children:[
+   Row(children:[
+    const Icon(Icons.settings_outlined,color:gold,size:24),
+    const Expanded(child:Column(children:[
+     Text('زاد الآخرة',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold)),
+     Text('القرآن الكريم',textAlign:TextAlign.center,style:TextStyle(color:Color(0xFFF0D79A),fontSize:34,fontWeight:FontWeight.bold,height:1.15)),
+     Text('استمع إلى أجمل التلاوات',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12)),
+    ])),
+    zadLogo(40),
    ]),
    const SizedBox(height:14),
-   Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:10),decoration:BoxDecoration(color:const Color(0xFF063F27),borderRadius:BorderRadius.circular(14),border:Border.all(color:gold,width:1.2)),
-    child:Row(children:[
-     zadLogo(42),const SizedBox(width:12),
-     const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('زاد الآخرة',style:TextStyle(color:gold,fontSize:19,fontWeight:FontWeight.bold)),
-      Text('المكتبة الصوتية — محتوى صوتي إسلامي',style:TextStyle(color:pale,fontSize:11)),
-     ]),
-    ])),
-   const SizedBox(height:26),
-   // No radio icon here (Said): the home radio card is the player itself,
-   // so its place is reused and the grid stays balanced with no gap.
-   GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:16,crossAxisSpacing:16,childAspectRatio:1.02,children:[
-    libraryCard(Icons.mosque,'المسجد الأموي','$umayyadCount مقطع',0),
-    libraryCard(Icons.mic,'تلاوات نادرة','${haflas.length} مجموعات أرشيفية',1),
-    libraryCard(Icons.lightbulb_outline,'خواطر الشيخ الشعراوي','114 سورة',3),
-    libraryCard(Icons.volunteer_activism,'أذكار الصباح والمساء','${adhkarAudio.length} ذكر',4),
-    libraryCard(Icons.menu_book,'المصحف المرتل','114 سورة',5),
-    libraryCard(Icons.shield,'الرقية الشرعية','${ruqyahAudio.length} مقاطع',6),
+   TextField(onChanged:(v)=>setState(()=>libraryQuery=v.trim()),
+    style:const TextStyle(color:Color(0xFF063F27),fontWeight:FontWeight.w600),
+    decoration:InputDecoration(hintText:'ابحث عن اسم القارئ...',hintStyle:const TextStyle(color:Color(0xFF9A8A65),fontSize:13),
+     prefixIcon:const Icon(Icons.search,color:Color(0xFF8A6A2F)),
+     filled:true,fillColor:const Color(0xFFFFF6E0),
+     contentPadding:const EdgeInsets.symmetric(vertical:12),
+     enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(999),borderSide:const BorderSide(color:gold,width:1.2)),
+     focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(999),borderSide:const BorderSide(color:gold,width:1.6)))),
+   const SizedBox(height:12),
+   Row(children:[
+    chip(Icons.menu_book_rounded,'السور',5,false),
+    const SizedBox(width:10),
+    chip(Icons.person_rounded,'القراء',5,true),
+    const SizedBox(width:10),
+    chip(Icons.auto_awesome,'التلاوات المميزة',1,false),
    ]),
    const SizedBox(height:16),
-   SizedBox(height:110,child:libraryCard(Icons.library_music,'الابتهالات','${ibtihalSingers.length} مبتهلين',7)),
-   const SizedBox(height:16),
+   if(shown.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:24),
+    child:Text('لا توجد نتائج مطابقة',textAlign:TextAlign.center,style:TextStyle(color:pale))),
+   ...shown.map(creamRow),
+   const SizedBox(height:6),
    ValueListenableBuilder<int>(valueListenable:OfflineAudio.revision,builder:(c,_,__)=>Card(color:ink2,child:ListTile(
     leading:const Icon(Icons.download_done,color:gold),
     title:const Text('المحتوى المحمّل أوفلاين',style:TextStyle(color:pale,fontWeight:FontWeight.bold)),
@@ -2650,7 +2695,6 @@ class _AudioScreenState extends State<AudioScreen>{
    ))),
   ]));
  }
-
  void showOfflineManager(){
   showModalBottomSheet(context:context,isScrollControlled:true,backgroundColor:ink2,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>SizedBox(
    height:MediaQuery.of(ctx).size.height*.8,
@@ -4440,8 +4484,8 @@ class _LiveRadioScreenState extends State<LiveRadioScreen> with SingleTickerProv
 }
 
 class MiniPlayer extends StatefulWidget{
- final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;final Future<void> Function() onToggle;
- const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose,required this.onToggle});
+ final AudioPlayer player;final String title;final String subtitle;final bool isRadio;final VoidCallback onClose;final Future<void> Function() onToggle;final VoidCallback? onExpand;
+ const MiniPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.isRadio,required this.onClose,required this.onToggle,this.onExpand});
  @override State<MiniPlayer> createState()=>_MiniPlayerState();
 }
 class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin{
@@ -4491,7 +4535,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
      Row(children:[
       Container(decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.3)),child:ClipOval(child:zadLogo(38))),
       const SizedBox(width:9),
-      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+      Expanded(child:InkWell(onTap:widget.onExpand,child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
        Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:pale,fontSize:13.5,fontWeight:FontWeight.bold,height:1.2)),
        const SizedBox(height:2),
        Row(children:[
@@ -4503,7 +4547,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
         ],
         Flexible(child:Text(buffering?'جارٍ الاتصال بالبث…':(widget.isRadio?'إذاعة القرآن الكريم من القاهرة':widget.subtitle),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:buffering?gold:Colors.white60,fontSize:10.5,fontWeight:buffering?FontWeight.w600:FontWeight.normal))),
        ]),
-      ])),
+      ]))),
       if(!widget.isRadio)_seekButton(-15,Icons.replay,true),
       Container(
        width:widget.isRadio?44:48,height:widget.isRadio?44:48,
@@ -4611,6 +4655,125 @@ Future<void> zadRunFajrCalls(BuildContext context)async{
    if(!ok)await launchUrl(Uri.parse('tel:$number'));
    await Future.delayed(const Duration(seconds:2));
   }
+ }
+}
+
+
+// Full-screen player exactly as the approved final board (2027-01-01,
+// panel 4): mihrab arches + lanterns, «زاد الآخرة», sadaqa line, big
+// title, reciter pill, waveform + seek, skip/play/skip, bottom actions.
+// Opens by tapping the mini player; the mini bar shape itself is unchanged.
+class ZadFullPlayer extends StatefulWidget{
+ final AudioPlayer player;final String title;final String subtitle;final Future<void> Function() onToggle;
+ const ZadFullPlayer({super.key,required this.player,required this.title,required this.subtitle,required this.onToggle});
+ @override State<ZadFullPlayer> createState()=>_ZadFullPlayerState();
+}
+class _ZadFullPlayerState extends State<ZadFullPlayer>{
+ bool fav=false;
+ @override void initState(){super.initState();_loadFav();}
+ Future<void> _loadFav()async{
+  final p=await SharedPreferences.getInstance();
+  final list=p.getStringList('zad_favorites')??[];
+  if(mounted)setState(()=>fav=list.contains(widget.title));
+ }
+ Future<void> _toggleFav()async{
+  final p=await SharedPreferences.getInstance();
+  final list=p.getStringList('zad_favorites')??[];
+  fav?list.remove(widget.title):list.add(widget.title);
+  await p.setStringList('zad_favorites',list);
+  if(mounted)setState(()=>fav=!fav);
+ }
+ String _fmt(Duration d){String two(int n)=>n.toString().padLeft(2,'0');final h=d.inHours;return h>0?'$h:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}':'${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';}
+ Future<void> _seekBy(int seconds)async{
+  final dur=widget.player.duration;if(dur==null)return;
+  var t=widget.player.position+Duration(seconds:seconds);
+  if(t<Duration.zero)t=Duration.zero;if(t>dur)t=dur;
+  await widget.player.seek(t);
+ }
+ Widget _action(IconData icon,String label,VoidCallback? fn,{bool active=false})=>Expanded(child:Padding(
+  padding:const EdgeInsets.symmetric(horizontal:4),
+  child:Material(color:ink2,borderRadius:BorderRadius.circular(14),
+   child:InkWell(onTap:fn,borderRadius:BorderRadius.circular(14),
+    child:Container(padding:const EdgeInsets.symmetric(vertical:10),
+     decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),border:Border.all(color:active?gold:gold.withValues(alpha:.45))),
+     child:Column(children:[Icon(icon,color:active?gold:pale,size:22),const SizedBox(height:4),
+      Text(label,style:TextStyle(color:active?gold:pale,fontSize:11,fontWeight:FontWeight.bold))]))))));
+ @override Widget build(BuildContext context){
+  return Scaffold(backgroundColor:ink,body:SafeArea(child:Container(
+   margin:const EdgeInsets.all(12),
+   decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),
+    gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF0A4A33),ink]),
+    border:Border.all(color:gold,width:1.4)),
+   child:Stack(children:[
+    Positioned.fill(child:CustomPaint(painter:_ArabesquePainter())),
+    ListView(padding:const EdgeInsets.fromLTRB(20,14,20,20),children:[
+     Row(children:[
+      IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_forward,color:pale),tooltip:'رجوع'),
+      const Spacer(),
+      const Icon(Icons.lightbulb_outline,color:gold,size:26),
+      const Spacer(),
+      const SizedBox(width:48),
+     ]),
+     const Center(child:Icon(Icons.auto_awesome,color:gold,size:26)),
+     const SizedBox(height:6),
+     const Text('زاد الآخرة',textAlign:TextAlign.center,style:TextStyle(color:pale,fontSize:24,fontWeight:FontWeight.bold)),
+     const Text('صدقة جارية عن الحاج عبد الحميد إبراهيم الغايش وعن كل المسلمين',textAlign:TextAlign.center,style:TextStyle(color:Colors.white54,fontSize:10.5,height:1.7)),
+     const SizedBox(height:22),
+     Text(widget.title,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold,height:1.35)),
+     const SizedBox(height:12),
+     Center(child:Container(padding:const EdgeInsets.symmetric(horizontal:18,vertical:8),
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),color:ink.withValues(alpha:.55),border:Border.all(color:gold)),
+      child:Text(widget.subtitle.isEmpty?'زاد الآخرة':widget.subtitle,style:const TextStyle(color:pale,fontSize:13,fontWeight:FontWeight.bold)))),
+     const SizedBox(height:26),
+     StreamBuilder<Duration>(stream:widget.player.positionStream,builder:(c,snap){
+      final pos=snap.data??Duration.zero;final dur=widget.player.duration??Duration.zero;
+      final ratio=dur.inMilliseconds==0?0.0:(pos.inMilliseconds/dur.inMilliseconds).clamp(0.0,1.0);
+      return Column(children:[
+       Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+        for(var i=0;i<36;i++)Expanded(child:Container(
+         height:8+26*((i*37)%10)/10,margin:const EdgeInsets.symmetric(horizontal:1.2),
+         decoration:BoxDecoration(color:(i/36)<=ratio?gold:gold.withValues(alpha:.3),borderRadius:BorderRadius.circular(2)))),
+       ]),
+       Slider(value:ratio,onChanged:dur.inMilliseconds==0?null:(v)=>widget.player.seek(Duration(milliseconds:(v*dur.inMilliseconds).round())),
+        activeColor:gold,inactiveColor:gold.withValues(alpha:.25)),
+       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        Text(_fmt(pos),style:const TextStyle(color:pale,fontSize:12)),
+        Text(_fmt(dur),style:const TextStyle(color:pale,fontSize:12)),
+       ]),
+      ]);
+     }),
+     const SizedBox(height:18),
+     StreamBuilder<PlayerState>(stream:widget.player.playerStateStream,builder:(c,snap){
+      final playing=snap.data?.playing??false;
+      final buffering=snap.data?.processingState==ProcessingState.buffering||snap.data?.processingState==ProcessingState.loading;
+      return Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+       Container(width:62,height:62,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),
+        child:IconButton(onPressed:()=>_seekBy(-15),icon:const Icon(Icons.skip_next_rounded,color:pale,size:30),tooltip:'رجوع 15 ثانية')),
+       const SizedBox(width:22),
+       Container(width:96,height:96,decoration:BoxDecoration(shape:BoxShape.circle,color:ink2,border:Border.all(color:gold,width:2),
+        boxShadow:[BoxShadow(color:gold.withValues(alpha:.35),blurRadius:22)]),
+        child:buffering?const Padding(padding:EdgeInsets.all(30),child:CircularProgressIndicator(color:gold,strokeWidth:3))
+         :IconButton(onPressed:widget.onToggle,icon:Icon(playing?Icons.pause_rounded:Icons.play_arrow_rounded,color:pale,size:52),tooltip:playing?'إيقاف مؤقت':'تشغيل')),
+       const SizedBox(width:22),
+       Container(width:62,height:62,decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold,width:1.4)),
+        child:IconButton(onPressed:()=>_seekBy(15),icon:const Icon(Icons.skip_previous_rounded,color:pale,size:30),tooltip:'تقديم 15 ثانية')),
+      ]);
+     }),
+     const SizedBox(height:26),
+     StreamBuilder<LoopMode>(stream:widget.player.loopModeStream,builder:(c,snap){
+      final loop=snap.data==LoopMode.one;
+      return Row(children:[
+       _action(fav?Icons.favorite:Icons.favorite_border,'المفضلة',_toggleFav,active:fav),
+       _action(Icons.repeat_rounded,'تكرار',()=>widget.player.setLoopMode(loop?LoopMode.off:LoopMode.one),active:loop),
+       _action(Icons.info_outline_rounded,'معلومات المقطع',()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        backgroundColor:ink2,title:const Text('معلومات المقطع',style:TextStyle(color:pale)),
+        content:Text('${widget.title}\n${widget.subtitle}',style:const TextStyle(color:Colors.white70,height:1.8)),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('حسنًا'))]))),
+      ]);
+     }),
+    ]),
+   ]),
+  )));
  }
 }
 
@@ -4759,7 +4922,7 @@ class _ZadSettingsScreenState extends State<ZadSettingsScreen>{
     if(dt.isAfter(now)){nextName=names[i];nextTime=times[keys[i]].toString();break;}
    }
    final prefs=await SharedPreferences.getInstance();
-   await prefs.setString('widget_times',[for(final k in keys)PrayerTimeService.displayTime(times[k].toString())].join(' • '));
+   await prefs.setString('widget_times',[for(final k in const ['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'])PrayerTimeService.displayTime(times[k].toString())].join(' • '));
    await ZadNative.updateWidget(nextName,PrayerTimeService.displayTime(nextTime));
   }catch(_){}
   final ok=await ZadNative.requestPinWidget();
